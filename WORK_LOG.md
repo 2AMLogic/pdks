@@ -5,6 +5,10 @@ Maintained by the Guide role's document-maintenance phase; entries are appended
 from the tracker, never rewritten. The tracker remains authoritative for
 anything still open — see WORK_PLAN.md for current state.
 
+### 2026-11-29
+
+- **PR #115**: chore: resync installed Loom surfaces
+
 ### 2026-11-26
 
 - **PR #113**: perf(asap5): reuse TT saturation current in corner checks
