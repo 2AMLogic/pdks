@@ -5,6 +5,12 @@ Maintained by the Guide role's document-maintenance phase; entries are appended
 from the tracker, never rewritten. The tracker remains authoritative for
 anything still open — see WORK_PLAN.md for current state.
 
+## Entries
+
+### 2026-12-04
+
+- **PR #120**: Bump Repo Skills 0.27.3 -> 0.27.4
+
 ### 2026-12-02
 
 - **PR #118**: Bump Repo Skills 0.26.1 -> 0.27.3
