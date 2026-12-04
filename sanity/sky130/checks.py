@@ -243,18 +243,19 @@ def run(prefix, ng):
                       "(TT column %.3f mA, %+.1f %%)" % (tt * 1e3, 100 * (v / tt - 1)))
 
         print("\nCorners, relative to TT (7/0.15 devices)\n")
-        base = {}
-        for corner in ("tt", "ff", "ss", "fs", "sf"):
+        corner_values = {}
+        for corner in ("ff", "ss", "fs", "sf"):
             for dev in ("nfet_01v8", "pfet_01v8"):
                 pol = -1 if dev.startswith("p") else 1
                 sw = mos_sweeps(ng, work, "%s_%s_corner" % (dev, corner), '.lib "%s" %s' % (lib, corner),
                                 "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, 0.05,
                                 ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit)
-                base[(dev, corner)] = dict(vt=vt_max_gm(*sw["vg_lin"], 0.05), idsat=at(*sw["vg_sat"], ref.VDD))
+                corner_values[(dev, corner)] = dict(vt=vt_max_gm(*sw["vg_lin"], 0.05), idsat=at(*sw["vg_sat"], ref.VDD))
         t = ref.CORNER_TOL
         for name, dev, qty, tt, corners in ref.CORNER_ROWS:
+            sim_tt = data[name]  # Binned TT measurement from the device table.
             for corner, val in corners.items():
-                sim_tt, sim_c = base[(dev, "tt")][qty], base[(dev, corner)][qty]
+                sim_c = corner_values[(dev, corner)][qty]
                 if qty == "idsat":
                     v, want, lo, hi, unit = sim_c / sim_tt, val / tt, val / tt * (1 - t[qty]), val / tt * (1 + t[qty]), "x TT"
                 else:
