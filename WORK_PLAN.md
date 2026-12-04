@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-11-29T08:10:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-04T08:07:43Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -31,12 +31,13 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#24**: CI: intermittent 'example deck failed' in bootstrap smoke test on ubuntu runners (asap5/asap7) *(held)*
+- **#122**: Reuse the SKY130 TT measurements for corner comparisons
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#122**: Reuse the SKY130 TT measurements for corner comparisons
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -82,8 +83,8 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| Important | 2 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
 | In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
