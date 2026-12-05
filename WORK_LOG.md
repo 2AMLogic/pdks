@@ -7,8 +7,14 @@ anything still open — see WORK_PLAN.md for current state.
 
 ## Entries
 
+## Archives
+
+- [2026-10](work_log/WORK_LOG_2026-10.md)
+
 ### 2026-12-05
 
+- **PR #130**: feat(gf180mcu): check mismatch of 5 V and 6 V FETs
+- **Issue #129** (closed): gf180mcu: check mismatch of the 5 V and 6 V FETs (nfet_05v0, pfet_05v0, nfet_06v0, pfet_06v0)
 - **PR #126**: Bump Repo Skills 0.27.4 -> 0.27.8
 
 ### 2026-12-04
@@ -166,12 +172,4 @@ anything still open — see WORK_PLAN.md for current state.
 - **PR #8**: Record the maintainers' replies to the three upstream reports
 - **PR #7**: Docs: fix three references left stale by recent changes
 - **PR #6**: Check IHP measured silicon over temperature and SKY130 continuous models; link upstream reports
-
-### 2026-10-05
-
-- **PR #5**: Check passive devices and their published temperature coefficients
-- **PR #4**: Check process corners wherever the PDK publishes corner data
-- **PR #3**: Add TR-1um and IHP 3.3 V checks; record PDKs left out
-- **PR #2**: Add ASAP5; pin SG13CMOS5L to one IHP-Open-PDK commit
-- **PR #1**: Add SKY130, GF180MCU, IHP SG13G2 and SG13CMOS5L
 
