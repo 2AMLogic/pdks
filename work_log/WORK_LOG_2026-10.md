@@ -1,0 +1,12 @@
+# Work Log Archive — 2026-10
+
+Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
+
+### 2026-10-05
+
+- **PR #5**: Check passive devices and their published temperature coefficients
+- **PR #4**: Check process corners wherever the PDK publishes corner data
+- **PR #3**: Add TR-1um and IHP 3.3 V checks; record PDKs left out
+- **PR #2**: Add ASAP5; pin SG13CMOS5L to one IHP-Open-PDK commit
+- **PR #1**: Add SKY130, GF180MCU, IHP SG13G2 and SG13CMOS5L
+
