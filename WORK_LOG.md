@@ -7,6 +7,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 ## Entries
 
+### 2026-12-05
+
+- **PR #126**: Bump Repo Skills 0.27.4 -> 0.27.8
+
 ### 2026-12-04
 
 - **PR #124**: perf(sky130): reuse measured TT values for corner checks
