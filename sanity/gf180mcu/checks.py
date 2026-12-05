@@ -80,13 +80,15 @@ def interconnect(rep, ngdir, ng, work, data):
 
 def mismatch_deck(ng, work, models, name, dev, mm, w, l, par, n, seed):
     """One Monte Carlo run of ngspice/gf180mcu/mismatch.sp.in. The template
-    serves both 3.3 V devices: `dev` picks the fets_mm subcircuit and its
-    sign negates the gate and drain drives for the pFET ("positive sign for
-    NMOS, negative for PMOS", Model Reference Guide 9.4.1). Source and bulk
-    stay at 0 V for both (GF's Vbulk = 0 V), and the deck reports magnitudes."""
-    sgn = ref.MISMATCH_DEVICES[dev]["sgn"]
+    serves every fets_mm device: `dev` picks the subcircuit, `vdd`/`par_l`/
+    `par_w` set its supply and effective-area offsets, and `sgn` negates the
+    gate and drain drives for the pFETs ("positive sign for NMOS, negative for
+    PMOS", Model Reference Guide 9.4.1). Source and bulk stay at 0 V for all
+    devices (GF's Vbulk = 0 V), and the deck reports magnitudes."""
+    p = ref.MISMATCH_DEVICES[dev]
     deck = render(os.path.join(DECKS, "mismatch.sp.in"), work, name, MODELS_DIR=models, NGSPICE=ng,
-                  DEV=dev, VLIN=sgn * 0.1, VDD=sgn * 3.3, VSTEP=sgn * 0.01,
+                  DEV=dev, POL=p["sgn"], VLIN=0.1, VDD="%g" % p["vdd"], VSTEP=0.01,
+                  PAR_L=p["par_l"], PAR_W=p["par_w"],
                   MM=mm, W=w, L=l, PAR=par, N=n, SEED=seed)
     return results(ngspice(ng, deck, cwd=work))
 
@@ -104,13 +106,17 @@ def noise_scan(models):
 
 
 def mismatch_device(rep, data, models, ng, work, dev):
-    """The Monte Carlo mismatch checks for one 3.3 V device. Identical for
-    both: only the fets_mm subcircuit, its two model coefficients, the
-    digitised fit lines and the seeds differ (reference.py MISMATCH_DEVICES)."""
+    """The Monte Carlo mismatch checks for one fets_mm device: the subcircuit,
+    supply, polarity, model coefficients, effective-area offsets, optional
+    digitised fit lines and seeds come from reference.py MISMATCH_DEVICES."""
     p = ref.MISMATCH_DEVICES[dev]
     n = ref.MISMATCH_N
-    print("\nMismatch (Monte Carlo, sw_stat_mismatch=1), 3.3 V %s, %d pairs per area" % (dev, n))
-    print("  Published: only plotted fit lines (digitised); the model's own coefficients are the derived reference.\n")
+    has_pub = p["pub_avt"] is not None or p["pub_aidsat"] is not None
+    print("\nMismatch (Monte Carlo, sw_stat_mismatch=1), %g V %s, %d pairs per area" % (p["vdd"], dev, n))
+    if has_pub:
+        print("  Published: only plotted fit lines (digitised); the model's own coefficients are the derived reference.\n")
+    else:
+        print("  No published line; checks are derived from the model's own coefficients.\n")
     runs = []
     for (w, l, par), seed in zip(ref.MISMATCH_AREAS, p["seeds"]):
         tag = "%g/%g par %g" % (w, l, par)
@@ -132,22 +138,30 @@ def mismatch_device(rep, data, models, ng, work, dev):
               "(model par_vth %.3f; 3 sampling errors of 3x2N devices)" % p["par_vth"])
     t = mc_tol(n)
     for tag, r in runs:
-        rep.check("%s AIdsat floor %s" % (dev, tag), "bound", r["aidsat_model_pcum"], p["par_k"] * (1 - t), 1e9, "%um", 1,
-                  "(model par_k %.3f %%um; Vth mismatch adds to it: measured/par_k %.2f)" % (p["par_k"], r["aidsat_model_pcum"] / p["par_k"]))
-    # Against the plotted (digitised) fit lines: a check where the measured
-    # value lands inside the digitisation-plus-sampling window, a recorded
-    # known deviation with both numbers where it does not.
-    r = runs[0][1]
-    for key, pub, label, unit in (("avt_dvt_mVum", p["pub_avt"], "AVT", "mV um"),
-                                  ("aidsat_pcum", p["pub_aidsat"], "AIdsat", "%um")):
-        name = "%s %s vs plotted line" % (dev, label)
-        lo, hi = pub * (1 - ref.PUB_TOL), pub * (1 + ref.PUB_TOL)
-        reason = ref.MISMATCH_KNOWN.get((dev, key))
-        if reason is None:
-            rep.check(name, "published", r[key], lo, hi, unit, 1,
-                      "(digitised %.3g %s at drawn W*L, +-%.0f %%)" % (pub, unit, 100 * ref.PUB_TOL))
-        else:
-            rep.known(name, r[key], lo, hi, unit, 1, reason)
+        note = ("(model par_k %.3f %%um; Vth mismatch adds to it: measured/par_k %.2f)"
+                % (p["par_k"], r["aidsat_model_pcum"] / p["par_k"])
+                if p["par_k"] > 0 else
+                "(model par_k 0 %um; Idsat spread is from Vth mismatch alone)")
+        rep.check("%s AIdsat floor %s" % (dev, tag), "bound", r["aidsat_model_pcum"], p["par_k"] * (1 - t), 1e9, "%um", 1, note)
+    # Against the plotted (digitised) fit lines where available: a check where
+    # the measured value lands inside the digitisation-plus-sampling window, a
+    # recorded known deviation with both numbers where it does not.
+    if has_pub:
+        r = runs[0][1]
+        for key, pub, label, unit in (("avt_dvt_mVum", p["pub_avt"], "AVT", "mV um"),
+                                      ("aidsat_pcum", p["pub_aidsat"], "AIdsat", "%um")):
+            if pub is None:
+                continue
+            name = "%s %s vs plotted line" % (dev, label)
+            lo, hi = pub * (1 - ref.PUB_TOL), pub * (1 + ref.PUB_TOL)
+            reason = ref.MISMATCH_KNOWN.get((dev, key))
+            if reason is None:
+                rep.check(name, "published", r[key], lo, hi, unit, 1,
+                          "(digitised %.3g %s at drawn W*L, +-%.0f %%)" % (pub, unit, 100 * ref.PUB_TOL))
+            else:
+                rep.known(name, r[key], lo, hi, unit, 1, reason)
+    else:
+        print("--   %-38s %-9s  no published line" % (dev + " vs plotted line", "note"))
     off = mismatch_deck(ng, work, models, "mm_off_" + dev, dev, 0, 10, 1, 1, 3, p["off_seed"])
     rep.check("%s mismatch off: sigma(Vtlin)" % dev, "derived", off["sigma_vtlin_V"], 0, 1e-7, "V", 1,
               "(sw_stat_mismatch=0; 0.1 uV allows for the solver noise of the interpolated Vtlin, 1e4 below the spread)")

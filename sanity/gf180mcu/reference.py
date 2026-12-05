@@ -192,17 +192,19 @@ ELMORE_TOL = 1e-3
 #   delvto = agauss(0,var_vth,1)*sw_stat_mismatch    (line 46943)
 #   mulu0  = 1 - agauss(0,var_k,1)*sw_stat_mismatch
 #   var_vth = 0.7071*par_vth*1e-6/sqrt((l-par_l)*par*(w-par_w))   (lines 46936-46941)
-# (nfet_03v3, lines 46931-46944; pfet_03v3 repeats it at 46945-46958)
-# Devices: nfet_03v3, pfet_03v3, nfet_05v0, nfet_06v0, pfet_05v0, pfet_06v0.
-# nfet_06v0_nvt and the resistors, BJTs and MIM capacitors have their own
-# statistical hooks or none; checked here: the two 3.3 V devices. An M-prefix
-# card (as in example.sp) has NO mismatch. The factor 0.7071 makes par_vth the
+# (nfet_03v3, lines 46931-46944; pfet_03v3, 46945-46958; nfet_05v0,
+# 46959-46972; nfet_06v0, 46973-46986; pfet_05v0, 46987-47000; pfet_06v0,
+# 47001-47014). Devices: all six fets_mm subcircuits are checked here.
+# nfet_05v0 and pfet_05v0 wrap the nfet_06v0 / pfet_06v0 BSIM4 models (lines
+# 46971, 46999) with the same mismatch parameters as the 6 V pair, and both
+# 5 V / 6 V nFETs set par_k = 0 (mobility mismatch off; Idsat spread comes
+# from delvto alone). nfet_06v0_nvt has no mismatch subcircuit; resistors,
+# BJTs and MIM capacitors have their own statistical hooks. An M-prefix card
+# (as in example.sp) has NO mismatch. The factor 0.7071 makes par_vth the
 # pair-difference coefficient: sigma(dVth of a pair) = par_vth/sqrt(leff*weff),
-# sigma(Vth single) = 0.7071 x that. The two subcircuits are identical but for
-# par_vth and par_k: same par_l, par_w, same 0.7071 pair-difference factor,
-# same delvto/mulu0 wiring, same d g s b node order and par=1 default.
-PAR_L = 0.15        # um, par_l, nfet_03v3 line 46934, pfet_03v3 line 46948
-PAR_W = -0.1        # um, par_w, nfet_03v3 line 46935, pfet_03v3 line 46949
+# sigma(Vth single) = 0.7071 x that. All six subcircuits share the same
+# 0.7071 pair-difference factor, delvto/mulu0 wiring, d g s b node order and
+# par=1 default, differing in par_vth, par_k, par_l, par_w and default W/L.
 # Window for the "vs plotted line" checks below (checks.py gates avt_dvt_mVum
 # and aidsat_pcum over runs[0], the single 10/1 um par-1 area). Two indicative
 # terms, not a traced sum: the +-5 % digitisation of the hand-read fit lines
@@ -214,32 +216,83 @@ PAR_W = -0.1        # um, par_w, nfet_03v3 line 46935, pfet_03v3 line 46949
 # 0.15 is a round, deliberately generous allowance covering both terms even
 # taken together (their straight sum is about 12 %).
 PUB_TOL = 0.15      # generous window about the digitised published lines
-# Per device: the model's own coefficients (the derived reference), the
-# digitised published fit lines, the bias polarity ("positive sign for NMOS,
-# negative for PMOS", LV_9_4.rst 9.4.1), and the seeds of the three areas.
+# Per device: bias polarity ("positive sign for NMOS, negative for PMOS",
+# LV_9_4.rst 9.4.1), supply rating (3.3 V from LV_9_4.rst 9.4.1; 5 V from
+# [EPS] 3_Medium_Voltage_Devices5v.csv; 6 V from [EPS]
+# 2_Medium_Voltage_Devices6v.csv and LV_9_4.rst 9.4.2), the model's own
+# mismatch coefficients and effective-area offsets (the derived reference),
+# optional digitised published fit lines (3.3 V only; None for 5 V / 6 V),
+# and the seeds of the three areas.
 # Line numbers are in models/ngspice/sm141064.spice at the pin.
 MISMATCH_DEVICES = {
     "nfet_03v3": dict(
-        sgn=1,
+        sgn=1, vdd=3.3,
         par_vth=7.148,    # mV um, par_vth 0.007148, line 46932
         par_k=0.7008,     # % um, par_k 0.007008, line 46933
+        par_l=0.15,       # um, par_l 1.5e-7, line 46934
+        par_w=-0.1,       # um, par_w -1e-7, line 46935
         pub_avt=8.9,      # mV um, sigma(dVtlin)*sqrt(WL), digitised
         pub_aidsat=0.58,  # % um, sigma(dIdsat)*sqrt(WL), digitised
         seeds=(11, 12, 13), off_seed=1, rep_seed=5,
     ),
     "pfet_03v3": dict(
-        sgn=-1,
+        sgn=-1, vdd=3.3,
         par_vth=6.66,     # mV um, par_vth 0.00666, line 46946
         par_k=0.2833,     # % um, par_k 0.002833, line 46947
+        par_l=0.15,       # um, par_l 1.5e-7, line 46948
+        par_w=-0.1,       # um, par_w -1e-7, line 46949
         pub_avt=8.3,      # mV um, sigma(dVtlin)*sqrt(WL), digitised
         pub_aidsat=0.69,  # % um, sigma(dIdsat)*sqrt(WL), digitised
         seeds=(21, 22, 23), off_seed=2, rep_seed=6,
     ),
+    "nfet_05v0": dict(
+        sgn=1, vdd=5.0,   # [EPS] 3_Medium_Voltage_Devices5v.csv; min L 0.6 um, line 46959
+        par_vth=11.55,    # mV um, par_vth 0.01155, line 46960
+        par_k=0.0,        # % um, par_k 0.0000, line 46961 (Idsat spread from Vth mismatch alone)
+        par_l=0.4,        # um, par_l 4e-7, line 46962
+        par_w=-0.5,       # um, par_w -5e-7, line 46963
+        pub_avt=None,
+        pub_aidsat=None,
+        seeds=(31, 32, 33), off_seed=3, rep_seed=7,
+    ),
+    "pfet_05v0": dict(
+        sgn=-1, vdd=5.0,  # [EPS] 3_Medium_Voltage_Devices5v.csv; min L 0.5 um, line 46987
+        par_vth=10.51,    # mV um, par_vth 0.01051, line 46988
+        par_k=0.517,      # % um, par_k 0.00517, line 46989
+        par_l=0.3,        # um, par_l 3e-7, line 46990
+        par_w=-0.4,       # um, par_w -4e-7, line 46991
+        pub_avt=None,
+        pub_aidsat=None,
+        seeds=(41, 42, 43), off_seed=4, rep_seed=8,
+    ),
+    "nfet_06v0": dict(
+        sgn=1, vdd=6.0,   # [EPS] 2_Medium_Voltage_Devices6v.csv, [MRG] LV_9_4.rst 9.4.2; min L 0.7 um, line 46973
+        par_vth=11.55,    # mV um, par_vth 0.01155, line 46974
+        par_k=0.0,        # % um, par_k 0.0000, line 46975 (Idsat spread from Vth mismatch alone)
+        par_l=0.4,        # um, par_l 4e-7, line 46976
+        par_w=-0.5,       # um, par_w -5e-7, line 46977
+        pub_avt=None,
+        pub_aidsat=None,
+        seeds=(51, 52, 53), off_seed=9, rep_seed=15,
+    ),
+    "pfet_06v0": dict(
+        sgn=-1, vdd=6.0,  # [EPS] 2_Medium_Voltage_Devices6v.csv, [MRG] LV_9_4.rst 9.4.2; min L 0.55 um, line 47001
+        par_vth=10.51,    # mV um, par_vth 0.01051, line 47002
+        par_k=0.517,      # % um, par_k 0.00517, line 47003
+        par_l=0.3,        # um, par_l 3e-7, line 47004
+        par_w=-0.4,       # um, par_w -4e-7, line 47005
+        pub_avt=None,
+        pub_aidsat=None,
+        seeds=(61, 62, 63), off_seed=10, rep_seed=16,
+    ),
 }
 # Samples: N pairs per area, 2N single devices. Area is scaled with `par` at
 # fixed W/L = 10/1 um (par multiplies the width in the spread only; the nominal
-# device and its model bin stay the same), (W, L um, par); the seeds are per
-# device above, so the two devices are independent sample sets.
+# device and its model bin stay the same), (W, L um, par). W/L = 10/1 um is
+# legal for all six devices: the largest minimum L is 0.7 um (nfet_06v0, bin
+# nfet_06v0.0 runs lmin=0.7..lmax=50 um, wmin=0.3..wmax=100 um, line 37055;
+# pfet_06v0.0 runs lmin=0.5..lmax=50 um, line 38091) and l - par_l >= 0.6 um.
+# The seeds are per device above, so all six devices are independent sample sets.
 MISMATCH_N = 100
 MISMATCH_AREAS = [(10.0, 1.0, 1), (10.0, 1.0, 4), (10.0, 1.0, 16)]
 # The area-invariance checks allow 3 sampling errors of a standard deviation
@@ -272,8 +325,8 @@ NOISE_ABSENT_MODELS = 2
 
 GAPS = [
     "noise level (flicker and thermal): GF publishes only the measurement conditions, no numbers; the model's level is printed as information only",
-    "published Pelgrom coefficients exist only as plotted fit lines (digitised above, the 3.3 V nFET and pFET Vtlin and Idsat); no 5 V or 6 V values were digitised",
-    "mismatch of resistors, BJTs and MIM capacitors; mismatch and noise of the other MOS devices (mismatch checked here: nfet_03v3 and pfet_03v3; noise: nfet_03v3 only)",
+    "published Pelgrom coefficients exist only as plotted fit lines (digitised above for 3.3 V nfet_03v3 and pfet_03v3); 5 V and 6 V have no published/digitised line (derived checks only)",
+    "mismatch of resistors, BJTs and MIM capacitors (nfet_06v0_nvt has no mismatch model; mismatch checked here: nfet_03v3, pfet_03v3, nfet_05v0, pfet_05v0, nfet_06v0 and pfet_06v0); noise of the other MOS devices (checked here: nfet_03v3 only)",
 ]
 # Of the two devices' `AVT vs plotted line` comparisons only the nFET's is a
 # recorded deviation below, but that asymmetry is a statement about the two
