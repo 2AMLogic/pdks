@@ -169,23 +169,44 @@ KNOWN_DEVIATIONS = {
 # references exactly one variant per parameter. The pFET file carries all
 # three variants of all four of its mismatch terms (lines 16-18, 20-22,
 # 23-25, 26-28); the nFET file carries only one extra, vth0_slope1 (line 21),
-# referenced by 2 of its 180 bins. MISMATCH_AREAS uses L = 0.5 um, which is
-# exactly a bin edge in both devices, so the binding was resolved against
-# ngspice itself rather than assumed (2026-11-14: `op` + `showmod` on the
-# pinned tree at w=1 l=0.5 mult=1, which prints the bound bin's vth0/lvth0):
-#   nfet_01v8  vth0 0.587006, lvth0 -3.69211e-09 -> the bin at
-#     nfet_01v8__tt.pm3.spice line 16065, which references the UNSUFFIXED
-#     toxe_slope / voff_slope / vth0_slope.
-#   pfet_01v8  vth0 -1.04411, lvth0 3.42349e-08 -> model.68,
-#     l[5e-07, 1e-06] w[1e-06, 1.26e-06] (pfet_01v8__tt.pm3.spice line
-#     18938), which references the UNSUFFIXED slopes: toxe line 18990,
-#     vth0 line 18998, voff line 19043, nfactor line 19045.
-# The lower bin edge is inclusive: the same probe at l = 0.6 um binds pFET
-# model.68 too, and at l = 0.4 um it binds model.69 (vth0 -0.989407,
-# line 19216), whose terms are the _slope1 variants -- for vth0 that is
-# 7.356e-03, 26 % above model.68's. So the floor below is the smaller,
-# genuinely-applied value, not the conservative one; a change of
-# MISMATCH_AREAS' W or L must re-run that probe.
+# referenced by 4 of its 180 bins, all at L in [4, 8] um.
+# W = 1 um and L = 0.5 um (MISMATCH_AREAS) are bin edges in both devices,
+# and at an edge the bound bin depends on HOW THE INSTANCE STATES ITS SIZE.
+# The probe that matches the deck writes the size the way
+# ngspice/sky130/mismatch.sp.in does, w={wdev} l={ldev} mult={mdev} with
+# wdev = 1, ldev = 0.5, mdev = 1 (mdev = 4, 16 bind the same): ngspice 47 on
+# the pinned tree, 2026-12-05, `op` + `showmod`, which prints the bound
+# bin's vth0/lvth0.
+#   nfet_01v8  lvth0 -1.99009e-08 -> model.69 (model.60 beside it in W),
+#     l[2.5e-07, 5e-07] w[8.4e-07, 1e-06] (nfet_01v8__tt.pm3.spice line
+#     18738), which references the UNSUFFIXED toxe_slope / voff_slope /
+#     vth0_slope (lines 18761, 18801, 18775), as do the other three bins
+#     that meet at the edge (model.59, 60, 68).
+#   pfet_01v8  lvth0 5.35374e-09 -> model.78 (model.69 beside it in W,
+#     line 19216, same mismatch terms), l[2.5e-07, 5e-07] w[8.4e-07, 1e-06]
+#     (pfet_01v8__tt.pm3.spice line 21718), which references the _slope1
+#     variants: toxe line 21770, vth0 line 21778, voff line 21823, nfactor
+#     line 21825. Measured with those instances (tt_mm, one `reset` per
+#     sample) over 200 samples x 4 instances at each of two seeds:
+#     sigma(vth0)*sqrt(W*L) 7.10 and 7.47 mV um, sigma(toxe)/toxe*sqrt(W*L)
+#     0.646 and 0.666 %um (3 % sampling error) -- the _slope1 values, not
+#     the unsuffixed 5.856 and 0.444.
+# The 2026-11-14 probe wrote the size as numbers (w=1 l=0.5 mult=1) and so
+# read pFET model.68 (lvth0 3.42349e-08, line 18938, UNSUFFIXED slopes:
+# toxe 18990, vth0 18998, voff 19043, nfactor 19045) and nFET model.59
+# (line 16028). Both readings are right. In HSPICE mode (ngbehavior=hsa)
+# ngspice prunes a subcircuit's bins to the one with lmin <= l < lmax and
+# wmin <= w < wmax only when the instance line gives l and w as numbers
+# (src/frontend/subckt.c, doit); a parameter-valued size is not pruned, and
+# INPgetModBin (src/spicelib/parser/inpgmod.c) picks the bin instead: a
+# size within 1e-9 m of an edge counts as on it, so both neighbouring bins
+# match and the one defined last in the file wins -- at these edges the bin
+# below in L and in W. Checked on both devices at +-2 nm from each edge of
+# W = 1 and L = 0.5 um: off an edge the two writings bind the same bin; on
+# it, numbers bind the bin at or above the size, parameters the bin below.
+# So the pFET floors below rest on the _slope1 values, 26 % (vth0) above
+# what the numeric probe implied. A change of MISMATCH_AREAS' W or L, or of
+# how the deck writes the size, must re-run the parameterised probe.
 MISMATCH_SLOPES = {
     # device: {parameter: slope as the bound bin applies it}, with the line of
     # the .param in that device's own <dev>__mismatch.corner.spice.
@@ -194,11 +215,12 @@ MISMATCH_SLOPES = {
         "voff": 0.007,         # V um; same file line 19
         "vth0": 3.356e-3,      # V um; same file line 20
     },
+    # The deck's bin applies the _slope1 variants (above): these are their lines.
     "pfet_01v8": {
-        "toxe": 4.443e-3,      # relative, um; pfet_01v8__mismatch.corner.spice line 16
-        "nfactor": 0.1,        # um (nfactor is dimensionless); same file line 20
-        "voff": 0.0,           # V um; same file line 23 -- zero, so no variance
-        "vth0": 5.856e-3,      # V um; same file line 26
+        "toxe": 6.443e-3,      # relative, um; pfet_01v8__mismatch.corner.spice line 17
+        "nfactor": 0.1,        # um (nfactor is dimensionless); same file line 21
+        "voff": 0.0,           # V um; same file line 24 -- zero, so no variance
+        "vth0": 7.356e-3,      # V um; same file line 27
     },
 }
 MISMATCH_DEVS = ("nfet_01v8", "pfet_01v8")   # the two standard 1.8 V devices
