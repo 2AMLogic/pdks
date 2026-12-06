@@ -10,7 +10,7 @@ results are checked against each foundry's or author's published values.
 |---|---|---|---|---|---|---|
 | `asap7` | ASAP7 r1p7: 7 nm predictive FinFET (ASU / Arm) | BSIM-CMG 107, compiled to OSDI | 9 MB | 134/134: 81 device checks against the PDK paper, 48 interconnect, 5 derived card and noise checks | not modelled: predictive, cards carry no statistical parameters (authors recommend none) | `noise.sp` example; Nyquist thermal and flicker exponent checked (BSIM-CMG defaults, no extracted level: gap) |
 | `asap5` | ASAP5 r0p4: 5 nm predictive gate-all-around nanowire FET (ASU) | BSIM-CMG 107, compiled to OSDI | 0.3 MB | 116/116: 47 device checks against the PDK paper, 64 interconnect, 5 derived card and noise checks, plus 1 known deviation | not modelled: predictive, cards carry no statistical parameters (authors recommend none) | `noise.sp` example; Nyquist thermal and flicker exponent checked (BSIM-CMG defaults, no extracted level: gap) |
-| `sky130` | SkyWater SKY130 (`sky130A`; `sky130B`'s ngspice libraries are identical in this release) | BSIM4, built in | 21 MB | 132/132 against SkyWater's e-test windows, device tables (continuous models) and corner tables, the derived mismatch and noise checks, and the interconnect table (44 interconnect) below, plus 8 known deviations | `mc_mm_switch` via the `*_mm` corners; `mismatch.sp` example; Pelgrom area scaling of the 1.8 V nFET and pFET checked (derived; SkyWater publishes no coefficient). The two carry different mismatch terms: the pFET adds `nfactor` and its `voff_slope` is 0 | `noise.sp` example; flicker exponent and thermal noise checked (no published level: gap) |
+| `sky130` | SkyWater SKY130 (`sky130A`; `sky130B`'s ngspice libraries are identical in this release) | BSIM4, built in | 21 MB | 192/192 against SkyWater's e-test windows, device tables (continuous models) and corner tables, the derived mismatch and noise checks, and the interconnect table (44 interconnect) below, plus 8 known deviations | `mc_mm_switch` via the `*_mm` corners; `mismatch.sp` example; Pelgrom area scaling of five 1.8 V devices checked (derived; SkyWater publishes no coefficient): `nfet_01v8`, `pfet_01v8`, `nfet_01v8_lvt`, `pfet_01v8_lvt` and `pfet_01v8_hvt`. They do not carry the same mismatch terms: the pFET adds `nfactor` and its `voff_slope` is 0; the LVT nFET and LVT pFET have zero `voff` and `nfactor` slopes | `noise.sp` example; flicker exponent and thermal noise checked (no published level: gap) |
 | `gf180mcu` | GlobalFoundries GF180MCU | BSIM4, built in | 1.4 MB | 188/188 against GF's slow/typical/fast EP targets and spec limits, incl. passives and their temperature coefficients, the derived mismatch and noise checks below, and the interconnect table (49 interconnect), plus 3 known deviations | `sw_stat_mismatch` (default 0) with the `X` subcircuits of `fets_mm`; `mismatch.sp` example; Pelgrom area scaling checked (derived) for all six devices (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`, `nfet_06v0`, `pfet_06v0`); the 3.3 V pair are compared with GF's plotted fit lines (digitised; the pFET matches, the nFET's two are known deviations — `par_vth` is about 20 % below the plotted line for *both* devices, and it is the `Vtlin` extraction that differs), while 5 V and 6 V have no published line | `noise.sp` example; flicker exponent and thermal noise checked (GF publishes only the measurement conditions, no level: gap) |
 | `ihp-sg13g2` | IHP SG13G2 SiGe BiCMOS | PSP 103 (OSDI), VBIC HBT | 3 MB | 236/236 against IHP's process spec and layout rules (1.2 V and 3.3 V MOS, corners, resistors and MIM with their temperature coefficients, the HBT, 79 interconnect), IHP's measured silicon over temperature, and the derived mismatch and noise checks below, plus 8 known deviations | `mm_ok` via the `mos_tt_mismatch` corner; `mismatch.sp` and `mismatch_hv.sp` examples; Pelgrom area scaling checked for all four MOS devices, nMOS and pMOS (derived; IHP publishes no coefficient) | `noise.sp` and `noise_hv.sp` examples; flicker exponent and thermal noise checked for all four MOS devices (no published level: gap) |
 | `ihp-sg13cmos5l` | IHP SG13CMOS5L CMOS | PSP 103 (OSDI) | 5 MB | 189/189 against IHP's process spec and layout rules: 1.2 V and 3.3 V MOS, corners, resistors and their temperature coefficients, 56 interconnect, and the derived mismatch and noise checks below, plus 2 known deviations | `mm_ok` via the `mos_tt_mismatch` corner (default 0 here: the decks set it); `mismatch.sp` and `mismatch_hv.sp` examples; Pelgrom area scaling checked for all four MOS devices, nMOS and pMOS (derived; IHP publishes no coefficient) | `noise.sp` and `noise_hv.sp` examples; flicker exponent and thermal noise checked for all four MOS devices (no published level: gap) |
@@ -205,26 +205,30 @@ each check is depends on what was published:
     `1/sqrt(l*w*mult)`, on `vth0`, `toxe` and `voff` for the nFET and on
     those plus `nfactor` for the pFET (whose `voff_slope` is 0 — the two
     1.8 V devices do not carry the same set of terms; see
-    `pdks/sky130/README.md`). The checks run, **for the 1.8 V nFET and the
-    1.8 V pFET**, 100 samples at three areas (via `mult`) and require
+    `pdks/sky130/README.md`). The checks run, **for the five 1.8 V devices**
+    (`nfet_01v8`, `pfet_01v8`, `nfet_01v8_lvt`, `pfet_01v8_lvt` and
+    `pfet_01v8_hvt`), 100 samples at three areas (via `mult`) and require
     `sigma*sqrt(area)` to be constant within 3 sampling errors, for the
     pair offset, Vt and beta. `sigma(Vt)*sqrt(area)` is also bounded below
     by that device's own `vth0` slope, as its bound bin applies it (nFET
-    3.356, pFET 7.356 mV µm) and `sigma(dVgs)*sqrt(area)` by `sqrt(2)`
-    times it, which together with a mean-Vt window rules out a dead or
-    wrongly-wired deck reading as a pass. Same seed gives identical output.
+    3.356, pFET 7.356, LVT nFET 5.456, LVT pFET 9.789, HVT pFET 5.50 mV µm)
+    and `sigma(dVgs)*sqrt(area)` by `sqrt(2)` times it, which together with
+    a mean-Vt window rules out a dead or wrongly-wired deck reading as a
+    pass. Same seed gives identical output.
   - Noise: the flicker exponent equals the model's `ef` (0.84).
     Two **known deviations**: thermal gamma of the 7/8 µm nFET is 2.05
     (long-channel theory: 2/3 to 1), and the channel noise at Vds = 0 is
     0.91 of the Nyquist value `4kT*gds`.
   - 14 of 1308 MOS models lack `ntnoi`/`tnoia` (or `noia`); none has
     `noia = 0`. They are listed in `sanity/sky130/reference.py`.
-  - The mismatch checks run 618 single-core Monte Carlo samples (two
+  - The mismatch checks run 1545 single-core Monte Carlo samples (five
     devices x three areas x 100 pairs, plus the switch and seed controls),
     each re-reading the library. Adding the pFET doubled that sample count
     but raised the whole SKY130 sanity run by only about 13 % (measured
     481 s -> 542 s on one 8-core Linux box), because the device and corner
-    sweeps, not the Monte Carlo loop, dominate the run.
+    sweeps, not the Monte Carlo loop, dominate the run. Adding the three
+    LVT/HVT devices took the sample count to 1545 and raised the run by a
+    further 58 % (measured 562 s -> 890 s on one shared 16-core Linux box).
 - **IHP mismatch and noise (derived; nothing published).** Neither process
   specification gives a MOS Pelgrom coefficient, a flicker level or a
   thermal-noise gamma ([G2] Attachment A.am defines the matching
