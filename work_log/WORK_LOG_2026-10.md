@@ -2,6 +2,15 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-06
+
+- **PR #11**: Add Renovate config for the pinned GitHub Actions
+- **PR #10**: Docs: fix three statements that no longer match the scripts
+- **PR #9**: Docs: fix four stale README statements; update Repo Skills to 0.19.9
+- **PR #8**: Record the maintainers' replies to the three upstream reports
+- **PR #7**: Docs: fix three references left stale by recent changes
+- **PR #6**: Check IHP measured silicon over temperature and SKY130 continuous models; link upstream reports
+
 ### 2026-10-05
 
 - **PR #5**: Check passive devices and their published temperature coefficients
