@@ -210,10 +210,10 @@ each check is depends on what was published:
     `pfet_01v8_hvt`), 100 samples at three areas (via `mult`) and require
     `sigma*sqrt(area)` to be constant within 3 sampling errors, for the
     pair offset, Vt and beta. `sigma(Vt)*sqrt(area)` is also bounded below
-    by that device's own `vth0_slope` (nFET 3.356, pFET 5.856, LVT nFET 5.456,
-    LVT pFET 9.789, HVT pFET 5.50 mV µm) and
-    `sigma(dVgs)*sqrt(area)` by `sqrt(2)` times it, which together with a
-    mean-Vt window rules out a dead or wrongly-wired deck reading as a
+    by that device's own `vth0` slope, as its bound bin applies it (nFET
+    3.356, pFET 7.356, LVT nFET 5.456, LVT pFET 9.789, HVT pFET 5.50 mV µm)
+    and `sigma(dVgs)*sqrt(area)` by `sqrt(2)` times it, which together with
+    a mean-Vt window rules out a dead or wrongly-wired deck reading as a
     pass. Same seed gives identical output.
   - Noise: the flicker exponent equals the model's `ef` (0.84).
     Two **known deviations**: thermal gamma of the 7/8 µm nFET is 2.05

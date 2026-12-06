@@ -248,10 +248,11 @@ KNOWN_DEVIATIONS = {
 # the edge: nfet_01v8 model.59 (vth0 0.587006, lvth0 -3.69211e-09, line
 # 16065) and pfet_01v8 model.68 (vth0 -1.04411, lvth0 3.42349e-08, line
 # 18938). That was the 2026-11-14 reading; for nfet_01v8 the values are the
-# same (model.69 applies the same unsuffixed slopes), but the pfet_01v8
-# entry below still carries model.68's and so understates the vth0 and toxe
-# the deck applies by 20 % and 31 %: to be corrected in #132, not here,
-# because that entry sets the floor of six existing checks. A change of
+# same (model.69 applies the same unsuffixed slopes), but model.68 applies
+# the pfet_01v8 unsuffixed slopes, 5.856 and 0.444, which understate the
+# vth0 and toxe the deck applies by 20 % and 31 %. The pfet_01v8 entry below
+# therefore carries model.78's _slope1 values (issue #132), as the other
+# four entries carry their own bound bins'. A change of
 # MISMATCH_AREAS' W or L, of the deck's instance line or of the ngspice pin
 # must re-run probe (1) with the deck's own instance line.
 MISMATCH_SLOPES = {
@@ -262,11 +263,12 @@ MISMATCH_SLOPES = {
         "voff": 0.007,         # V um; same file line 19
         "vth0": 3.356e-3,      # V um; same file line 20
     },
+    # The deck's bin applies the _slope1 variants (above): these are their lines.
     "pfet_01v8": {
-        "toxe": 4.443e-3,      # relative, um; pfet_01v8__mismatch.corner.spice line 16
-        "nfactor": 0.1,        # um (nfactor is dimensionless); same file line 20
-        "voff": 0.0,           # V um; same file line 23 -- zero, so no variance
-        "vth0": 5.856e-3,      # V um; same file line 26
+        "toxe": 6.443e-3,      # relative, um; pfet_01v8__mismatch.corner.spice line 17
+        "nfactor": 0.1,        # um (nfactor is dimensionless); same file line 21
+        "voff": 0.0,           # V um; same file line 24 -- zero, so no variance
+        "vth0": 7.356e-3,      # V um; same file line 27
     },
     "nfet_01v8_lvt": {
         "toxe": 3.443e-3,      # relative, um; nfet_01v8_lvt__mismatch.corner.spice line 16
