@@ -11,6 +11,14 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-06
+
+- **PR #134**: fix(sky130): cite the _slope1 pFET mismatch slopes the deck applies
+- **PR #133**: feat(sky130): check mismatch of the LVT nFET and LVT/HVT pFETs
+- **Issue #132** (closed): sky130: pfet_01v8 MISMATCH_SLOPES gives model.68's unsuffixed slopes, but mismatch.sp binds a _slope1 bin
+- **Issue #128** (closed): sky130: check mismatch of the 1.8 V LVT nFET and LVT/HVT pFETs (nfet_01v8_lvt, pfet_01v8_lvt, pfet_01v8_hvt)
+- **Issue #24** (closed): CI: intermittent 'example deck failed' in bootstrap smoke test on ubuntu runners (asap5/asap7)
+
 ### 2026-12-05
 
 - **PR #130**: feat(gf180mcu): check mismatch of 5 V and 6 V FETs
@@ -163,13 +171,4 @@ anything still open — see WORK_PLAN.md for current state.
 ### 2026-10-10
 
 - **PR #13**: renovate: move onto the 2AMLogic org preset
-
-### 2026-10-06
-
-- **PR #11**: Add Renovate config for the pinned GitHub Actions
-- **PR #10**: Docs: fix three statements that no longer match the scripts
-- **PR #9**: Docs: fix four stale README statements; update Repo Skills to 0.19.9
-- **PR #8**: Record the maintainers' replies to the three upstream reports
-- **PR #7**: Docs: fix three references left stale by recent changes
-- **PR #6**: Check IHP measured silicon over temperature and SKY130 continuous models; link upstream reports
 
