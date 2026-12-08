@@ -55,3 +55,14 @@ jobs:
           name: sanity-${{ matrix.pdk }}-${{ matrix.os }}
           path: ~/pdks-ci/${{ matrix.pdk }}/sanity-results.json
           if-no-files-found: ignore
+
+  site:
+    name: site
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate static web instrument and sweep artifacts
+        run: |
+          node --check site/app.js
+          python3 scripts/build_site_data.py --validate-only

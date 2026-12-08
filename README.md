@@ -1,33 +1,38 @@
 # Open PDKs for ngspice
 
-One command to set up open process design kits for analog and mixed-signal
-simulation in [ngspice](https://ngspice.sourceforge.io), on a fresh macOS
-or Linux host. Each upstream source is pinned by commit or SHA-256 and
-fetched at setup, so the clone is small. The setup is reproducible, and
-results are checked against each foundry's or author's published values.
+One command to set up seven open process design kits (5 nm – 1 µm) for analog
+and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
+macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
+on demand, and verified across **1,089 cited device, corner, mismatch, noise
+and interconnect checks** (plus 24 documented upstream deviations).
 
-| `--pdk` | Process | Models | Fetched | Sanity checks | Mismatch (Monte Carlo) | Noise |
-|---|---|---|---|---|---|---|
-| `asap7` | ASAP7 r1p7: 7 nm predictive FinFET (ASU / Arm) | BSIM-CMG 107, compiled to OSDI | 9 MB | 134/134: 81 device checks against the PDK paper, 48 interconnect, 5 derived card and noise checks | not modelled: predictive, cards carry no statistical parameters (authors recommend none) | `noise.sp` example; Nyquist thermal and flicker exponent checked (BSIM-CMG defaults, no extracted level: gap) |
-| `asap5` | ASAP5 r0p4: 5 nm predictive gate-all-around nanowire FET (ASU) | BSIM-CMG 107, compiled to OSDI | 0.3 MB | 116/116: 47 device checks against the PDK paper, 64 interconnect, 5 derived card and noise checks, plus 1 known deviation | not modelled: predictive, cards carry no statistical parameters (authors recommend none) | `noise.sp` example; Nyquist thermal and flicker exponent checked (BSIM-CMG defaults, no extracted level: gap) |
-| `sky130` | SkyWater SKY130 (`sky130A`; `sky130B`'s ngspice libraries are identical in this release) | BSIM4, built in | 21 MB | 192/192 against SkyWater's e-test windows, device tables (continuous models) and corner tables, the derived mismatch and noise checks, and the interconnect table (44 interconnect) below, plus 8 known deviations | `mc_mm_switch` via the `*_mm` corners; `mismatch.sp` example; Pelgrom area scaling of five 1.8 V devices checked (derived; SkyWater publishes no coefficient): `nfet_01v8`, `pfet_01v8`, `nfet_01v8_lvt`, `pfet_01v8_lvt` and `pfet_01v8_hvt`. They do not carry the same mismatch terms: the pFET adds `nfactor` and its `voff_slope` is 0; the LVT nFET and LVT pFET have zero `voff` and `nfactor` slopes | `noise.sp` example; flicker exponent and thermal noise checked (no published level: gap) |
-| `gf180mcu` | GlobalFoundries GF180MCU | BSIM4, built in | 1.4 MB | 188/188 against GF's slow/typical/fast EP targets and spec limits, incl. passives and their temperature coefficients, the derived mismatch and noise checks below, and the interconnect table (49 interconnect), plus 3 known deviations | `sw_stat_mismatch` (default 0) with the `X` subcircuits of `fets_mm`; `mismatch.sp` example; Pelgrom area scaling checked (derived) for all six devices (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`, `nfet_06v0`, `pfet_06v0`); the 3.3 V pair are compared with GF's plotted fit lines (digitised; the pFET matches, the nFET's two are known deviations — `par_vth` is about 20 % below the plotted line for *both* devices, and it is the `Vtlin` extraction that differs), while 5 V and 6 V have no published line | `noise.sp` example; flicker exponent and thermal noise checked (GF publishes only the measurement conditions, no level: gap) |
-| `ihp-sg13g2` | IHP SG13G2 SiGe BiCMOS | PSP 103 (OSDI), VBIC HBT | 3 MB | 236/236 against IHP's process spec and layout rules (1.2 V and 3.3 V MOS, corners, resistors and MIM with their temperature coefficients, the HBT, 79 interconnect), IHP's measured silicon over temperature, and the derived mismatch and noise checks below, plus 8 known deviations | `mm_ok` via the `mos_tt_mismatch` corner; `mismatch.sp` and `mismatch_hv.sp` examples; Pelgrom area scaling checked for all four MOS devices, nMOS and pMOS (derived; IHP publishes no coefficient) | `noise.sp` and `noise_hv.sp` examples; flicker exponent and thermal noise checked for all four MOS devices (no published level: gap) |
-| `ihp-sg13cmos5l` | IHP SG13CMOS5L CMOS | PSP 103 (OSDI) | 5 MB | 189/189 against IHP's process spec and layout rules: 1.2 V and 3.3 V MOS, corners, resistors and their temperature coefficients, 56 interconnect, and the derived mismatch and noise checks below, plus 2 known deviations | `mm_ok` via the `mos_tt_mismatch` corner (default 0 here: the decks set it); `mismatch.sp` and `mismatch_hv.sp` examples; Pelgrom area scaling checked for all four MOS devices, nMOS and pMOS (derived; IHP publishes no coefficient) | `noise.sp` and `noise_hv.sp` examples; flicker exponent and thermal noise checked for all four MOS devices (no published level: gap) |
-| `tr1um` | Tokai Rika TR-1um 1 µm CMOS (OpenSUSI) | BSIM3v3, built in | 35 KB | 34/34 against Tokai Rika's published I-V curves (digitised, 16) and design rules (interconnect, 12), and the derived noise, model-scan and wire-ladder checks, plus 2 known deviations | none: the manual lists "Matching" as not provided and the cards have no statistical parameters (gap) | `noise.sp` example on the BSIM3v3 defaults (no noise model published; flicker is 0) |
-
-## Quick start
+**Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
+*(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
-./bootstrap.sh --pdk sky130            # or asap7,gf180mcu,... or all; --prefix DIR (default ~/pdks)
-. ~/pdks/env.sh                        # puts the pinned ngspice on PATH
-cd ~/pdks/sky130/ngspice && ngspice -b example.sp
+./bootstrap.sh --pdk sky130                          # or asap5,asap7,gf180mcu,ihp-sg13g2,ihp-sg13cmos5l,tr1um,all
+. ~/pdks/env.sh && ngspice -b ~/pdks/sky130/ngspice/example.sp
 ```
 
-The first run takes about 3 minutes: ngspice is built from source. Each PDK
-then takes seconds to a minute to set up. The SKY130 checks are the slowest,
-at a little over 2 minutes. A re-run skips finished steps.
+[![7-PDK ngspice subthreshold I-V and gm/Id transit-frequency curves](site/assets/subthreshold-7pdk.svg)](https://pdks.2amlogic.com)
+
+| `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
+|---|---|---|---|---|---|---|
+| `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
+| `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **192/192** (+8 dev) | `*_mm` (`5× 1.8 V` FETs) | `ef=0.84` (level: GAP; γ DEV) |
+| `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **236/236** (+8 dev) | `mos_tt_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **189/189** (+2 dev) | `mos_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **188/188** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` (level: GAP) |
+| `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
+
+## Setup notes
+
+The first `./bootstrap.sh` run takes about 3 minutes (ngspice 47 is built from
+source with OSDI enabled); each PDK then takes seconds to a minute. The SKY130
+sanity suite is the slowest (~2 minutes). Re-runs skip finished steps; pass
+`--prefix DIR` to choose an install root (default `~/pdks`).
 
 You need the Xcode Command Line Tools on macOS, or `build-essential bison
 flex curl git python3 libllvm18` on Debian/Ubuntu, plus `zstd` for SKY130.
@@ -505,7 +510,9 @@ tools/                    pinned toolchain (versions.lock, bsimcmg107.sha256)
 pdks/<pdk>/               pins, checksums, upstream LICENSE/NOTICE files, README
 ngspice/                  model-loading glue and ADAPTATIONS.md
 sanity/                   run.py, shared helpers and decks; sanity/<pdk>/ per PDK
-.github/workflows/ci.yml  Linux + macOS: bootstrap and sanity for every PDK
+scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
+site/                     static web instrument (https://pdks.2amlogic.com)
+.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity and site validation
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later

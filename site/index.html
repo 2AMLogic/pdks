@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>2AM LOGIC // pdks — Open-Silicon Curve Tracer, Spec Audit &amp; BEOL Rosetta</title>
+  <meta name="description" content="One-command, SHA-pinned ngspice 47 + OSDI setup across 7 open PDKs (5 nm – 1 µm: ASAP5, ASAP7, SKY130, IHP SG13G2, SG13CMOS5L, GF180MCU, TR-1um). Interactive Tektronix-grade curve tracer, gm/Id sizing workbench, 1,089 cited checks + 24 forensic bug receipts, and BEOL stackups."/>
+  <link rel="canonical" href="https://pdks.2amlogic.com/"/>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
+
+  <!-- OpenGraph / Social Card -->
+  <meta property="og:type" content="website"/>
+  <meta property="og:site_name" content="2AM Logic"/>
+  <meta property="og:url" content="https://pdks.2amlogic.com/"/>
+  <meta property="og:title" content="2AM LOGIC // pdks — 7-PDK Curve Tracer &amp; Cited Audit Matrix (5 nm – 1 µm)"/>
+  <meta property="og:description" content="SHA-pinned ngspice 47 + OSDI across ASAP5, ASAP7, SKY130, IHP SG13G2 (353 GHz SiGe HBT), SG13CMOS5L, GF180MCU, and TR-1um. Real Id-Vg, gm/Id sizing, 1,089 checks, and BEOL Rosetta Stone."/>
+  <meta property="og:image" content="https://pdks.2amlogic.com/og.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:site" content="@2amlogicinc"/>
+  <meta name="twitter:title" content="2AM LOGIC // pdks — 7-PDK Curve Tracer &amp; Cited Audit Matrix"/>
+  <meta name="twitter:description" content="One-command ngspice 47 + OSDI across 7 open PDKs (5 nm – 1 µm): interactive curve tracer, gm/Id sizing workbench, 1,089 cited checks, and BEOL Rosetta Stone."/>
+  <meta name="twitter:image" content="https://pdks.2amlogic.com/og.png"/>
+
+  <link rel="stylesheet" href="styles.css?v=903245916d19"/>
+</head>
+<body>
+  <div class="instrument-shell">
+    <!-- Nocturnal Chassis Header -->
+    <header class="top-header">
+      <div class="brand-lockup">
+        <a href="https://2amlogic.com" class="brand-Word-link" aria-label="2AM Logic home" style="display:inline-flex;align-items:center;gap:10px;">
+          <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M12 18 L20 10 L26 18 C30 16 34 16 38 18 L44 10 L52 18 C54 30 52 44 32 54 C12 44 10 30 12 18 Z" fill="none" stroke="#3ee0e8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20 26 C24 22 28 24 32 30 C36 24 40 22 44 26 M28 36 L32 42 L36 36" fill="none" stroke="#ffa028" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <g class="owl-eyes">
+              <circle cx="24" cy="29" r="3.2" fill="#ff4d4d"/>
+              <circle cx="40" cy="29" r="3.2" fill="#ff4d4d"/>
+            </g>
+          </svg>
+          <span class="brand-wordmark neon-orange-mark">2AM LOGIC</span>
+        </a>
+        <span class="brand-divider">//</span>
+        <span class="brand-artifact">pdks</span>
+      </div>
+
+      <div class="telemetry-strip">
+        <span class="tele-pill tele-orange"><strong>7 OPEN PDKS</strong> · 5 nm – 1 µm</span>
+        <span class="tele-pill"><strong>NGSPICE 47</strong> + OSDI</span>
+        <span class="tele-pill tele-cyan"><strong id="hdr-checks-count">1,089/1,089 PASS</strong></span>
+        <span class="tele-pill"><strong id="hdr-devs-count">24 DEV</strong> RECEIPTS</span>
+      </div>
+
+      <nav class="header-links" aria-label="External links">
+        <a class="header-btn" href="https://2amlogic.com" target="_blank" rel="noreferrer">2amlogic.com ↗</a>
+        <a class="header-btn" href="https://github.com/2AMLogic/pdks" target="_blank" rel="noreferrer">github.com/2AMLogic/pdks ↗</a>
+      </nav>
+    </header>
+
+    <!-- One-command SHA-pinned bootstrap strip -->
+    <div class="quickstart-bar">
+      <div class="quickstart-cmd">
+        <span class="prompt-char">$</span>git clone https://github.com/2AMLogic/pdks &amp;&amp; cd pdks &amp;&amp; ./bootstrap.sh --pdk sky130
+        <span class="comment-char"># asap5,asap7,sky130,ihp-sg13g2,ihp-sg13cmos5l,gf180mcu,tr1um or all</span>
+      </div>
+      <button type="button" class="copy-btn" data-act="copy-qs">COPY SETUP</button>
+    </div>
+
+    <!-- Three Hard-Cut Instrument Mode Switches -->
+    <div class="mode-bank" role="tablist" aria-label="Instrument Modes">
+      <button type="button" role="tab" aria-selected="true" class="mode-switch is-active" data-mode="tracer">
+        <span class="mode-switch-id">01 // CURVE TRACER &amp; gm/Id</span>
+        <span class="mode-switch-sub">Id–Vg · Id–Vd · 10 MHz Y-param gm/Id · 353 GHz SiGe HBT</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="mode-switch" data-mode="matrix">
+        <span class="mode-switch-id" id="mode2-switch-title">02 // 1,089-CHECK AUDIT MATRIX</span>
+        <span class="mode-switch-sub">Published · Measured Si · Derived · GAP · 24 Forensic Bug Receipts</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" class="mode-switch" data-mode="beol">
+        <span class="mode-switch-id">03 // BEOL STACKUP &amp; .SP ROSETTA</span>
+        <span class="mode-switch-sub">Scaled Metal Cross-Sections · wire16 Elmore · Zero-Landmine Netlists</span>
+      </button>
+    </div>
+
+    <div id="boot-status" class="panel" style="margin-top:12px;font-family:var(--font-mono);color:var(--fog-400);">
+      LOADING SHA-PINNED SWEEP &amp; AUDIT TELEMETRY...
+    </div>
+
+    <!-- Mode Panels -->
+    <main>
+      <section id="mode-tracer" class="mode-panel is-active" aria-label="Curve Tracer and gm/Id Sizing Workbench"></section>
+      <section id="mode-matrix" class="mode-panel" aria-label="Cross-PDK Audit Matrix"></section>
+      <section id="mode-beol" class="mode-panel" aria-label="BEOL Stackup and SPICE Rosetta Stone"></section>
+    </main>
+
+    <footer class="inst-footer">
+      <div class="footer-links">
+        <a href="https://2amlogic.com" target="_blank" rel="noreferrer">2AM Logic</a>
+        <a href="https://github.com/2AMLogic/pdks" target="_blank" rel="noreferrer">Source (MIT)</a>
+        <a href="https://github.com/2AMLogic/pdks/blob/main/ngspice/ADAPTATIONS.md" target="_blank" rel="noreferrer">ADAPTATIONS.md</a>
+        <a href="https://x.com/2amlogicinc" target="_blank" rel="noreferrer">@2amlogicinc</a>
+      </div>
+      <div>
+        Derived curve coordinates &amp; cited parameters only · No upstream model cards redistributed · Unpublished values marked GAP
+      </div>
+    </footer>
+  </div>
+
+  <script>window.__PDK_DATA_URL__ = "data/pdk_instrument.json?v=3f90fdacbe07";</script>
+  <script src="app.js?v=63256cb9cb25"></script>
+</body>
+</html>
