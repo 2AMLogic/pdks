@@ -1,0 +1,848 @@
+/* 2AM LOGIC // pdks — Nocturnal Precision Web Instrument
+ * Palette & motion contract: marketing/brand/AESTHETIC.md
+ * Tektronix 576 Curve Tracer x Teenage Engineering
+ * Hard-step state cuts ONLY: zero fades, zero eases, zero decorative red.
+ */
+
+:root {
+  --night-950: #0b0e13;
+  --night-900: #10141b;
+  --night-800: #161b24;
+  --night-700: #232a36;
+  --fog-400: #8d97a5;
+  --fog-200: #c6cdd6;
+  --white: #f2f5f9;
+  --neon-orange: #ffa028;
+  --neon-orange-dim: #cc7d1a;
+  --neon-cyan: #3ee0e8;
+  --neon-cyan-dim: #2aa8b0;
+  --neon-red: #ff4d4d; /* RESERVED strictly for known-deviation (DEV) flags & owl eyes */
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--night-950);
+  color: var(--fog-200);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--neon-cyan);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+select,
+input {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fog-200);
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  border-radius: 2px;
+  outline: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  border-color: var(--neon-cyan);
+}
+
+/* Neon tube typography (brand marks only, never body text) */
+.neon-orange-mark {
+  color: var(--neon-orange);
+  text-shadow:
+    0 0 6px rgb(255 160 40 / 0.9),
+    0 0 24px rgb(255 160 40 / 0.45),
+    0 0 60px rgb(255 160 40 / 0.2);
+}
+
+.neon-cyan-mark {
+  color: var(--neon-cyan);
+  text-shadow:
+    0 0 6px rgb(62 224 232 / 0.9),
+    0 0 24px rgb(62 224 232 / 0.4),
+    0 0 56px rgb(62 224 232 / 0.18);
+}
+
+/* Hard-step owl eye blink (1 animated element per view; disabled on reduced-motion) */
+@keyframes owl-eye-cut {
+  0%, 89.9% { opacity: 1; }
+  90%, 92.4% { opacity: 0.12; }
+  92.5%, 93.4% { opacity: 1; }
+  93.5%, 96% { opacity: 0.12; }
+  96.1%, 100% { opacity: 1; }
+}
+
+.owl-eyes {
+  animation: owl-eye-cut 9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owl-eyes {
+    animation: none;
+  }
+}
+
+/* Chassis layout */
+.instrument-shell {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 16px 20px 48px;
+}
+
+/* Top Nocturnal Header */
+.top-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  background: var(--night-800);
+  border: 1px solid var(--night-700);
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-wordmark {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.brand-Word-link:hover {
+  text-decoration: none;
+}
+
+.brand-divider {
+  font-family: var(--font-mono);
+  color: var(--fog-400);
+  font-size: 13px;
+}
+
+.brand-artifact {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--white);
+  letter-spacing: 0.04em;
+}
+
+.telemetry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+}
+
+.tele-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  color: var(--fog-200);
+}
+
+.tele-pill strong {
+  color: var(--white);
+}
+
+.tele-pill.tele-orange {
+  border-color: var(--neon-orange-dim);
+  color: var(--neon-orange);
+}
+
+.tele-pill.tele-cyan {
+  border-color: var(--neon-cyan-dim);
+  color: var(--neon-cyan);
+}
+
+.header-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--night-700);
+  background: var(--night-950);
+  color: var(--fog-200);
+}
+
+.header-btn:hover {
+  border-color: var(--neon-cyan-dim);
+  color: var(--neon-cyan);
+  text-decoration: none;
+}
+
+/* Quick-start command strip */
+.quickstart-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 8px 14px;
+  background: var(--night-900);
+  border: 1px solid var(--night-700);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.quickstart-cmd {
+  color: var(--fog-200);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.quickstart-cmd .prompt-char {
+  color: var(--neon-orange);
+  margin-right: 6px;
+}
+
+.quickstart-cmd .comment-char {
+  color: var(--fog-400);
+}
+
+/* Primary 3-Mode Instrument Selector (Hard-cut mechanical bank) */
+.mode-bank {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mode-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 14px;
+  background: var(--night-800);
+  border: 1px solid var(--night-700);
+  text-align: left;
+}
+
+.mode-switch:hover {
+  border-color: var(--neon-cyan-dim);
+}
+
+.mode-switch.is-active {
+  background: var(--night-950);
+  border-color: var(--neon-orange);
+  box-shadow: inset 3px 0 0 var(--neon-orange);
+}
+
+.mode-switch-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--white);
+  letter-spacing: 0.05em;
+}
+
+.mode-switch.is-active .mode-switch-id {
+  color: var(--neon-orange);
+}
+
+.mode-switch-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+}
+
+/* Mode Views */
+.mode-panel {
+  display: none;
+  margin-top: 12px;
+}
+
+.mode-panel.is-active {
+  display: block;
+}
+
+/* Instrument Panels & Cards */
+.panel {
+  background: var(--night-800);
+  border: 1px solid var(--night-700);
+  padding: 14px;
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--night-700);
+}
+
+.panel-title {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--white);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.panel-subtitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+}
+
+/* Sub-mode segmented switches */
+.seg-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.seg-btn {
+  padding: 5px 10px;
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  color: var(--fog-400);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.seg-btn:hover {
+  color: var(--fog-200);
+  border-color: var(--fog-400);
+}
+
+.seg-btn.is-active {
+  color: var(--neon-orange);
+  border-color: var(--neon-orange);
+  background: rgb(255 160 40 / 0.08);
+}
+
+.seg-btn.is-cyan.is-active {
+  color: var(--neon-cyan);
+  border-color: var(--neon-cyan);
+  background: rgb(62 224 232 / 0.08);
+}
+
+/* Channel A / B Control Strip */
+.channel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.channel-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+}
+
+.channel-box.ch-a {
+  border-left: 3px solid var(--neon-orange);
+}
+
+.channel-box.ch-b {
+  border-left: 3px solid var(--neon-cyan);
+}
+
+.channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ch-tag-a {
+  color: var(--neon-orange);
+  font-weight: 700;
+}
+
+.ch-tag-b {
+  color: var(--neon-cyan);
+  font-weight: 700;
+}
+
+.channel-select {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--night-800);
+  border: 1px solid var(--night-700);
+  color: var(--white);
+  font-size: 12px;
+}
+
+.channel-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.metric-cell {
+  padding: 4px 6px;
+  background: var(--night-900);
+  border: 1px solid var(--night-700);
+}
+
+.metric-k {
+  display: block;
+  font-size: 9.5px;
+  color: var(--fog-400);
+  text-transform: uppercase;
+}
+
+.metric-v {
+  display: block;
+  color: var(--white);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.preset-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  min-width: 230px;
+}
+
+.preset-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.preset-btn {
+  padding: 4px 7px;
+  font-size: 10.5px;
+  background: var(--night-800);
+  color: var(--fog-200);
+}
+
+.preset-btn:hover {
+  border-color: var(--neon-cyan-dim);
+  color: var(--neon-cyan);
+}
+
+/* Tektronix 576 Oscilloscope Graticule Stage */
+.scope-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.scope-stage.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.crt-bezel {
+  position: relative;
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  padding: 10px;
+}
+
+.crt-topline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.crt-readout {
+  color: var(--fog-200);
+  background: var(--night-900);
+  border: 1px solid var(--night-700);
+  padding: 3px 8px;
+  min-height: 24px;
+}
+
+.scope-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--night-950);
+  cursor: crosshair;
+  user-select: none;
+}
+
+/* gm/Id Sizing Workbench */
+.workbench-grid {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.form-label {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+}
+
+.form-label strong {
+  color: var(--white);
+}
+
+.form-inline {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--neon-orange);
+  cursor: pointer;
+}
+
+input[type="number"],
+input[type="text"] {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--night-950);
+  color: var(--white);
+}
+
+.sized-results-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* Code / SPICE Deck Output */
+.deck-box {
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  display: flex;
+  flex-direction: column;
+}
+
+.deck-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--night-900);
+  border-bottom: 1px solid var(--night-700);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+}
+
+.copy-btn {
+  padding: 4px 10px;
+  border-color: var(--neon-cyan-dim);
+  color: var(--neon-cyan);
+  background: var(--night-950);
+  font-weight: 600;
+}
+
+.copy-btn:hover {
+  background: rgb(62 224 232 / 0.12);
+}
+
+.deck-pre {
+  margin: 0;
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--fog-200);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Provenance & Deviation Pills (Mode 02 & Mode 03) */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--night-700);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.pill-published {
+  color: var(--neon-cyan);
+  border-color: var(--neon-cyan-dim);
+  background: rgb(62 224 232 / 0.08);
+}
+
+.pill-measured {
+  color: var(--neon-orange);
+  border-color: var(--neon-orange-dim);
+  background: rgb(255 160 40 / 0.10);
+}
+
+.pill-bound {
+  color: var(--fog-200);
+  border-color: var(--neon-orange-dim);
+}
+
+.pill-derived {
+  color: var(--fog-200);
+  border-color: var(--fog-400);
+}
+
+.pill-gap {
+  color: var(--fog-400);
+  border-style: dashed;
+  border-color: var(--night-700);
+  background: var(--night-950);
+}
+
+/* STRICT AESTHETIC RULE: neon-red reserved strictly for known-deviation flags */
+.pill-dev {
+  color: var(--neon-red);
+  border-color: var(--neon-red);
+  background: rgb(255 77 77 / 0.10);
+  cursor: pointer;
+}
+
+.pill-dev:hover {
+  background: rgb(255 77 77 / 0.20);
+}
+
+/* Audit Matrix Tables */
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--night-700);
+  background: var(--night-950);
+}
+
+.inst-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.inst-table th,
+.inst-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--night-700);
+  border-right: 1px solid var(--night-700);
+  text-align: left;
+  vertical-align: top;
+}
+
+.inst-table th {
+  background: var(--night-900);
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.inst-table tr:hover td {
+  background: var(--night-900);
+}
+
+.cell-detail {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--fog-400);
+  line-height: 1.35;
+}
+
+/* 24 Forensic Deviation Receipts Grid */
+.dev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dev-card {
+  background: var(--night-950);
+  border: 1px solid var(--night-700);
+  border-left: 3px solid var(--neon-red);
+  padding: 10px 12px;
+}
+
+.dev-card.is-highlighted {
+  border-color: var(--neon-red);
+  background: var(--night-900);
+}
+
+.dev-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.dev-window {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog-400);
+  margin-bottom: 6px;
+}
+
+.dev-reason {
+  font-size: 12.5px;
+  color: var(--fog-200);
+  margin: 0;
+}
+
+/* Check Explorer Filter Bar */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.filter-search {
+  flex: 1 1 240px;
+  padding: 6px 10px;
+}
+
+/* Mode 03: BEOL Stackup + Elmore + Rosetta */
+.beol-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.rosetta-landmines {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--fog-200);
+}
+
+.rosetta-landmines li {
+  margin-bottom: 3px;
+}
+
+/* Footer */
+.inst-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--night-700);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--fog-400);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+@media (max-width: 1024px) {
+  .channel-grid {
+    grid-template-columns: 1fr;
+  }
+  .scope-stage.two-col,
+  .workbench-grid,
+  .beol-layout,
+  .dev-grid {
+    grid-template-columns: 1fr;
+  }
+  .mode-bank {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .channel-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sized-results-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
