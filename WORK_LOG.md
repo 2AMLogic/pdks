@@ -11,6 +11,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-08
+
+- **PR #136**: feat(site): nocturnal curve tracer, 1,089-check audit matrix & BEOL Rosetta (pdks.2amlogic.com)
+
 ### 2026-12-06
 
 - **PR #134**: fix(sky130): cite the _slope1 pFET mismatch slopes the deck applies
