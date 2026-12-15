@@ -37,7 +37,10 @@ What landed to get here, all merged:
   followed too: SKY130's LVT/HVT 1.8 V FETs (#128) and 3.3 V / 5 V FETs
   (#142), and GF180MCU's 5 V and 6 V FETs (#129), so every device in both
   PDK READMEs' mismatch "Where" rows now has a check. pMOS noise landed for
-  both (GF180MCU `pfet_03v3`, #138; SKY130 `pfet_01v8`, #139).
+  both (GF180MCU `pfet_03v3`, #138; SKY130 `pfet_01v8`, #139). The IHP
+  passives and HBT followed that: every `*_mod_mismatch.lib` of both pinned
+  IHP trees has a derived check (resistors, varactor; SG13G2's MIM and HBT;
+  SG13CMOS5L's MOS caps) or a recorded gap.
 - **ASAP7's DIBL normalisation** tested and turned into a checked quantity
   within 1.0 mV/V (#71). What the README used to call its "one untested guess"
   — a 0.9 V supply — gave way to a 0.85 V span, recovered device by device by
@@ -65,9 +68,11 @@ this file does not track that.
   optimisation that follows keeps identical `sanity-results.json` values for
   the same seeds.
 - **Mismatch of passives and the HBT** where the PDK ships a statistical
-  model: IHP resistors, MIM, MOS and varactor capacitors and the SG13G2 HBT
-  (`*_mod_mismatch.lib`), GF180MCU resistors, BJTs and MIM capacitors. Follows
-  the MOS mismatch checks, now complete for both PDKs. Done when each has a
+  model: GF180MCU resistors, BJTs and MIM capacitors. The IHP half landed:
+  both IHP PDKs now check every `*_mod_mismatch.lib` of their pinned tree
+  (resistors, varactor; SG13G2's MIM and HBT; SG13CMOS5L's MOS caps), with
+  the MoM capacitors of SG13CMOS5L recorded as a gap (no model). Follows
+  the MOS mismatch checks above. Done when each GF180MCU device has a
   derived check or a documented gap.
 
 ## Later
