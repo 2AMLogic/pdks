@@ -24,7 +24,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **195/195** (+9 dev) | `*_mm` (`5× 1.8 V` FETs) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **236/236** (+8 dev) | `mos_tt_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **189/189** (+2 dev) | `mos_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **188/188** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **191/191** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -319,9 +319,14 @@ each check is depends on what was published:
     so the nFET's shortfall sits inside one sigma of its own sample. The
     runs are seeded and reproducible, so that swing is a fixed property of
     the sample, not run-to-run noise. The swing itself is not traced.
-  - Noise: flicker exponent equals `ef` (0.95), thermal gamma of the 10/5 µm
-    nFET is 0.92 (theory 2/3 to 1) and the Nyquist ratio at Vds = 0 is
-    1.006. All 198 MOS models set `noia`; 2 (pfet_06v0) lack `ntnoi`.
+  - Noise, both 3.3 V devices at the nFET's bias (Vg 1.8 V, Vd 1.65 V; the
+    pFET's drives negated, source and bulk at 0 V): the flicker exponent
+    equals the card's `ef` (0.95 nFET, 1.12 pFET), thermal gamma of the
+    10/5 µm device is 0.92 and 0.99 (theory 2/3 to 1) and the Nyquist ratio
+    at Vds = 0 is 1.006 and 1.015. The 10/0.28 µm pFET's thermal gamma
+    (1.02) and input-referred flicker level at 1 Hz (4.8e-10 V²/Hz) are
+    information only: GF publishes conditions, not levels, so the level
+    stays a gap. All 198 MOS models set `noia`; 2 (pfet_06v0) lack `ntnoi`.
 - **TR-1um mismatch and noise (gaps).** The reference manual's Table I-1-2
   lists "Noise model" and "Matching" as not provided. The cards carry no
   statistical terms (scanned) and no noise parameter, so BSIM3v3 defaults

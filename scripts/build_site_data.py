@@ -224,7 +224,7 @@ PDK_META = [
             units="SI metres with suffix (`w=10u l=0.28u`); X subckts take `par=1` multiplier",
             spiceinit="none (run `ngspice -b -n`)",
             mismatch="`.param sw_stat_mismatch=1` AFTER design.spice + MUST use `X1` subcircuit (`fets_mm`), NOT `M1`!",
-            noise="BSIM4 fnoimod=1, tnoimod=0 (ef=0.95); published noise level is GAP",
+            noise="BSIM4 fnoimod=1, tnoimod=0 (ef=0.95 nFET, 1.12 pFET); published noise level is GAP",
             landmines=[
                 "MISMATCH TRAP: `M1` cards have ZERO mismatch even with `sw_stat_mismatch=1`; switch to `X1 ... nfet_03v3`.",
                 "Always `.include design.spice` BEFORE `.lib sm141064.spice typical`.",
@@ -944,7 +944,7 @@ def load_ci_audit(ci_dir):
                 "sky130": dict(status="derived", detail="7 checks: 1,308-model scan + ef=0.84 (γ=2.05 DEV)", devs=2),
                 "ihp-sg13g2": dict(status="derived", detail="15 checks: fnto-norm γ & efo across 4 PSP cards", devs=1),
                 "ihp-sg13cmos5l": dict(status="derived", detail="15 checks: fnto-norm γ & efo across 4 PSP cards", devs=1),
-                "gf180mcu": dict(status="derived", detail="5 checks: 198-model scan + γ=0.92 + Nyquist=1.006", devs=0),
+                "gf180mcu": dict(status="derived", detail="8 checks: 198-model scan + nFET/pFET γ=0.92/0.99, Nyquist=1.006/1.015, ef slopes 0.95/1.12", devs=0),
                 "tr1um": dict(status="derived", detail="6 checks: BSIM3v3 kf=0 (flicker=0; Nyquist=2/3 DEV)", devs=1),
             },
         ),
