@@ -10,10 +10,12 @@ import re
 import tempfile
 
 import reference as ref
-from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_sweeps,
-                    ngspice, render, results, same_seed, vt_max_gm)
+from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
+                    mos_sweeps, ngspice, render, results, same_seed, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "sky130")
+# The sweep of decks/mos_iv.sp that each quantity of the binned TT table (reference.ROWS) is read from.
+READ_FROM = {"vt": "vg_lin", "idsat": "vg_sat", "ilk": "vg_off"}
 
 
 def mismatch_deck(ng, work, prefix, spiceinit, name, dev, corner, w, l, m, n, seed):
@@ -240,6 +242,13 @@ def interconnect(rep, ngdir, ng, work, data):
     print()
 
 
+def last_sweep(key):
+    """The latest deck sweep a row of the binned TT table reads for this
+    (device, W, L). The rows that share them run one deck, so it stops after
+    the last trace any of them needs."""
+    return max((READ_FROM[qty] for _, dev, w, l, qty, *_ in ref.ROWS if (dev, w, l) == key), key=MOS_SWEEPS.index)
+
+
 def run(prefix, ng):
     lib = os.path.join(prefix, "sky130", "sky130A", "libs.tech", "ngspice", "sky130.lib.spice")
     if not os.path.exists(lib):
@@ -264,7 +273,8 @@ def run(prefix, ng):
                 inst = "X1 d g s 0 sky130_fd_pr__%s w=%g l=%g" % (dev, w, l)
                 tag = "%s_%g_%g" % (dev, w, l)
                 sweeps[key] = mos_sweeps(ng, work, tag.replace(".", "p"), header, inst, pol, ref.VDD,
-                                         0.05, 0.05, ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit)
+                                         0.05, 0.05, ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit,
+                                         last=last_sweep(key))
             sw = sweeps[key]
             label = "%s %s %g/%g" % (name, dev, w, l)
             if qty == "vt":
@@ -288,7 +298,7 @@ def run(prefix, ng):
             pol = -1 if dev.startswith("p") else 1
             sw = mos_sweeps(ng, work, "%s_combined" % dev, '.lib "%s" tt' % clib,
                             "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, 0.05,
-                            ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit)
+                            ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit, last="vg_sat")
             v = at(*sw["vg_sat"], ref.VDD)
             data[name + " combined"] = v
             rep.check("%s %s Idsat (continuous)" % (name, dev), "published", v,
@@ -302,7 +312,7 @@ def run(prefix, ng):
                 pol = -1 if dev.startswith("p") else 1
                 sw = mos_sweeps(ng, work, "%s_%s_corner" % (dev, corner), '.lib "%s" %s' % (lib, corner),
                                 "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, 0.05,
-                                ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit)
+                                ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit, last="vg_sat")
                 corner_values[(dev, corner)] = dict(vt=vt_max_gm(*sw["vg_lin"], 0.05), idsat=at(*sw["vg_sat"], ref.VDD))
         t = ref.CORNER_TOL
         for name, dev, qty, tt, corners in ref.CORNER_ROWS:

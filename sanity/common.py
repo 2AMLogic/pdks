@@ -173,20 +173,31 @@ def ss_min(vg, id_, ceiling, window=0.06):
 
 
 MOS_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "mos_iv.sp")
+# The sweeps decks/mos_iv.sp runs, in its order.
+MOS_SWEEPS = ("vg_lin", "vg_aux", "vg_sat", "vg_off", "vd_full")
 
 
 def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
-               temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None):
-    """Run decks/mos_iv.sp for one device. Voltages are given in device
-    terms (positive = on for either polarity); pol = -1 for a pFET.
-    Returns {sweep: (V list in device terms, |I| list)}."""
+               temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None,
+               last=MOS_SWEEPS[-1]):
+    """Run decks/mos_iv.sp for one device through its sweep `last` (all five
+    by default). Voltages are given in device terms (positive = on for either
+    polarity); pol = -1 for a pFET.
+    Returns {sweep: (V list in device terms, |I| list)} for the sweeps run."""
     out = os.path.join(work, name)
     deck = render(MOS_DECK, work, name, HEADER=header, INSTANCE=instance, PRE=pre,
                   TEMP=temp, OUT=out, IMEAS=imeas, VDD=pol * vdd, VLIN=pol * vlin,
                   VAUX=pol * vaux, VOFF=pol * voff, VSTEP=pol * vstep, VGSTART=pol * vgstart)
+    run = MOS_SWEEPS[:MOS_SWEEPS.index(last) + 1]
+    if len(run) < len(MOS_SWEEPS):
+        # The deck ends at `last`: the sweeps between its wrdata and .endc are dropped.
+        with open(deck) as f:
+            lines = f.readlines()
+        del lines[lines.index("wrdata %s.%s %s\n" % (out, last, imeas)) + 1:lines.index(".endc\n")]
+        with open(deck, "w") as f:
+            f.writelines(lines)
     ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
-    return {s: read_xy("%s.%s" % (out, s), pol)
-            for s in ("vg_lin", "vg_aux", "vg_sat", "vg_off", "vd_full")}
+    return {s: read_xy("%s.%s" % (out, s), pol) for s in run}
 
 
 def noise_deck(ng, work, models, name, bias, deck):
