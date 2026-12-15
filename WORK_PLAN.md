@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-15T19:19:55Z (snapshot; compare against live labels)_
+_Generated: 2026-12-15T22:34:29Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -48,8 +48,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#142**: sky130: Check or document mismatch coverage for the four 3.3 V and 5 V MOS devices in mismatch.corner.spice
-- **#143**: ihp: Add derived Monte Carlo mismatch sanity checks for passives and the SG13G2 HBT
+- **#145**: Stop SKY130 MOS decks after the last trace used by sanity checks
 
 ## PRs Awaiting Review
 
@@ -67,8 +66,7 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#142**: sky130: Check or document mismatch coverage for the four 3.3 V and 5 V MOS devices in mismatch.corner.spice *(curated)*
-- **#143**: ihp: Add derived Monte Carlo mismatch sanity checks for passives and the SG13G2 HBT *(curated)*
+_None._
 
 ## Proposed (Architect / Hermit)
 
@@ -86,11 +84,11 @@ _None._
 | Very important | 0 |
 | Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 2 |
+| Curated | 0 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

@@ -13,6 +13,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-15
 
+- **PR #146**: feat(ihp): add Monte Carlo mismatch checks for passives and HBT
+- **PR #147**: feat(sky130): check mismatch of the 3.3 V and 5 V FETs
+- **Issue #143** (closed): ihp: Add derived Monte Carlo mismatch sanity checks for passives and the SG13G2 HBT
+- **Issue #142** (closed): sky130: Check or document mismatch coverage for the four 3.3 V and 5 V MOS devices in mismatch.corner.spice
 - **PR #141**: feat(sky130): check pfet_01v8 noise alongside the nFET
 - **PR #140**: feat(gf180mcu): check pfet_03v3 noise alongside nfet_03v3
 - **Issue #139** (closed): sky130: add derived pMOS (pfet_01v8) noise sanity checks alongside nfet_01v8
