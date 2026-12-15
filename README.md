@@ -3,7 +3,7 @@
 One command to set up seven open process design kits (5 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,274 cited device, corner, mismatch, noise
+on demand, and verified across **1,348 cited device, corner, mismatch, noise
 and interconnect checks** (plus 28 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
@@ -24,7 +24,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **275/275** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **191/191** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **265/265** (+3 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -343,8 +343,8 @@ each check is depends on what was published:
   (Model Reference Guide 9.4), and for noise only the measurement
   conditions, no level.
   - Mismatch is off by default (`sw_stat_mismatch=0` in `design.spice`);
-    the checks set it to 1. Only the `X` subcircuits of `fets_mm` carry it
-    (`M` cards, as in `example.sp`, have none). Each instance draws
+    the checks set it to 1. The MOS checks use the `X` subcircuits of
+    `fets_mm` (`M` cards, as in `example.sp`, have no mismatch). Each instance draws
     `delvto` and a `mulu0` factor from `par_vth` and `par_k`, divided by
     `sqrt(leff*weff)`: 7.148 mV µm and 0.70 % µm for `nfet_03v3`, 6.66 mV µm
     and 0.28 % µm for `pfet_03v3`. The two subcircuits are otherwise
@@ -379,6 +379,17 @@ each check is depends on what was published:
     so the nFET's shortfall sits inside one sigma of its own sample. The
     runs are seeded and reproducible, so that swing is a fixed property of
     the sample, not run-to-run noise. The swing itself is not traced.
+  - All four vertical PNP models draw independent fractional changes in
+    saturation current (`IS`) and forward gain (`BF`). For 200 forward-active
+    pairs per device, the spreads in ln(Ic₁/Ic₂) and the relative gain
+    difference follow the model coefficients and halve from
+    `par=1` to `par=4`. Switching mismatch off collapses both spreads.
+  - The four unsalicided diffusion and poly resistor models accept a
+    caller-supplied `mis_r` that defaults to zero and has no random source.
+    With global variation off, paired devices across three seeds verify zero
+    spread at that default and for all six NPNs, five high-sheet poly resistors
+    and 15 MIM capacitors. A scan of both model files checks the mismatch
+    switch references and per-instance draw counts.
   - Noise, both 3.3 V devices at the nFET's bias (Vg 1.8 V, Vd 1.65 V; the
     pFET's drives negated, source and bulk at 0 V): the flicker exponent
     equals the card's `ef` (0.95 nFET, 1.12 pFET), thermal gamma of the
