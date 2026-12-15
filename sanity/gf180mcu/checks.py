@@ -170,23 +170,47 @@ def mismatch_device(rep, data, models, ng, work, dev):
     same_seed(rep, "%s same seed, same result" % dev, a, b, ("sigma_vtlin_V", "sigma_didsat_rel"))
 
 
+def noise_checks(rep, data, models, ng, work, dev):
+    """The .noise rows of one device of reference.NOISE_DEVICES at the two
+    geometries of reference.NOISE_BIAS and NOISE_BIAS_SHORT. The bias
+    magnitudes go into the deck in circuit terms, gate and drain multiplied
+    by the polarity (source and bulk at 0 V, as sanity/ihp_spec.py does), so
+    every RESULT is a magnitude. The nFET's rows and result keys are issue
+    #43's; the pFET's carry its tag and report the 10/0.28 um flicker level
+    in place of the nFET's 10/5 um one (issue #138)."""
+    p = ref.NOISE_DEVICES[dev]
+    tag, ef = p["tag"], p["ef"]
+    runs = {}
+    for geom, bias in (("long", ref.NOISE_BIAS), ("short", ref.NOISE_BIAS_SHORT)):
+        runs[geom] = noise_deck(ng, work, models, "noise_%s_%s" % (geom, dev),
+                                dict(bias, DEV=dev, POL=p["sgn"], VG=p["sgn"] * bias["VG"], VD=p["sgn"] * bias["VD"]), NOISE_DECK)
+        data["noise " + geom + p["suffix"]] = runs[geom]
+    r, short = runs["long"], runs["short"]
+    b = ref.NOISE_BIAS
+    print("\nNoise, 3.3 V %s %g/%g um, Vg %g V, Vd %g V (ngspice .noise, 27 C; card ef %.2f)\n"
+          % (p["name"], b["W"], b["L"], p["sgn"] * b["VG"], p["sgn"] * b["VD"], ef))
+    lo, hi = ref.GAMMA_LONG
+    rep.check(tag + "thermal gamma (4kT*gamma*gm) 10/5", "derived", r["gamma_thermal"], lo, hi, "", 1, "(long-channel theory 2/3 .. 1)")
+    lo, hi = ref.NYQUIST
+    rep.check(tag + "Nyquist S_id/(4kT*gds) at Vds=0", "derived", r["nyquist_ratio"], lo, hi, "", 1)
+    rep.check(tag + "flicker slope 1..100 Hz = -ef", "derived", r["flicker_slope"], -ef - ref.FLICKER_SLOPE_TOL,
+              -ef + ref.FLICKER_SLOPE_TOL, "", 1, "(model ef %.2f)" % ef)
+    if tag:
+        rep.info(tag + "thermal gamma 10/0.28", short["gamma_thermal"], "", 1, "(information; no long-channel claim)")
+        rep.info(tag + "10/0.28 flicker level at 1 Hz", short["sv_flicker_1Hz_V2"], "V2/Hz", 1,
+                 "(input-referred; information; no published value: gap)")
+    else:
+        rep.info("flicker level at 1 Hz (input, V^2/Hz)", r["sv_flicker_1Hz_V2"], "V2/Hz", 1, "(no published value: gap)")
+        rep.info("thermal gamma 10/0.28", short["gamma_thermal"], "", 1, "(information; no long-channel claim)")
+
+
 def mismatch_and_noise(rep, data, models, ng, work):
     for dev in ref.MISMATCH_DEVICES:
         mismatch_device(rep, data, models, ng, work, dev)
 
-    print("\nNoise, 3.3 V nFET %(W)g/%(L)g um, Vg %(VG)g V, Vd %(VD)g V (ngspice .noise, 27 C)\n" % ref.NOISE_BIAS)
-    r = noise_deck(ng, work, models, "noise_long", ref.NOISE_BIAS, NOISE_DECK)
-    data["noise long"] = r
-    lo, hi = ref.GAMMA_LONG
-    rep.check("thermal gamma (4kT*gamma*gm) 10/5", "derived", r["gamma_thermal"], lo, hi, "", 1, "(long-channel theory 2/3 .. 1)")
-    lo, hi = ref.NYQUIST
-    rep.check("Nyquist S_id/(4kT*gds) at Vds=0", "derived", r["nyquist_ratio"], lo, hi, "", 1)
-    rep.check("flicker slope 1..100 Hz = -ef", "derived", r["flicker_slope"], -ref.EF - ref.FLICKER_SLOPE_TOL,
-              -ref.EF + ref.FLICKER_SLOPE_TOL, "", 1, "(model ef %.2f)" % ref.EF)
-    rep.info("flicker level at 1 Hz (input, V^2/Hz)", r["sv_flicker_1Hz_V2"], "V2/Hz", 1, "(no published value: gap)")
-    short = noise_deck(ng, work, models, "noise_short", ref.NOISE_BIAS_SHORT, NOISE_DECK)
-    data["noise short"] = short
-    rep.info("thermal gamma 10/0.28", short["gamma_thermal"], "", 1, "(information; no long-channel claim)")
+    for dev in ref.NOISE_DEVICES:
+        noise_checks(rep, data, models, ng, work, dev)
+
     nm, absent = noise_scan(models)
     rep.check("noise scan: MOS model count", "derived", float(nm), ref.NOISE_SCAN_MODELS, ref.NOISE_SCAN_MODELS, "", 1)
     rep.check("noise scan: models missing noia/ntnoi/ef", "derived", float(absent), ref.NOISE_ABSENT_MODELS, ref.NOISE_ABSENT_MODELS, "", 1,

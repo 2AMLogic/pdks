@@ -33,8 +33,12 @@ setup_gf180mcu() {
     DEV=nfet_03v3 POL=1 VLIN=0.1 VDD=3.3 VSTEP=0.01 \
     PAR_L=0.15 PAR_W=-0.1 \
     MM=1 W=10 L=1 PAR=1 N=100 SEED=1
+  # The noise deck takes the device and polarity too (DEV, POL; its biases
+  # are circuit volts, already multiplied by POL). The installed example is
+  # the 3.3 V nFET one; the sanity checks render the same template for
+  # pfet_03v3.
   render "$REPO/ngspice/gf180mcu/noise.sp.in" "$ng/noise.sp" \
     "MODELS_DIR=$root/gf180mcu_fd_pr/models/ngspice" "NGSPICE=$NGSPICE" \
-    W=10 L=5 VG=1.8 VD=1.65 VGLO=1.798 VGHI=1.802
+    DEV=nfet_03v3 POL=1 W=10 L=5 VG=1.8 VD=1.65 VGLO=1.798 VGHI=1.802
   stamp "$root" "$id"
 }
