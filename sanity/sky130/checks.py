@@ -28,21 +28,29 @@ def mismatch_deck(ng, work, prefix, spiceinit, name, dev, corner, w, l, m, n, se
     return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
 
 
-def noise_deck(ng, work, prefix, spiceinit, name, bias):
+def noise_deck(ng, work, prefix, spiceinit, name, dev, bias):
+    """One ngspice/sky130/noise.sp.in run for `dev` at `bias` (device-terms
+    magnitudes), signed by the deck's POL as mismatch_deck does."""
+    pol = -1 if dev.startswith("p") else 1
     deck = render(os.path.join(DECKS, "noise.sp.in"), work, name, PDK_DIR=os.path.join(prefix, "sky130", "sky130A"),
-                  NGSPICE=ng, VGLO=bias["VG"] - 0.002, VGHI=bias["VG"] + 0.002, **bias)
+                  NGSPICE=ng, DEV="sky130_fd_pr__" + dev, CLASS=ref.MISMATCH_LABEL[dev], POL=pol,
+                  W=bias["W"], L=bias["L"], VG=pol * bias["VG"], VD=pol * bias["VD"],
+                  VGLO=pol * bias["VG"] - 0.002, VGHI=pol * bias["VG"] + 0.002)
     return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
 
 
 def noise_scan(prefix):
     """Models in every *.pm3.spice (corner variants excluded) and those lacking
-    noise parameters: (files, models, noia == 0 count, {file: [(count, missing)]})."""
+    noise parameters: (files, models, noia == 0 count, models lacking any of
+    noia/ntnoi/tnoia, {device: {ef as printed in each of its tt bins}})."""
     spice = os.path.join(prefix, "sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
     files = [f for f in sorted(glob.glob(os.path.join(spice, "*.pm3.spice")))
              if not re.search(r"__(ff|fs|sf|ss|leak|tt_leak)\.pm3", f)]
     models = zero = absent = 0
-    ef = set()
+    ef = {dev: set() for dev in ref.NOISE_DEVS}
     for f in files:
+        tt = re.match(r"sky130_fd_pr__(\w+)__tt\.pm3\.spice$", os.path.basename(f))
+        dev = tt.group(1) if tt else None
         for b in re.split(r"(?im)^\.model\s+", open(f).read())[1:]:
             if "mos" not in b.split("\n", 1)[0].lower():
                 continue
@@ -51,8 +59,9 @@ def noise_scan(prefix):
             absent += bool(miss)
             m = re.search(r"(?im)^\+\s*noia\s*=\s*([-0-9.e+]+)\s*$", b)
             zero += bool(m) and float(m.group(1)) == 0
-            if os.path.basename(f) == "sky130_fd_pr__nfet_01v8__tt.pm3.spice":
-                ef.add(re.search(r"(?im)^\+\s*ef\s*=\s*(\S+)", b).group(1))
+            if dev in ef:
+                m = re.search(r"(?im)^\+\s*ef\s*=\s*(\S+)", b)
+                ef[dev].add(m.group(1) if m else None)
     return len(files), models, zero, absent, ef
 
 
@@ -119,30 +128,57 @@ def installed_decks_rendered(rep, ngdir):
                         else "checked %d deck(s)" % len(glob.glob(os.path.join(ngdir, "*.sp")))))
 
 
+def noise(rep, data, prefix, ng, work, spiceinit, dev):
+    """Thermal, Nyquist and flicker noise of one 1.8 V device at 7/8 um, and
+    its 7/0.15 um thermal gamma (information). Everything is derived from the
+    model card or from physics: SkyWater publishes no noise level."""
+    tag, card, b = ref.NOISE_TAG[dev], ref.NOISE_CARD[dev], ref.NOISE_BIAS[dev]
+    print("\nNoise, %s %g/%g um, Vg %g V, Vd %g V in device terms (ngspice .noise, 27 C); card: ef %g, rnoia %g, rnoib %g\n"
+          % (ref.MISMATCH_LABEL[dev], b["W"], b["L"], b["VG"], b["VD"], card["ef"], card["rnoia"], card["rnoib"]))
+    r = noise_deck(ng, work, prefix, spiceinit, "noise_long_" + dev, dev, b)
+    data["noise long " + dev] = r
+    lo, hi = ref.GAMMA_LONG
+    name = "%s thermal gamma (4kT*gamma*gm) 7/8" % tag
+    if (dev, "gamma") in ref.NOISE_KNOWN:
+        rep.known(name, r["gamma_thermal"], lo, hi, "", 1, ref.NOISE_KNOWN[(dev, "gamma")])
+    else:
+        rep.check(name, "derived", r["gamma_thermal"], lo, hi, "", 1,
+                  "(long-channel theory; card rnoia %g, rnoib %g)" % (card["rnoia"], card["rnoib"]))
+    lo, hi = ref.NYQUIST
+    name = "%s Nyquist S_id/(4kT*gds) at Vds=0" % tag
+    if (dev, "nyquist") in ref.NOISE_KNOWN:
+        rep.known(name, r["nyquist_ratio"], lo, hi, "", 1, ref.NOISE_KNOWN[(dev, "nyquist")])
+    else:
+        rep.check(name, "derived", r["nyquist_ratio"], lo, hi, "", 1, "(card rnoib %g)" % card["rnoib"])
+    sl = r["flicker_slope"]
+    rep.check("%s flicker slope 1..100 Hz = -ef" % tag, "derived", sl, -card["ef"] - ref.FLICKER_SLOPE_TOL,
+              -card["ef"] + ref.FLICKER_SLOPE_TOL, "", 1, "(model ef %.2f)" % card["ef"])
+    rep.info("%s flicker level at 1 Hz (input, V^2/Hz)" % tag, r["sv_flicker_1Hz_V2"], "V2/Hz", 1,
+             "(no published value: gap)")
+    sb = ref.NOISE_BIAS_SHORT[dev]
+    short = noise_deck(ng, work, prefix, spiceinit, "noise_short_" + dev, dev, sb)
+    data["noise short " + dev] = short
+    rep.info("%s thermal gamma %g/%g" % (tag, sb["W"], sb["L"]), short["gamma_thermal"], "", 1,
+             "(information; no long-channel claim)")
+
+
 def mismatch_and_noise(rep, data, prefix, ng, work, spiceinit):
     for dev in ref.MISMATCH_DEVS:
         mismatch(rep, data, prefix, ng, work, spiceinit, dev)
 
-    print("\nNoise, 1.8 V nFET %(W)g/%(L)g um, Vg %(VG)g V, Vd %(VD)g V (ngspice .noise, 27 C)\n" % ref.NOISE_BIAS)
-    r = noise_deck(ng, work, prefix, spiceinit, "noise_long", ref.NOISE_BIAS)
-    data["noise long"] = r
-    lo, hi = ref.GAMMA_LONG
-    rep.known("thermal gamma (4kT*gamma*gm) 7/8", r["gamma_thermal"], lo, hi, "", 1, ref.NOISE_KNOWN["gamma"])
-    lo, hi = ref.NYQUIST
-    rep.known("Nyquist S_id/(4kT*gds) at Vds=0", r["nyquist_ratio"], lo, hi, "", 1, ref.NOISE_KNOWN["nyquist"])
-    sl = r["flicker_slope"]
-    rep.check("flicker slope 1..100 Hz = -ef", "derived", sl, -ref.EF - ref.FLICKER_SLOPE_TOL, -ref.EF + ref.FLICKER_SLOPE_TOL, "", 1,
-              "(model ef %.2f)" % ref.EF)
-    rep.info("flicker level at 1 Hz (input, V^2/Hz)", r["sv_flicker_1Hz_V2"], "V2/Hz", 1, "(no published value: gap)")
-    short = noise_deck(ng, work, prefix, spiceinit, "noise_short", ref.NOISE_BIAS_SHORT)
-    data["noise short"] = short
-    rep.info("thermal gamma 7/0.15", short["gamma_thermal"], "", 1, "(information; no long-channel claim)")
+    for dev in ref.NOISE_DEVS:
+        noise(rep, data, prefix, ng, work, spiceinit, dev)
 
     nf, nm, zero, absent, ef = noise_scan(prefix)
     rep.check("noise scan: models with noia = 0", "bound", zero, 0, 0, "", 1, "(%d models in %d files)" % (nm, nf))
     rep.check("noise scan: models missing noia/ntnoi/tnoia", "derived", absent, ref.NOISE_ABSENT_MODELS, ref.NOISE_ABSENT_MODELS, "", 1,
               "(listed in reference.NOISE_ABSENT)")
-    rep.check("noise scan: nfet_01v8 ef in every bin", "derived", float(len(ef)), 1, 1, "", 1, "(value %s)" % ", ".join(sorted(ef)))
+    for dev in ref.NOISE_DEVS:
+        vals = ef[dev]
+        cited = ref.NOISE_CARD[dev]["ef"]
+        same = float(len(vals) == 1 and float(next(iter(vals))) == cited)
+        rep.check("noise scan: %s ef in every bin" % dev, "derived", same, 1, 1, "", 1,
+                  "(value %s; card %g)" % (", ".join(sorted(v or "missing" for v in vals)) or "none", cited))
     rep.check("noise scan: model counts", "derived", float(nm), ref.NOISE_SCAN_MODELS, ref.NOISE_SCAN_MODELS, "", 1)
     print("\nGaps (not estimated):")
     for g in ref.GAPS:

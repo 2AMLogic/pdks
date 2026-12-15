@@ -372,13 +372,57 @@ VT_SANITY = {d: (min(r[5] for r in ROWS if r[1] == d and r[4] == "vt") - VT_SANI
 # sigma(Vt)*sqrt(WL) cannot be below that device's vth0 slope in
 # MISMATCH_SLOPES (a bound, with the same 3-error allowance).
 
-# Thermal and flicker noise (nFET 7/8 um at Vg 1.2 V, Vd 0.9 V, saturation,
-# Id 44 uA; ngspice .noise, 27 C). The model is BSIM4 with fnoimod=1 and
-# tnoimod=1 (lines 57-58 of nfet_01v8__tt.pm3.spice): flicker from
-# noia = 2.5e42, noib = noic = 0, em = 4.1e7, ef = 0.84 (lines 211-215);
-# thermal from ntnoi = 1.0, tnoia = 1.5e7, tnoib = 9.9e6, rnoia = 0.94,
-# rnoib = 0.26 (lines 216-223). These are identical in all 180 bins.
-EF = 0.84
+# Thermal and flicker noise of the two standard 1.8 V devices, added for
+# issues #35 (nFET) and #139 (pFET): 7/8 um (long channel) at |Vd| = 0.9 V in
+# saturation, the nFET at Vg 1.2 V (Id 44 uA) and the pFET at 1.71 V (12.7 uA);
+# ngspice .noise, 27 C. The model is BSIM4 with fnoimod = 1 and tnoimod = 1 in
+# every bin of both devices. The noise parameters of the FIRST bin of each
+# device's own <dev>__tt.pm3.spice (the pinned tree; every bin of the device
+# has the same values, 180 nFET and 108 pFET bins counted 2026-12-15):
+#                 nfet_01v8              pfet_01v8
+#   fnoimod       1        (line 57)     1        (line 67)
+#   tnoimod       1        (58)          1        (68)
+#   ef            0.84     (211)         1.0      (227)
+#   noia          2.5e42   (212)         1.5e42   (222)
+#   noib, noic    0        (213, 214)    0        (223, 224)
+#   em            4.1e7    (215)         4.1e7    (225)
+#   kf            0        (219)         0        (228)
+#   lintnoi      -1.0e-7   (217)        -2.0e-7   (73)
+#   rnoia         0.94     (222)         0.69     (79)
+#   rnoib         0.26     (223)         0.34     (80)
+#   tnoia         1.5e7    (220)         25.0e6   (81)
+#   tnoib         9.9e6    (221)         0        (82)
+#   ntnoi         1.0      (216)         1.0      (229)
+# Flicker (fnoimod = 1): with noib = noic = 0 both terms of the ".1overf"
+# source are divided by f^ef, so the measured slope is exactly -ef (ngspice
+# 47 b4noi.c, Eval1ovFNoise: EffFreq = pow(freq, ef)). The level (noia, em,
+# lintnoi) has no published value and is information.
+# Thermal (tnoimod = 1): ngspice 47 (b4noi.c, BSIM4noise) makes the ".id"
+# source, with gm, gmbs, gds, Id, Vdseff and Vgsteff the operating-point
+# values of the intrinsic device and EsatL = 2*vsat*Leff/ueff,
+#   S_id = 4kT * [(B*(gm + gmbs) + gds)^2 - T^2*(gm + gmbs + gds)^2] * Vdseff / Id
+#   B = rnoia * (1 + tnoia * Leff * (Vgsteff/EsatL)^2)
+#   T = rnoib * (1 + tnoib * Leff * (Vgsteff/EsatL)^2)
+# and gives the T^2 share of the channel noise to the series source
+# resistance's ".rs" source instead (the drain's when Vds < 0). gamma =
+# S_id/(4kT*gm) is therefore the card's own: in saturation it is about
+# (rnoia^2 - rnoib^2)*(1 + gmbs/gm)^2*Vdseff*gm/Id, and at Vds -> 0 the
+# Nyquist ratio tends to (1 - T^2)*Vdseff/Vds. Checked against the simulator
+# (2026-12-15): with the card altered by altermod the expression returns the
+# measured S_id to five digits (rnoia/rnoib = 1/0, 0/0, 0.94/0 and 0.5/0.1 on
+# the nFET, 1/0, 0/0 and 0.69/0 on the pFET, tnoia = tnoib = 0), and with the
+# cards as shipped, (Vgsteff/EsatL)^2 from the cards' own mobility and vsat
+# (mobmod = 0: 3.0e-4 for the nFET, 7e-6 for the pFET) returns S_id within
+# 1e-4: gamma 2.05 and 0.890 against the measured 2.049 and 0.890. The Leff
+# terms raise the nFET's gamma by 7 % (1.91 without them) and the pFET's by
+# 0.4 %. Which is a deviation and which is not is the card's choice of rnoia,
+# not the simulator's: NOISE_KNOWN.
+NOISE_DEVS = ("nfet_01v8", "pfet_01v8")
+NOISE_TAG = {"nfet_01v8": "nFET", "pfet_01v8": "pFET"}
+NOISE_CARD = {    # the cited values, as the report prints them
+    "nfet_01v8": dict(ef=0.84, rnoia=0.94, rnoib=0.26),
+    "pfet_01v8": dict(ef=1.0, rnoia=0.69, rnoib=0.34),
+}
 FLICKER_SLOPE_TOL = 0.01      # the term is exactly f^-ef; allowance is numerical
 # Thermal noise as 4kT*gamma*gm. Long-channel theory (van der Ziel; Tsividis,
 # "Operation and Modeling of the MOS Transistor"): gamma = 2/3 in strong
@@ -389,8 +433,20 @@ GAMMA_LONG = (2.0 / 3.0, 1.0)
 # the drain at 0 V the ratio S_id / (4kT*gds0) is exactly 1; 2 % allows for
 # the 1 mV finite-difference gds0.
 NYQUIST = (0.98, 1.02)
-NOISE_BIAS = dict(W=7, L=8, VG=1.2, VD=0.9)
-NOISE_BIAS_SHORT = dict(W=7, L=0.15, VG=1.2, VD=0.9)   # information only
+# Bias in device terms (positive = on for either polarity), the deck signing
+# it with POL as the mismatch deck does: the gate 0.66 V above the device's
+# own 7/8 um threshold, so both devices are checked at one inversion level.
+# That is the nFET's existing 1.2 V, 0.662 V above its table's TT Vt 0.538 V
+# (VTXNL); the pFET's is 1.71 V, the same overdrive above its 1.050 V
+# (VTXPLS). 7/0.15 um at the same gate is information only.
+NOISE_BIAS = {
+    "nfet_01v8": dict(W=7, L=8, VG=1.2, VD=0.9),
+    "pfet_01v8": dict(W=7, L=8, VG=1.71, VD=0.9),
+}
+NOISE_BIAS_SHORT = {   # information only
+    "nfet_01v8": dict(W=7, L=0.15, VG=1.2, VD=0.9),
+    "pfet_01v8": dict(W=7, L=0.15, VG=1.71, VD=0.9),
+}
 
 # Noise-parameter scan of every *.pm3.spice in the extracted sky130_fd_pr
 # (corner variants ff/fs/sf/ss/leak/tt_leak excluded; they repeat the
@@ -413,24 +469,34 @@ NOISE_ABSENT_MODELS = 14
 # fnoimod=1 these are not what sets the flicker level (nFET flicker is
 # nonzero with kf = 0).
 
-# Known deviations of the noise model from the references above.
+# Known deviations of the noise model from the references above, keyed by
+# (device, quantity), with the card parameters that set each one (above).
 NOISE_KNOWN = {
-    "gamma": "the released nfet_01v8 gives gamma about 2.05 at 7/8 um (1.21 at 7/0.15), "
-             "2 to 3 times the long-channel 2/3 .. 1; the excess is in the model's "
-             "thermal noise term itself (channel .id source of the BSIM4 holistic "
-             "model, tnoimod=1), not traced to a single parameter",
-    "nyquist": "the model's channel thermal noise at Vds = 0 is about 9 % below "
-               "4kT*gds0 (0.913); not traced",
+    ("nfet_01v8", "gamma"): "the released nfet_01v8 gives gamma about 2.05 at 7/8 um (1.21 at 7/0.15), "
+                            "2 to 3 times the long-channel 2/3 .. 1; the excess is the card's own "
+                            "thermal noise term (BSIM4 tnoimod=1): with rnoia = 0.94 and rnoib = 0.26 "
+                            "(nfet_01v8__tt.pm3.spice lines 222-223) its expression returns 2.05 here, "
+                            "1.91 without the tnoia term",
+    ("nfet_01v8", "nyquist"): "the channel .id source at Vds = 0 reads (1 - rnoib^2) * Vdseff/Vds = "
+                              "(1 - 0.26^2) * 0.98 = 0.91 of 4kT*gds0: BSIM4 tnoimod=1 gives the rnoib^2 "
+                              "share of the channel noise to the series source resistance instead; "
+                              "rnoib = 0.26, nfet_01v8__tt.pm3.spice line 223",
+    ("pfet_01v8", "nyquist"): "the channel .id source at Vds = 0 reads (1 - rnoib^2) * Vdseff/Vds = "
+                              "(1 - 0.34^2) * 0.98 = 0.87 of 4kT*gds0, as for the nFET; "
+                              "rnoib = 0.34, pfet_01v8__tt.pm3.spice line 80",
 }
+# The pFET's long-channel gamma (0.89) is inside GAMMA_LONG and is a check:
+# its card carries the smaller rnoia = 0.69 (line 79), where the nFET's 0.94
+# puts 0.816 * (1 + gmbs/gm)^2 * Vdseff * gm/Id above the range.
 
 # Quantities for which no value could be found or derived; listed, not estimated.
 GAPS = [
     "Pelgrom coefficients AVT, ABeta: SkyWater publishes none (only the model's own slopes, used above as a floor and as information)",
-    "flicker-noise level of the 1.8 V nFET: no published value; the model's level is printed as information only",
+    "flicker-noise level of the 1.8 V nFET and pFET: no published value; the model's level is printed as information only",
     "published thermal-noise gamma: none; only the long-channel theory range is used",
     "mismatch of resistors, capacitors and BJTs; mismatch of the other devices "
     "(checked here: nfet_01v8, pfet_01v8, nfet_01v8_lvt, pfet_01v8_lvt and pfet_01v8_hvt); "
-    "noise of every device but nfet_01v8",
+    "noise of every device but nfet_01v8 and pfet_01v8",
     "noise of the models in NOISE_ABSENT: parameters absent, BSIM4 defaults apply",
 ]
 

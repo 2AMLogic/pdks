@@ -3,8 +3,8 @@
 One command to set up seven open process design kits (5 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,089 cited device, corner, mismatch, noise
-and interconnect checks** (plus 24 documented upstream deviations).
+on demand, and verified across **1,092 cited device, corner, mismatch, noise
+and interconnect checks** (plus 25 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -21,7 +21,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 |---|---|---|---|---|---|---|
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **192/192** (+8 dev) | `*_mm` (`5× 1.8 V` FETs) | `ef=0.84` (level: GAP; γ DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **195/195** (+9 dev) | `*_mm` (`5× 1.8 V` FETs) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **236/236** (+8 dev) | `mos_tt_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **189/189** (+2 dev) | `mos_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **188/188** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` (level: GAP) |
@@ -220,10 +220,16 @@ each check is depends on what was published:
     and `sigma(dVgs)*sqrt(area)` by `sqrt(2)` times it, which together with
     a mean-Vt window rules out a dead or wrongly-wired deck reading as a
     pass. Same seed gives identical output.
-  - Noise: the flicker exponent equals the model's `ef` (0.84).
-    Two **known deviations**: thermal gamma of the 7/8 µm nFET is 2.05
-    (long-channel theory: 2/3 to 1), and the channel noise at Vds = 0 is
-    0.91 of the Nyquist value `4kT*gds`.
+  - Noise, for both standard 1.8 V devices at 7/8 µm: the flicker exponent
+    equals the model's `ef` (nFET 0.84, pFET 1.0, the same in every bin of
+    the device). The pFET's thermal gamma is 0.89, inside the long-channel
+    range 2/3 to 1. Three **known deviations**, each the card's own BSIM4
+    `tnoimod=1` term: the nFET's thermal gamma is 2.05 (its `rnoia` is 0.94
+    against the pFET's 0.69), and the channel noise at Vds = 0 is 0.91
+    (nFET) and 0.87 (pFET) of the Nyquist value `4kT*gds`, which is
+    `1 - rnoib²` (`rnoib` 0.26 and 0.34): BSIM4 gives that share of the
+    channel noise to the series source resistance instead. The pFET is
+    biased at the nFET's overdrive, 0.66 V above its own threshold (1.71 V).
   - 14 of 1308 MOS models lack `ntnoi`/`tnoia` (or `noia`); none has
     `noia = 0`. They are listed in `sanity/sky130/reference.py`.
   - The mismatch checks run 1545 single-core Monte Carlo samples (five
