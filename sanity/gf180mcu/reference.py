@@ -177,12 +177,13 @@ ELMORE_TOL = 1e-3
 # deck with the gate and drain drives negated, source and bulk left at 0 V,
 # and every reported quantity a magnitude. These are published (digitised),
 # as the TR-1um curves are. Noise: LV_2_3.rst ("1/f Noise Measurement conditions") and
-# 17_Noise.csv give only the bias conditions (3.3 V nFET 10x0.28 um, Vgs 0.8,
-# 1.8, 3.3 V, Vds 0.1, 1.8, 3.3 V) and say the BSIM unified flicker model was
-# fitted to the median of measured dies. No noise level, no thermal-noise
-# figure and no Pelgrom coefficient is printed anywhere in docs/ (searched
-# every .rst, .md and .csv for flicker, noise, pelgrom). So the noise checks
-# are derived, and the level is a gap.
+# 17_Noise.csv give only the bias conditions (nfet_03v3 10x0.28 um, Vgs 0.8,
+# 1.8, 3.3 V, Vds 0.1, 1.8, 3.3 V; pfet_03v3 the same, both negated) and say
+# the BSIM unified flicker model was fitted to the median of measured dies.
+# No noise level, no thermal-noise figure and no Pelgrom coefficient is
+# printed anywhere in docs/ (searched every .rst, .md and .csv for flicker,
+# noise, pelgrom). So the noise checks of both 3.3 V devices are derived,
+# and the level is a gap.
 #
 # Mismatch model (pinned tree gf180mcu_fd_pr b6866b82, models/ngspice/).
 # design.spice line 63 sets `.param sw_stat_mismatch=0` (default: no mismatch);
@@ -298,20 +299,44 @@ MISMATCH_AREAS = [(10.0, 1.0, 1), (10.0, 1.0, 4), (10.0, 1.0, 16)]
 # The area-invariance checks allow 3 sampling errors of a standard deviation
 # (as sanity/sky130/reference.py): common.mc_tol.
 
-# Thermal and flicker noise: nFET 10/5 um, Vg 1.8 V, Vd 1.65 V, saturation
-# (ngspice .noise, 27 C). BSIM4 fnoimod=1 (flicker from noia, noib, noic, em,
-# ef = 0.95; noia = 3.2e41, noib = 1.2e20, noic = 6.0e8 at fnoicor = 0; lines
-# 763-835 and 675-678 of sm141064.spice) and tnoimod=0 (thermal from ntnoi = 1).
-EF = 0.95
+# Thermal and flicker noise, both 3.3 V devices at the nFET's bias: 10/5 um
+# (long channel), Vg 1.8 V, Vd 1.65 V, saturation (ngspice .noise, 27 C).
+# BSIM4 fnoimod=1 (flicker from noia, noib, noic, em, ef; noia = 3.2e41,
+# noib = 1.2e20, noic = 6.0e8 at fnoicor = 0; lines 763-839 and 675-678 of
+# sm141064.spice) and tnoimod=0 (thermal from ntnoi = 1) in the nfet_03v3
+# cards. The pfet_03v3 cards set the same switches with ef = 1.12 and their
+# own noia = 3.2e41, noib = 1.8e20, noic = 3.0e9 (pfet_03v3_noia/noib/noic,
+# lines 679-681); em = 4.1e7 and ntnoi = 1 as the nFET. Identical in all 16
+# bins of each of the five corner libraries (typical: pfet_03v3.0, lines
+# 18803-18932; the two bins checked, 10/0.28 um -> pfet_03v3.12, lines
+# 21608-21717, and 10/5 um -> pfet_03v3.14, lines 22025-22136).
+EF = 0.95       # nfet_03v3
+EF_P = 1.12     # pfet_03v3
 FLICKER_SLOPE_TOL = 0.01      # the term is exactly f^-ef; allowance is numerical
 # Long-channel theory (van der Ziel; Tsividis): gamma = 2/3 in strong inversion
 # saturation, rising to 1 as Vds -> 0; a 5 um channel is expected inside that range.
 GAMMA_LONG = (2.0 / 3.0, 1.0)
 # Nyquist: a conductor in equilibrium has channel noise current 4kT*gds; with
-# the drain at 0 V the ratio is exactly 1 (2 % allows for the 1 mV gds0 step).
+# the drain at 0 V the ratio is exactly 1. The 2 % window covers what the
+# model's tnoimod=0 conductance (ueff*|qinv| over leff^2 plus the rdsw term,
+# ngspice b4noi.c) leaves against the card's own gds: 1.006 (nFET) and 1.015
+# (pFET) at |Vg| = 1.8 V, growing toward threshold (pFET 1.056 at |Vg| =
+# 1.0 V), so it holds at this bias and not any other. The 1 mV gds step is
+# not the cause: the I-V is odd in Vds about 0, so the symmetric step cancels.
 NYQUIST = (0.98, 1.02)
+# Bias magnitudes; the deck takes gate and drain multiplied by the polarity.
 NOISE_BIAS = dict(W=10, L=5, VG=1.8, VD=1.65)
 NOISE_BIAS_SHORT = dict(W=10, L=0.28, VG=1.8, VD=1.65)   # [MRG] noise-device geometry; information only
+# The checked devices: polarity ("positive sign for NMOS, negative for PMOS",
+# LV_9_4.rst 9.4.1, as MISMATCH_DEVICES), the flicker exponent of the card,
+# the header's device name, the tag of the report rows and the suffix of the
+# `noise long` / `noise short` result keys. The nFET's tag and suffix are
+# empty: its rows are issue #43's. The pFET takes the nFET's biases ([MRG]
+# lists |Vgs| 1.8 V among its pfet_03v3 conditions, not |Vds| 1.65 V).
+NOISE_DEVICES = {
+    "nfet_03v3": dict(sgn=1, ef=EF, name="nFET", tag="", suffix=""),
+    "pfet_03v3": dict(sgn=-1, ef=EF_P, name="pFET", tag="pFET ", suffix=" pfet_03v3"),
+}
 
 # Noise-parameter scan of every MOS .model in sm141064.spice: 198 models
 # (nfet_03v3 96, pfet_03v3 96, nfet_06v0 2, nfet_06v0_nvt 2, pfet_06v0 2).
@@ -326,7 +351,7 @@ NOISE_ABSENT_MODELS = 2
 GAPS = [
     "noise level (flicker and thermal): GF publishes only the measurement conditions, no numbers; the model's level is printed as information only",
     "published Pelgrom coefficients exist only as plotted fit lines (digitised above for 3.3 V nfet_03v3 and pfet_03v3); 5 V and 6 V have no published/digitised line (derived checks only)",
-    "mismatch of resistors, BJTs and MIM capacitors (nfet_06v0_nvt has no mismatch model; mismatch checked here: nfet_03v3, pfet_03v3, nfet_05v0, pfet_05v0, nfet_06v0 and pfet_06v0); noise of the other MOS devices (checked here: nfet_03v3 only)",
+    "mismatch of resistors, BJTs and MIM capacitors (nfet_06v0_nvt has no mismatch model; mismatch checked here: nfet_03v3, pfet_03v3, nfet_05v0, pfet_05v0, nfet_06v0 and pfet_06v0); noise of the other MOS devices (checked here: nfet_03v3 and pfet_03v3)",
 ]
 # Of the two devices' `AVT vs plotted line` comparisons only the nFET's is a
 # recorded deviation below, but that asymmetry is a statement about the two
