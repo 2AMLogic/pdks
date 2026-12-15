@@ -299,6 +299,52 @@ MISMATCH_AREAS = [(10.0, 1.0, 1), (10.0, 1.0, 4), (10.0, 1.0, 16)]
 # The area-invariance checks allow 3 sampling errors of a standard deviation
 # (as sanity/sky130/reference.py): common.mc_tol.
 
+# Vertical BJTs and passives (derived from gf180mcu_fd_pr b6866b82).
+# sm141064.spice, bjt_mc lines 47200-47431: one independent agauss(0,s,1)
+# for each of IS and BF, as fractional single-instance standard deviations.
+# At fixed forward-active |VBE|=0.70 V, |VCE|=1 V, 25 C, Ic is proportional
+# to IS and beta=|Ic/Ib| approaches BF in the diffusion-current regime.
+# To first order the paired sigma of ln(Ic1/Ic2) and (beta1-beta2)/mean(beta)
+# is sqrt(2/par) times the corresponding coefficient. Terminal currents also
+# include base recombination, series resistance and high-injection effects.
+# Check each sigma within three sampling errors (mc_tol), then check halving
+# directly using identical draws at par=1 and 4. Allow 2% on this ratio for
+# the small nonlinear terms (the largest single-instance sigma is 1.19%).
+PNP_SIGMA = {  # device: (mis_is, mis_bf), dimensionless
+    "pnp_10p00x00p42": (0.00150, 0.01088),
+    "pnp_05p00x00p42": (0.00170, 0.01190),
+    "pnp_10p00x10p00": (0.00077, 0.00130),
+    "pnp_05p00x05p00": (0.00052, 0.00310),
+}
+PNP_PAIRS = 200
+PNP_SEED = 101
+PNP_SCALING_TOL = 0.02
+NPN_DEVICES = ("npn_10p00x10p00", "npn_05p00x05p00", "npn_00p54x16p00",
+               "npn_00p54x08p00", "npn_00p54x04p00", "npn_00p54x02p00")
+UNSALICIDED = ("nplus_u", "pplus_u", "npolyf_u", "ppolyf_u")
+HIGH_SHEET = ("ppolyf_u_1k", "ppolyf_u_2k", "ppolyf_u_1k_6p0", "ppolyf_u_2k_6p0", "ppolyf_u_3k")
+MIM_DEVICES = ["cap_mim_" + density + suffix for density in ("1f0", "1f5", "2f0")
+               for suffix in ("ff", "_m2m3_noshield", "_m3m4_noshield", "_m4m5_noshield", "_m5m6_noshield")]
+
+# Derived audit of both sm141064*.spice files: (sw_stat_mismatch references,
+# random functions, caller's mis_r default on rb). All other non-FET
+# subcircuits and all library-level parameters have zero mismatch hooks.
+# Global process draws in *_statistical are separate from per-instance draws.
+MISMATCH_HOOKS = {
+    **dict.fromkeys(UNSALICIDED, (1, (), "0")),          # res, lines 38572-38742
+    **dict.fromkeys(PNP_SIGMA, (2, ("agauss", "agauss"), None)),
+    **dict.fromkeys(NPN_DEVICES, (0, (), None)),         # bjt_mc, lines 47432-47728
+}
+
+# Derived zero-spread controls: two physical instances at each seed, global
+# variation disabled. Compare the sample SD of ln(X) across all six values,
+# so a shared shift across seeds is also visible. X is |Ic| or beta for BJTs,
+# R=0.1 V/I for 10 x 2 um resistors (length x width), C=-Im(I)/(2*pi*f)
+# at 0 V DC, 1 V AC, 100 kHz for 350 x 50 um MIMs. The 1e-9 relative floor
+# allows numerical roundoff and is over five orders below the smallest draw.
+GAP_SEEDS = (101, 202, 303)
+ZERO_SPREAD = 1e-9
+
 # Thermal and flicker noise, both 3.3 V devices at the nFET's bias: 10/5 um
 # (long channel), Vg 1.8 V, Vd 1.65 V, saturation (ngspice .noise, 27 C).
 # BSIM4 fnoimod=1 (flicker from noia, noib, noic, em, ef; noia = 3.2e41,
@@ -351,7 +397,10 @@ NOISE_ABSENT_MODELS = 2
 GAPS = [
     "noise level (flicker and thermal): GF publishes only the measurement conditions, no numbers; the model's level is printed as information only",
     "published Pelgrom coefficients exist only as plotted fit lines (digitised above for 3.3 V nfet_03v3 and pfet_03v3); 5 V and 6 V have no published/digitised line (derived checks only)",
-    "mismatch of resistors, BJTs and MIM capacitors (nfet_06v0_nvt has no mismatch model; mismatch checked here: nfet_03v3, pfet_03v3, nfet_05v0, pfet_05v0, nfet_06v0 and pfet_06v0); noise of the other MOS devices (checked here: nfet_03v3 and pfet_03v3)",
+    "four unsalicided resistors expose caller-supplied mis_r=0 without a random draw (default zero spread checked)",
+    "other resistor, MIM, MOS capacitor and diode models have no per-instance mismatch hook (zero spread checked for high-sheet poly and MIMs)",
+    "all six vertical NPNs have only global process variation (zero Ic and beta spread checked)",
+    "nfet_06v0_nvt has no mismatch model. MOS noise coverage is limited to nfet_03v3 and pfet_03v3",
 ]
 # Of the two devices' `AVT vs plotted line` comparisons only the nFET's is a
 # recorded deviation below, but that asymmetry is a statement about the two

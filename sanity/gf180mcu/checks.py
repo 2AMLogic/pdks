@@ -3,17 +3,19 @@ subthreshold slope against the electrical spec limits. Sources, extraction
 definitions and tolerances: reference.py. Run via sanity/run.py --pdk gf180mcu.
 """
 
+import math
 import os
-import tempfile
-
 import re
+import statistics
+import tempfile
 
 import reference as ref
 from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_sweeps,
                     ngspice, noise_deck, render, results, same_seed, ss_min, tc_fit, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "gf180mcu")
-PASSIVE_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "passive_t.sp")
+LOCAL_DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
+PASSIVE_DECK = os.path.join(LOCAL_DECKS, "passive_t.sp")
 NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 
@@ -204,10 +206,128 @@ def noise_checks(rep, data, models, ng, work, dev):
         rep.info("thermal gamma 10/0.28", short["gamma_thermal"], "", 1, "(information; no long-channel claim)")
 
 
+def audit_mismatch_hooks(rep, models):
+    """Audit local draws separately from the process draws in the corner libraries."""
+    subckt = re.compile(r"^[ \t]*\.subckt[ \t]+(\S+).*?^[ \t]*\.ends\b", re.M | re.S)
+    switch = re.compile(r"\bsw_stat_mismatch\b")
+    found = {}
+    outside = 0
+    for filename in ("sm141064.spice", "sm141064_mim.spice"):
+        with open(os.path.join(models, filename)) as f:
+            netlist = re.sub(r"^[ \t]*\*.*$|(?:[$;]|//).*$", "", f.read().lower(), flags=re.M)
+        netlist = re.sub(r"\n[ \t]*\+[ \t]*", " ", netlist)
+        outside += len(switch.findall(subckt.sub("", netlist)))
+        for match in subckt.finditer(netlist):
+            dev, body = match[1], match[0]
+            if dev.startswith(("nfet_", "pfet_")):
+                continue
+            refs = len(switch.findall(body))
+            draws = tuple(re.findall(r"\b(a?gauss|a?unif)\s*\(", body))
+            if refs or draws or dev.startswith(("pnp_", "npn_")) or dev in ref.MISMATCH_HOOKS:
+                default = re.search(r"\bmis_r\s*=\s*(\S+)", body.splitlines()[0])
+                mis_r = default[1] if default else None
+                if default and not re.search(r"^[ \t]*rb\s+.*\bmis_r\s*\*\s*sw_stat_mismatch\b", body, re.M):
+                    mis_r = "disconnected"
+                found.setdefault(dev, []).append((refs, draws, mis_r))
+    # Preserve each occurrence so an extra corner definition is visible.
+    expected = {dev: [hooks] for dev, hooks in ref.MISMATCH_HOOKS.items()}
+    differences = ["%s: found %s, expected %s" % (dev, found.get(dev, []), expected.get(dev, []))
+                   for dev in sorted(found.keys() | expected.keys()) if found.get(dev) != expected.get(dev)]
+    rep.check("non-FET subcircuit mismatch hook discrepancies", "derived", len(differences), 0, 0, "", 1,
+              ", ".join(differences))
+    rep.check("mismatch switch references outside subcircuits", "derived", outside, 0, 0, "", 1)
+
+
+def pair_samples(ng, work, deck, quantities, n):
+    """Read each measured quantity for both instances at full print precision."""
+    log = ngspice(ng, deck, cwd=work)
+    samples = {}
+    for quantity in quantities:
+        pair = []
+        for side in (1, 2):
+            name = "%s%d" % (quantity, side)
+            values = [float(v) for v in re.findall(r"^%s = (\S+)" % name, log, re.M)]
+            if len(values) != n or not all(math.isfinite(v) and v > 0 for v in values):
+                raise ValueError("%s: expected %d positive finite measurements of %s" % (deck, n, name))
+            pair.append(values)
+        samples[quantity] = pair
+    return samples
+
+
+def bjt_samples(ng, work, models, dev, par, mm, seeds, n):
+    pnp = dev in ref.PNP_SIGMA
+    deck = render(os.path.join(LOCAL_DECKS, "bjt_pair.sp"), work, "pair_" + dev,
+                  MODELS=models, DEV=dev, PAR=par, MM=mm, POL=-1 if pnp else 1,
+                  SUBSTRATE="" if pnp else "0", SEEDS=" ".join(map(str, seeds)), N=n)
+    return pair_samples(ng, work, deck, ("ic", "beta"), len(seeds) * n)
+
+
+def zero_spread(rep, name, values):
+    sigma = statistics.stdev(math.log(v) for side in values for v in side)
+    rep.check(name, "derived", sigma, 0, ref.ZERO_SPREAD, "", 1)
+    return sigma
+
+
+def pnp_spreads(samples):
+    ic = [math.log(a / b) for a, b in zip(*samples["ic"])]
+    beta = [2 * (a - b) / (a + b) for a, b in zip(*samples["beta"])]
+    return {"dlnIc": statistics.stdev(ic), "dbeta_rel": statistics.stdev(beta)}
+
+
+def bjt_mismatch(rep, ng, work, models, dev):
+    pnp = dev in ref.PNP_SIGMA
+    mm = 0 if pnp else 1
+    control = bjt_samples(ng, work, models, dev, 1, mm, ref.GAP_SEEDS, 1)
+    label = "mismatch off" if pnp else "mismatch on"
+    data = {label: {}}
+    for key, pair in control.items():
+        name = "%s %s sigma(ln %s)" % (dev, label, key)
+        data[label]["sigma_ln_" + key] = zero_spread(rep, name, pair)
+    if not pnp:
+        return data
+
+    n, seeds = ref.PNP_PAIRS, (ref.PNP_SEED,)
+    tol = mc_tol(n)
+    for par in (1, 4):
+        spread = pnp_spreads(bjt_samples(ng, work, models, dev, par, 1, seeds, n))
+        data["par%d" % par] = spread
+        for key, coeff in zip(("dlnIc", "dbeta_rel"), ref.PNP_SIGMA[dev]):
+            target = math.sqrt(2 / par) * coeff
+            rep.check("%s par=%d sigma(%s)" % (dev, par, key), "derived", spread[key],
+                      target * (1 - tol), target * (1 + tol), "", 1)
+    tol = ref.PNP_SCALING_TOL
+    for key, sigma in data["par1"].items():
+        rep.check("%s par=4 sigma(%s) vs half at par=1" % (dev, key), "derived", data["par4"][key],
+                  sigma / 2 * (1 - tol), sigma / 2 * (1 + tol), "", 1)
+    repeat = pnp_spreads(bjt_samples(ng, work, models, dev, 1, 1, seeds, n))
+    same_seed(rep, dev + " same seed, same result", data["par1"], repeat, ("dlnIc", "dbeta_rel"), unit="")
+    return data
+
+
+def passive_mismatch(rep, ng, work, models):
+    print("\nVertical BJT and passive mismatch (paired instances, global variation off)\n")
+    audit_mismatch_hooks(rep, models)
+    data = {dev: bjt_mismatch(rep, ng, work, models, dev) for dev in (*ref.PNP_SIGMA, *ref.NPN_DEVICES)}
+    for dev in (*ref.UNSALICIDED, *ref.HIGH_SHEET, *ref.MIM_DEVICES):
+        if dev in ref.MIM_DEVICES:
+            device = dev + " c_width=350u c_length=50u"
+            vdc, analysis, measure, key = 0, "ac lin 1 100k 100k", "-imag(i(v%d))/(2*pi*100e3)", "sigma_lnC"
+        else:
+            device = "0 " + dev + " r_length=10u r_width=2u"
+            vdc, analysis, measure, key = 0.1, "op", "-0.1/i(v%d)", "sigma_lnR"
+        deck = render(os.path.join(LOCAL_DECKS, "passive_pair.sp"), work, "pair_" + dev, MODELS=models,
+                      DEVICE=device, VDC=vdc, ANALYSIS=analysis,
+                      VALUE1=measure % 1, VALUE2=measure % 2, SEEDS=" ".join(map(str, ref.GAP_SEEDS)))
+        pair = pair_samples(ng, work, deck, ("value",), len(ref.GAP_SEEDS))["value"]
+        data[dev] = {key: zero_spread(rep, "%s mismatch on %s" % (dev, key), pair)}
+    return data
+
+
 def mismatch_and_noise(rep, data, models, ng, work):
     for dev in ref.MISMATCH_DEVICES:
         mismatch_device(rep, data, models, ng, work, dev)
 
+    data["passive_mismatch"] = passive_mismatch(rep, ng, work, models)
     for dev in ref.NOISE_DEVICES:
         noise_checks(rep, data, models, ng, work, dev)
 
