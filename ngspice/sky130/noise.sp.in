@@ -62,10 +62,9 @@ echo RESULT id_A $ids
 echo RESULT gamma_thermal $&gam_k
 echo RESULT sv_flicker_1Hz_V2 $&svf1
 echo RESULT flicker_slope $&slope
-* --- Nyquist: drain at 0 V. The sweep runs from -POL*1 mV to +POL*1 mV,
-* so the noise run sits at +1 mV in device terms for either polarity. The
-* channel is a conductance between drain and source here: pol*-i(vdd)
-* rises with pol*v(d1), and gds is positive for either polarity.
+* --- Nyquist at Vds = 0. The +/-1 mV DC sweep estimates gds by a centered
+* difference in device terms. After the sweep ngspice restores vdd to 0 V
+* for the noise analysis of either polarity.
 alter vdd=0
 let vzlo=pol*(-0.001)
 let vzhi=pol*0.001

@@ -393,21 +393,24 @@ VT_SANITY = {d: (min(r[5] for r in ROWS if r[1] == d and r[4] == "vt") - VT_SANI
 #   tnoia         1.5e7    (220)         25.0e6   (81)
 #   tnoib         9.9e6    (221)         0        (82)
 #   ntnoi         1.0      (216)         1.0      (229)
-# Flicker (fnoimod = 1): with noib = noic = 0 both terms of the ".1overf"
-# source are divided by f^ef, so the measured slope is exactly -ef (ngspice
-# 47 b4noi.c, Eval1ovFNoise: EffFreq = pow(freq, ef)). The level (noia, em,
-# lintnoi) has no published value and is information.
-# Thermal (tnoimod = 1): ngspice 47 (b4noi.c, BSIM4noise) makes the ".id"
-# source, with gm, gmbs, gds, Id, Vdseff and Vgsteff the operating-point
-# values of the intrinsic device and EsatL = 2*vsat*Leff/ueff,
-#   S_id = 4kT * [(B*(gm + gmbs) + gds)^2 - T^2*(gm + gmbs + gds)^2] * Vdseff / Id
+# Both TT cards set level=54, version=4.5. In the ngspice 47 source pinned
+# in tools/versions.lock, src/spicelib/parser/inpdomod.c:297-300 selects
+# BSIM4v5. The line numbers below refer to src/spicelib/devices/bsim4v5/b4v5noi.c.
+# Flicker (fnoimod = 1): both terms of the ".1overf" source scale as f^-ef
+# (lines 55-72 and 351-367), so the measured slope is -ef. The level (noia,
+# em, lintnoi) has no published value and is information.
+# Thermal (tnoimod = 1): lines 167-172 and 323-332 give the channel ".id"
+# source in terms of the intrinsic operating point, with D = BSIM4v5IdovVds
+# (Id/Vdseff in saturation) and EsatL = 2*vsat*Leff/ueff:
+#   S_id = 4kT * [(B*(gm + gmbs) + gds)^2 - T^2*(gm + gmbs + gds)^2] / D
 #   B = rnoia * (1 + tnoia * Leff * (Vgsteff/EsatL)^2)
 #   T = rnoib * (1 + tnoib * Leff * (Vgsteff/EsatL)^2)
-# and gives the T^2 share of the channel noise to the series source
-# resistance's ".rs" source instead (the drain's when Vds < 0). gamma =
-# S_id/(4kT*gm) is therefore the card's own: in saturation it is about
-# (rnoia^2 - rnoib^2)*(1 + gmbs/gm)^2*Vdseff*gm/Id, and at Vds -> 0 the
-# Nyquist ratio tends to (1 - T^2)*Vdseff/Vds. Checked against the simulator
+# At Vds = 0, gm and gmbs vanish. Dividing S_id by 4kT*gds leaves
+# (1 - T^2)*gds/D. For these biases T is close to rnoib and gds/D is about
+# 0.98. Lines 183-199 separately divide the series conductance G by
+# (1 + T^2*G/D) when evaluating ".rs" (or ".rd" for negative intrinsic Vds).
+# In saturation, gamma = S_id/(4kT*gm) is approximately
+# (rnoia^2 - rnoib^2)*(1 + gmbs/gm)^2*Vdseff*gm/Id. Checked against the simulator
 # (2026-12-15): with the card altered by altermod the expression returns the
 # measured S_id to five digits (rnoia/rnoib = 1/0, 0/0, 0.94/0 and 0.5/0.1 on
 # the nFET, 1/0, 0/0 and 0.69/0 on the pFET, tnoia = tnoib = 0), and with the
@@ -477,13 +480,12 @@ NOISE_KNOWN = {
                             "thermal noise term (BSIM4 tnoimod=1): with rnoia = 0.94 and rnoib = 0.26 "
                             "(nfet_01v8__tt.pm3.spice lines 222-223) its expression returns 2.05 here, "
                             "1.91 without the tnoia term",
-    ("nfet_01v8", "nyquist"): "the channel .id source at Vds = 0 reads (1 - rnoib^2) * Vdseff/Vds = "
-                              "(1 - 0.26^2) * 0.98 = 0.91 of 4kT*gds0: BSIM4 tnoimod=1 gives the rnoib^2 "
-                              "share of the channel noise to the series source resistance instead; "
-                              "rnoib = 0.26, nfet_01v8__tt.pm3.spice line 223",
-    ("pfet_01v8", "nyquist"): "the channel .id source at Vds = 0 reads (1 - rnoib^2) * Vdseff/Vds = "
-                              "(1 - 0.34^2) * 0.98 = 0.87 of 4kT*gds0, as for the nFET; "
-                              "rnoib = 0.34, pfet_01v8__tt.pm3.spice line 80",
+    ("nfet_01v8", "nyquist"): "BSIM4v5 subtracts the theta-squared term from channel .id (b4v5noi.c:323-332). "
+                              "At Vds = 0 the ratio to 4kT*gds is about (1 - 0.26^2) * 0.98 = 0.91 "
+                              "(rnoib = 0.26, nfet_01v8__tt.pm3.spice line 223)",
+    ("pfet_01v8", "nyquist"): "BSIM4v5 subtracts the theta-squared term from channel .id (b4v5noi.c:323-332). "
+                              "At Vds = 0 the ratio to 4kT*gds is about (1 - 0.34^2) * 0.98 = 0.87 "
+                              "(rnoib = 0.34, pfet_01v8__tt.pm3.spice line 80)",
 }
 # The pFET's long-channel gamma (0.89) is inside GAMMA_LONG and is a check:
 # its card carries the smaller rnoia = 0.69 (line 79), where the nFET's 0.94

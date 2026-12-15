@@ -42,7 +42,7 @@ def noise_deck(ng, work, prefix, spiceinit, name, dev, bias):
 def noise_scan(prefix):
     """Models in every *.pm3.spice (corner variants excluded) and those lacking
     noise parameters: (files, models, noia == 0 count, models lacking any of
-    noia/ntnoi/tnoia, {device: {ef as printed in each of its tt bins}})."""
+    noia/ntnoi/tnoia, {device: set of numeric ef values or error labels})."""
     spice = os.path.join(prefix, "sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
     files = [f for f in sorted(glob.glob(os.path.join(spice, "*.pm3.spice")))
              if not re.search(r"__(ff|fs|sf|ss|leak|tt_leak)\.pm3", f)]
@@ -60,8 +60,14 @@ def noise_scan(prefix):
             m = re.search(r"(?im)^\+\s*noia\s*=\s*([-0-9.e+]+)\s*$", b)
             zero += bool(m) and float(m.group(1)) == 0
             if dev in ef:
-                m = re.search(r"(?im)^\+\s*ef\s*=\s*(\S+)", b)
-                ef[dev].add(m.group(1) if m else None)
+                m = re.search(r"(?im)^\+[ \t]*ef[ \t]*=[ \t]*(\S+)", b)
+                if m is None:
+                    ef[dev].add("missing")
+                else:
+                    try:
+                        ef[dev].add(float(m.group(1)))
+                    except ValueError:
+                        ef[dev].add("invalid %r" % m.group(1))
     return len(files), models, zero, absent, ef
 
 
@@ -176,9 +182,9 @@ def mismatch_and_noise(rep, data, prefix, ng, work, spiceinit):
     for dev in ref.NOISE_DEVS:
         vals = ef[dev]
         cited = ref.NOISE_CARD[dev]["ef"]
-        same = float(len(vals) == 1 and float(next(iter(vals))) == cited)
+        same = float(vals == {cited})
         rep.check("noise scan: %s ef in every bin" % dev, "derived", same, 1, 1, "", 1,
-                  "(value %s; card %g)" % (", ".join(sorted(v or "missing" for v in vals)) or "none", cited))
+                  "(value %s; card %g)" % (", ".join(sorted(map(str, vals))) or "no TT bins", cited))
     rep.check("noise scan: model counts", "derived", float(nm), ref.NOISE_SCAN_MODELS, ref.NOISE_SCAN_MODELS, "", 1)
     print("\nGaps (not estimated):")
     for g in ref.GAPS:

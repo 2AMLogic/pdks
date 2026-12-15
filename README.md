@@ -3,7 +3,7 @@
 One command to set up seven open process design kits (5 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,092 cited device, corner, mismatch, noise
+on demand, and verified across **1,095 cited device, corner, mismatch, noise
 and interconnect checks** (plus 25 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
@@ -223,13 +223,14 @@ each check is depends on what was published:
   - Noise, for both standard 1.8 V devices at 7/8 µm: the flicker exponent
     equals the model's `ef` (nFET 0.84, pFET 1.0, the same in every bin of
     the device). The pFET's thermal gamma is 0.89, inside the long-channel
-    range 2/3 to 1. Three **known deviations**, each the card's own BSIM4
-    `tnoimod=1` term: the nFET's thermal gamma is 2.05 (its `rnoia` is 0.94
-    against the pFET's 0.69), and the channel noise at Vds = 0 is 0.91
-    (nFET) and 0.87 (pFET) of the Nyquist value `4kT*gds`, which is
-    `1 - rnoib²` (`rnoib` 0.26 and 0.34): BSIM4 gives that share of the
-    channel noise to the series source resistance instead. The pFET is
-    biased at the nFET's overdrive, 0.66 V above its own threshold (1.71 V).
+    range 2/3 to 1. The BSIM4.5 thermal model (`tnoimod=1`) accounts for
+    three **known deviations**. The nFET's thermal gamma is 2.05 (its `rnoia`
+    is 0.94 against the pFET's 0.69). At Vds = 0 the channel noise is 0.91
+    (nFET) and 0.87 (pFET) of the Nyquist value `4kT*gds`. ngspice 47's
+    BSIM4v5 implementation subtracts a term set by `rnoib` (0.26 and 0.34)
+    from the channel source. It computes series-resistance noise separately.
+    The pFET's gate bias of 1.71 V in device terms gives the same 0.66 V
+    overdrive as the nFET.
   - 14 of 1308 MOS models lack `ntnoi`/`tnoia` (or `noia`); none has
     `noia = 0`. They are listed in `sanity/sky130/reference.py`.
   - The mismatch checks run 1545 single-core Monte Carlo samples (five
