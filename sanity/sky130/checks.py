@@ -23,7 +23,7 @@ def mismatch_deck(ng, work, prefix, spiceinit, name, dev, corner, w, l, m, n, se
     pol = -1 if dev.startswith("p") else 1
     deck = render(os.path.join(DECKS, "mismatch.sp.in"), work, name, PDK_DIR=os.path.join(prefix, "sky130", "sky130A"),
                   NGSPICE=ng, DEV="sky130_fd_pr__" + dev, CLASS=ref.MISMATCH_LABEL[dev], POL=pol,
-                  VDD=ref.MISMATCH_VDD, VDS=ref.MISMATCH_VDS, VSTEP=ref.MISMATCH_VSTEP,
+                  VDD=ref.MISMATCH_VDD[dev], VDS=ref.MISMATCH_VDS, VSTEP=ref.MISMATCH_VSTEP,
                   CORNER=corner, W=w, L=l, M=m, N=n, SEED=seed)
     return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
 
@@ -89,12 +89,18 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
         rep.info("sigma(dVgs) %s %g/%g x%g" % (dev, w, l, m), r["sigma_dvgs_V"], "mV", 1e3)
     # Positive controls (reference.py): a deck wired for the wrong polarity, or
     # biased off, reports zero spread, which would satisfy the mc_mm_switch=0
-    # check below and the area scaling vacuously.
+    # check below and the area scaling vacuously. Where the device's vth0
+    # slope is 0 (both g5v0d10v5 devices) the floors are liveness bounds
+    # instead (MISMATCH_LIVE): only a dead deck, at the deck's own numerical
+    # floor, reads below them.
+    live = slopes["vth0"] == 0
     dvgs_floor = 2 ** 0.5 * slopes["vth0"] * 1e3
     t = mc_tol(n)
     for (tag, r) in runs:
-        rep.check("AVT(dVgs) floor %s" % tag, "bound", r["avt_dvgs_mVum"], dvgs_floor * (1 - t), 1e9, "mV um", 1,
-                  "(sqrt(2)*vth0_slope %.3f mV um; measured/floor %.2f)" % (dvgs_floor, r["avt_dvgs_mVum"] / dvgs_floor))
+        note = ("(model vth0_slope is 0: bound is liveness)" if live else
+                "(sqrt(2)*vth0_slope %.3f mV um; measured/floor %.2f)" % (dvgs_floor, r["avt_dvgs_mVum"] / dvgs_floor))
+        rep.check("AVT(dVgs) floor %s" % tag, "bound", r["avt_dvgs_mVum"], max(dvgs_floor * (1 - t), ref.MISMATCH_LIVE), 1e9,
+                  "mV um", 1, note)
     lo, hi = ref.VT_SANITY[dev]
     for (tag, r) in runs:
         rep.check("mean Vt, device terms %s" % tag, "bound", r["mean_vt_V"], lo, hi, "V", 1,
@@ -105,15 +111,20 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
     vt_floor = slopes["vth0"] * 1e3
     t = mc_tol(2 * n)
     for (tag, r) in runs:
-        rep.check("AVT(Vt) floor %s" % tag, "bound", r["avt_mVum"], vt_floor * (1 - t), 1e9, "mV um", 1,
-                  "(model vth0_slope %.3f mV um; measured/slope %.2f)" % (vt_floor, r["avt_mVum"] / vt_floor))
+        note = ("(model vth0_slope is 0: bound is liveness)" if live else
+                "(model vth0_slope %.3f mV um; measured/slope %.2f)" % (vt_floor, r["avt_mVum"] / vt_floor))
+        rep.check("AVT(Vt) floor %s" % tag, "bound", r["avt_mVum"], max(vt_floor * (1 - t), ref.MISMATCH_LIVE), 1e9,
+                  "mV um", 1, note)
     rep.info("ABeta vs model toxe_slope", sum(r["abeta_pcum"] for _, r in runs) / len(runs), "%um", 1,
              "(model toxe_slope %.3f %%um; beta ~ 1/tox)" % (slopes["toxe"] * 100))
-    off = mismatch_deck(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev, "tt", 1, 0.5, 1, 3, 1)
+    # The switch and seed controls at the device's own geometry: only a
+    # tabulated size has a bin for every device (reference.py).
+    w, l = ref.MISMATCH_AREAS[dev][0][:2]
+    off = mismatch_deck(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev, "tt", w, l, 1, 3, 1)
     rep.check("mismatch off (corner tt): sigma(dVgs) %s" % dev, "derived", off["sigma_dvgs_V"], 0, 1e-9, "V", 1,
               "(mc_mm_switch=0)")
-    a = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep1_%s" % dev, dev, "tt_mm", 1, 0.5, 1, 3, 5)
-    b = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep2_%s" % dev, dev, "tt_mm", 1, 0.5, 1, 3, 5)
+    a = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep1_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
+    b = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep2_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
     same_seed(rep, "same seed, same result %s" % dev, a, b, ("sigma_dvgs_V", "sigma_vt_V"))
 
 

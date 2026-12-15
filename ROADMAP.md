@@ -33,10 +33,14 @@ What landed to get here, all merged:
   "not modelled" where the cards carry no statistics (#35, #37; PRs #38, #49,
   #50, #51). SKY130's `pfet_01v8` (#70), GF180MCU's `pfet_03v3` against GF's
   plotted PMOS lines (#68) and the IHP 1.2 V and 3.3 V pMOS devices (#69)
-  followed, extending mismatch to the pFET side. The IHP passives and HBT
-  followed that: every `*_mod_mismatch.lib` of both pinned IHP trees has a
-  derived check (resistors, varactor; SG13G2's MIM and HBT; SG13CMOS5L's
-  MOS caps) or a recorded gap.
+  followed, extending mismatch to the pFET side. The remaining MOS devices
+  followed too: SKY130's LVT/HVT 1.8 V FETs (#128) and 3.3 V / 5 V FETs
+  (#142), and GF180MCU's 5 V and 6 V FETs (#129), so every device in both
+  PDK READMEs' mismatch "Where" rows now has a check. pMOS noise landed for
+  both (GF180MCU `pfet_03v3`, #138; SKY130 `pfet_01v8`, #139). The IHP
+  passives and HBT followed that: every `*_mod_mismatch.lib` of both pinned
+  IHP trees has a derived check (resistors, varactor; SG13G2's MIM and HBT;
+  SG13CMOS5L's MOS caps) or a recorded gap.
 - **ASAP7's DIBL normalisation** tested and turned into a checked quantity
   within 1.0 mV/V (#71). What the README used to call its "one untested guess"
   — a 0.9 V supply — gave way to a 0.85 V span, recovered device by device by
@@ -57,12 +61,6 @@ Each item fits one pull request. Check the tracker before starting one: it is
 authoritative for whether an item is already filed, in review or merged, and
 this file does not track that.
 
-- **Mismatch for the remaining MOS devices**: GF180MCU 5 V and 6 V FETs, and
-  SKY130's LVT, HVT, 3.3 V and 5 V devices that carry the switch. Follows the
-  1.8 V and 3.3 V pFET checks — SKY130's (#70) and GF180MCU's (#68) landed
-  above — which set the pFET pattern. Done when each device listed in the PDK
-  README's mismatch "Where" row has a check or a stated reason it has none.
-  pMOS noise for both PDKs follows the pattern the IHP pMOS checks set.
 - **Measure where the SKY130 sanity time goes.** The README's own measurement
   (481 s → 542 s when the `pfet_01v8` check doubled the Monte Carlo sample
   count) attributes the run to the device and corner sweeps rather than the
