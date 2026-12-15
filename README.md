@@ -3,7 +3,7 @@
 One command to set up seven open process design kits (5 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,095 cited device, corner, mismatch, noise
+on demand, and verified across **1,175 cited device, corner, mismatch, noise
 and interconnect checks** (plus 25 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
@@ -21,7 +21,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 |---|---|---|---|---|---|---|
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **195/195** (+9 dev) | `*_mm` (`5× 1.8 V` FETs) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **275/275** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **236/236** (+8 dev) | `mos_tt_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **189/189** (+2 dev) | `mos_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **191/191** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
@@ -210,16 +210,24 @@ each check is depends on what was published:
     `1/sqrt(l*w*mult)`, on `vth0`, `toxe` and `voff` for the nFET and on
     those plus `nfactor` for the pFET (whose `voff_slope` is 0 — the two
     1.8 V devices do not carry the same set of terms; see
-    `pdks/sky130/README.md`). The checks run, **for the five 1.8 V devices**
-    (`nfet_01v8`, `pfet_01v8`, `nfet_01v8_lvt`, `pfet_01v8_lvt` and
-    `pfet_01v8_hvt`), 100 samples at three areas (via `mult`) and require
+    `pdks/sky130/README.md`). The checks run, **for all nine devices that
+    carry the switch** (the five 1.8 V devices `nfet_01v8`, `pfet_01v8`,
+    `nfet_01v8_lvt`, `pfet_01v8_lvt` and `pfet_01v8_hvt`, and the 3.3 V /
+    5 V `nfet_03v3_nvt`, `nfet_05v0_nvt`, `nfet_g5v0d10v5` and
+    `pfet_g5v0d10v5`), 100 samples at three areas (via `mult`) and require
     `sigma*sqrt(area)` to be constant within 3 sampling errors, for the
-    pair offset, Vt and beta. `sigma(Vt)*sqrt(area)` is also bounded below
-    by that device's own `vth0` slope, as its bound bin applies it (nFET
-    3.356, pFET 7.356, LVT nFET 5.456, LVT pFET 9.789, HVT pFET 5.50 mV µm)
-    and `sigma(dVgs)*sqrt(area)` by `sqrt(2)` times it, which together with
-    a mean-Vt window rules out a dead or wrongly-wired deck reading as a
-    pass. Same seed gives identical output.
+    pair offset, Vt and beta. Each 3.3 V / 5 V device sits at its shortest
+    legal channel (0.5 µm, or 0.9 µm for `nfet_05v0_nvt`) and sweeps its
+    own rail. `sigma(Vt)*sqrt(area)` is also bounded below by that device's
+    own `vth0` slope, as its bound bin applies it (nFET 3.356, pFET 7.356,
+    LVT nFET 5.456, LVT pFET 9.789, HVT pFET 5.50, 3.3 V native nFET 6.0,
+    5 V native nFET 1.2 mV µm) and `sigma(dVgs)*sqrt(area)` by `sqrt(2)`
+    times it, which together with a mean-Vt window rules out a dead or
+    wrongly-wired deck reading as a pass. Both `g5v0d10v5` devices have
+    `vth0_slope = 0` in every bin, so for them that bound is a liveness
+    floor instead (0.1 mV µm: above the deck's own numerical floor, far
+    below their measured 9 to 11 mV µm); their spread is carried by `toxe`,
+    `voff` and `nfactor`. Same seed gives identical output.
   - Noise, for both standard 1.8 V devices at 7/8 µm: the flicker exponent
     equals the model's `ef` (nFET 0.84, pFET 1.0, the same in every bin of
     the device). The pFET's thermal gamma is 0.89, inside the long-channel
@@ -233,7 +241,7 @@ each check is depends on what was published:
     overdrive as the nFET.
   - 14 of 1308 MOS models lack `ntnoi`/`tnoia` (or `noia`); none has
     `noia = 0`. They are listed in `sanity/sky130/reference.py`.
-  - The mismatch checks run 1545 single-core Monte Carlo samples (five
+  - The mismatch checks run 2781 single-core Monte Carlo samples (nine
     devices x three areas x 100 pairs, plus the switch and seed controls),
     each re-reading the library. Adding the pFET doubled that sample count
     but raised the whole SKY130 sanity run by only about 13 % (measured
@@ -241,6 +249,9 @@ each check is depends on what was published:
     sweeps, not the Monte Carlo loop, dominate the run. Adding the three
     LVT/HVT devices took the sample count to 1545 and raised the run by a
     further 58 % (measured 562 s -> 890 s on one shared 16-core Linux box).
+    The four 3.3 V / 5 V devices add 1236 samples, which took 243 s and
+    256 s for two devices each on one shared Linux box, about 0.4 s a
+    sample.
 - **IHP mismatch and noise (derived; nothing published).** Neither process
   specification gives a MOS Pelgrom coefficient, a flicker level or a
   thermal-noise gamma ([G2] Attachment A.am defines the matching

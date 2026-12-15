@@ -177,6 +177,53 @@ KNOWN_DEVIATIONS = {
 #                   for it voff does vary.
 # (Line numbers are those of the device's own <dev>__mismatch.corner.spice.)
 #
+# The four 3.3 V and 5 V devices (issue #142), read on the same pinned tree
+# (2026-12-15). Their corner files define the same four terms plus two more,
+# lint and wint: lint_slope and wint_slope are 0.0 in all four files
+# (nfet_03v3_nvt lines 20-21, nfet_05v0_nvt lines 22-23, nfet_g5v0d10v5 and
+# pfet_g5v0d10v5 lines 23-24) and no bin of any device references either, so
+# they are unwired and add nothing. Counted over every bin of the file the
+# tt and tt_mm corners load (the g5v0d10v5 counts are of the __tt file, see
+# the probe below):
+#   nfet_03v3_nvt    9 bins: all four terms, unsuffixed slopes only;
+#                   nfactor_slope (0, line 19) is zero, so toxe, vth0 and
+#                   voff vary.
+#   nfet_05v0_nvt   11 bins: vth0, voff and nfactor unsuffixed in all 11;
+#                   toxe unsuffixed in 7, toxe_slope1 (line 17) in 3 and
+#                   toxe_slope2 (line 18) in 1.
+#   nfet_g5v0d10v5  88 bins: vth0, voff and nfactor unsuffixed in all 88;
+#                   toxe unsuffixed in 43, _slope1 (line 17) in 11, _slope2
+#                   (line 18) in 23 and _slope3 (line 19) in 11. The file's
+#                   own comments: slope1 "All W with L=0.5um", slope2 "All W
+#                   with L=0.8um & L=0.6um" (and W=3 L=1 um, model.44),
+#                   slope3 "All W with L=4.0um".
+#   pfet_g5v0d10v5  88 bins: vth0, voff and nfactor unsuffixed in all 88;
+#                   toxe unsuffixed in 77, _slope1 (line 17) in 7, _slope2
+#                   (line 18) in 1 and _slope3 (line 19) in 3.
+# vth0_slope is 0.000 in BOTH g5v0d10v5 files (nfet line 20, pfet line 20,
+# "All devices"): those two devices draw no vth0 mismatch in any bin, and
+# their spread is carried by toxe, voff and nfactor alone (the nFET's
+# voff_slope, 0.13 V um, is nearly 20 times the 1.8 V nFET's 0.007).
+#
+# THE TWO nvt DEVICES ARE BINNED AT DISCRETE SIZES, unlike every other device
+# here. Their bins are +-5 nm bands about tabulated (L, W) points, in
+# <dev>.pm3.spice rather than <dev>__tt.pm3.spice: the corner shifts come
+# from <dev>__tt.corner.spice as <dev>__<p>_diff_N parameters, which
+# corners/tt.spice includes next to the mismatch file.
+#   nfet_03v3_nvt  L = 0.5 um with W = 0.42, 0.7, 1.0, 4.0, 10.0 um; L = 0.6
+#                  um with W = 0.42, 0.7, 1.0; L = 0.8 um with W = 0.42.
+#   nfet_05v0_nvt  L = 0.9 um with W = 0.42, 0.7, 1.0, 10.0 um; L = 2.0 and
+#                  4.0 um with W = 1.0, 10.0; L = 8.0 and 25.0 um with
+#                  W = 1.0; L = 1.0 um with W = 0.42.
+# A size off these points matches no bin and ngspice 47 stops with "Error:
+# incomplete or empty netlist" (seen at 1/0.7 um for nfet_03v3_nvt and at
+# 1/0.5 and 2/2 um for nfet_05v0_nvt, with and without the library's
+# ng_nomodcheck). So their legal geometries are the tabulated points, and
+# their shortest legal channels are 0.5 um and 0.9 um, as SkyWater's device
+# pages state ("the minimum gate length for 3V operation is 0.5 um"; "The 5V
+# device has minimum gate length of 0.9 um"). The g5v0d10v5 devices have the
+# full grid: 8 L bins from 0.5 um by 11 W bins from 0.42 um.
+#
 # WHICH SLOPE VALUE APPLIES DEPENDS ON THE BIN. A corner file can define
 # _slope1 and _slope2 variants beside the unsuffixed slope (pfet_01v8_lvt
 # also a toxe_slope3), and a bin references exactly one variant per
@@ -255,6 +302,48 @@ KNOWN_DEVIATIONS = {
 # four entries carry their own bound bins'. A change of
 # MISMATCH_AREAS' W or L, of the deck's instance line or of the ngspice pin
 # must re-run probe (1) with the deck's own instance line.
+#
+# Both probes for the four 3.3 V / 5 V devices, at the sizes MISMATCH_AREAS
+# gives them (2026-12-15).
+# (1) With the deck's instance line:
+#   nfet_03v3_nvt  W/L 1/0.5 -> model.1, l[4.95e-07, 5.05e-07]
+#     w[9.95e-07, 1.005e-06] (nfet_03v3_nvt.pm3.spice line 312; toxe line 364,
+#     vth0 372, voff 417, nfactor 419, all unsuffixed); vth0 -0.0160577. The
+#     size is a tabulated point, not an edge: written as a literal it binds
+#     the same bin.
+#   nfet_05v0_nvt  W/L 1/0.9 -> model.7, l[8.95e-07, 9.05e-07]
+#     w[9.95e-07, 1.005e-06] (nfet_05v0_nvt.pm3.spice line 1982; toxe line
+#     2034 is the _slope1 VARIANT, vth0 2042, voff 2087 and nfactor 2089
+#     unsuffixed); vth0 0.037746. Same bin as a literal.
+#   nfet_g5v0d10v5 W/L 1/0.5 -> model.71, l[5e-07, 6e-07] w[7.5e-07, 1e-06]
+#     (nfet_g5v0d10v5__tt.pm3.spice line 19772; toxe line 19824 is the
+#     _slope1 variant, vth0 19832, voff 19877 and nfactor 19879 unsuffixed);
+#     vth0 0.918523. 0.5 um is the lowest L edge (one L bin matches) and
+#     1.0 um a W edge, so the parameter-valued size binds the bin below it
+#     in W.
+#   pfet_g5v0d10v5 W/L 1/0.5 -> model.71, the same window
+#     (pfet_g5v0d10v5__tt.pm3.spice line 19772; toxe 19824 _slope1, vth0
+#     19832, voff 19877, nfactor 19879 unsuffixed); vth0 -0.278991.
+# For the g5v0d10v5 devices a LITERAL w=1 l=0.5 binds model.71 as well,
+# unlike the 1.8 V devices above. Each also has a second file,
+# <dev>.pm3.spice (49 bins, reached through all.spice), that defines the
+# same subcircuit: it has no [0.5, 0.6] x [0.75, 1.0] bin and does not carry
+# the vth0 the probe printed, so the bins the deck applies are the __tt
+# file's.
+# (2) The slopes those bins apply, `showmod` on every instance after each
+# sample's `op`, 30 samples x 4 instances (sampling error about 6 %); the
+# cited slope in brackets:
+#   nfet_03v3_nvt   vth0 5.79 mV um [6],   toxe 0.406 %um [0.45], voff
+#                   7.16 mV um [6.5], nfactor 0 [0]
+#   nfet_05v0_nvt   vth0 1.15 mV um [1.2], toxe 1.206 %um [_slope1 1.205,
+#                   not the unsuffixed 0.105], voff 3.26 mV um [3.5],
+#                   nfactor 0.0203 um [0.02]
+#   nfet_g5v0d10v5  vth0 0 [0], toxe 1.93 %um [_slope1 2.05, not the
+#                   unsuffixed 0.80], voff 121 mV um [130], nfactor 0.126
+#                   um [0.12]
+#   pfet_g5v0d10v5  vth0 0 [0], toxe 1.88 %um [_slope1 2.00, not the
+#                   unsuffixed 1.20], voff 8.40 mV um [9], nfactor 0.0210
+#                   um [0.02]
 MISMATCH_SLOPES = {
     # device: {parameter: slope as the bound bin applies it}, with the line of
     # the .param in that device's own <dev>__mismatch.corner.spice.
@@ -291,24 +380,67 @@ MISMATCH_SLOPES = {
         "nfactor": 0.0,        # um (nfactor is dimensionless); same file line 18 -- zero, so no variance
         "voff": 0.01,          # V um; same file line 20
     },
+    # The 3.3 V and 5 V devices (issue #142), each at its shortest legal channel.
+    "nfet_03v3_nvt": {
+        "toxe": 4.5e-3,        # relative, um; nfet_03v3_nvt__mismatch.corner.spice line 16
+        "vth0": 6.0e-3,        # V um; same file line 17
+        "voff": 6.5e-3,        # V um; same file line 18
+        "nfactor": 0.0,        # um (nfactor is dimensionless); same file line 19 -- zero, so no variance
+    },
+    # The deck's bin (model.7) applies the _slope1 variant: that is this line.
+    "nfet_05v0_nvt": {
+        "toxe": 1.205e-2,      # relative, um; nfet_05v0_nvt__mismatch.corner.spice line 17
+        "vth0": 1.2e-3,        # V um; same file line 19
+        "voff": 3.5e-3,        # V um; same file line 20
+        "nfactor": 0.02,       # um (nfactor is dimensionless); same file line 21
+    },
+    # The deck's bin (model.71) applies the _slope1 variant: that is this line.
+    "nfet_g5v0d10v5": {
+        "toxe": 2.05e-2,       # relative, um; nfet_g5v0d10v5__mismatch.corner.spice line 17
+        "vth0": 0.0,           # V um; same file line 20 -- zero in every bin of the device, so no vth0 variance
+        "voff": 0.13,          # V um; same file line 21
+        "nfactor": 0.12,       # um (nfactor is dimensionless); same file line 22
+    },
+    # The deck's bin (model.71) applies the _slope1 variant: that is this line.
+    "pfet_g5v0d10v5": {
+        "toxe": 2.00e-2,       # relative, um; pfet_g5v0d10v5__mismatch.corner.spice line 17
+        "vth0": 0.0,           # V um; same file line 20 (0.00e-2) -- zero in every bin of the device, so no vth0 variance
+        "voff": 9.0e-3,        # V um; same file line 21
+        "nfactor": 0.02,       # um (nfactor is dimensionless); same file line 22
+    },
 }
-# The two standard 1.8 V devices and the three LVT/HVT ones on the same rail.
-MISMATCH_DEVS = ("nfet_01v8", "pfet_01v8", "nfet_01v8_lvt", "pfet_01v8_lvt", "pfet_01v8_hvt")
+# The two standard 1.8 V devices, the three LVT/HVT ones on the same rail,
+# and the four 3.3 V / 5 V devices: every device that carries the switch.
+MISMATCH_DEVS = ("nfet_01v8", "pfet_01v8", "nfet_01v8_lvt", "pfet_01v8_lvt", "pfet_01v8_hvt",
+                 "nfet_03v3_nvt", "nfet_05v0_nvt", "nfet_g5v0d10v5", "pfet_g5v0d10v5")
 MISMATCH_LABEL = {"nfet_01v8": "1.8 V nFET", "pfet_01v8": "1.8 V pFET",
                   "nfet_01v8_lvt": "1.8 V LVT nFET", "pfet_01v8_lvt": "1.8 V LVT pFET",
-                  "pfet_01v8_hvt": "1.8 V HVT pFET"}
+                  "pfet_01v8_hvt": "1.8 V HVT pFET",
+                  "nfet_03v3_nvt": "3.3 V native nFET", "nfet_05v0_nvt": "5 V native nFET",
+                  "nfet_g5v0d10v5": "5 V nFET", "pfet_g5v0d10v5": "5 V pFET"}
 MISMATCH_AREAS = {   # (W, L um, mult, seed) per device; seeds differ so the
-                     # devices are independent sample sets. 1/0.5 um is inside every device's bins (the probe above).
+                     # devices are independent sample sets. 1/0.5 um is a bin of every device but
+                      # nfet_05v0_nvt, whose shortest channel is 0.9 um (the probes above).
     "nfet_01v8": [(1.0, 0.5, 1, 11), (1.0, 0.5, 4, 12), (1.0, 0.5, 16, 13)],
     "pfet_01v8": [(1.0, 0.5, 1, 21), (1.0, 0.5, 4, 22), (1.0, 0.5, 16, 23)],
     "nfet_01v8_lvt": [(1.0, 0.5, 1, 31), (1.0, 0.5, 4, 32), (1.0, 0.5, 16, 33)],
     "pfet_01v8_lvt": [(1.0, 0.5, 1, 41), (1.0, 0.5, 4, 42), (1.0, 0.5, 16, 43)],
     "pfet_01v8_hvt": [(1.0, 0.5, 1, 51), (1.0, 0.5, 4, 52), (1.0, 0.5, 16, 53)],
+    # The 3.3 V / 5 V devices at their shortest legal channel, each a
+    # tabulated bin of its device (above); the g5v0d10v5 devices share the
+    # 1.8 V devices' 1/0.5 um.
+    "nfet_03v3_nvt": [(1.0, 0.5, 1, 61), (1.0, 0.5, 4, 62), (1.0, 0.5, 16, 63)],
+    "nfet_05v0_nvt": [(1.0, 0.9, 1, 71), (1.0, 0.9, 4, 72), (1.0, 0.9, 16, 73)],
+    "nfet_g5v0d10v5": [(1.0, 0.5, 1, 81), (1.0, 0.5, 4, 82), (1.0, 0.5, 16, 83)],
+    "pfet_g5v0d10v5": [(1.0, 0.5, 1, 91), (1.0, 0.5, 4, 92), (1.0, 0.5, 16, 93)],
 }
 # Area is scaled with mult at fixed W/L: the model divides every mismatch term
 # by sqrt(l*w*mult) and uses mult nowhere else (the device line,
 # nfet_01v8__tt.pm3.spice line 38, has no m=, and neither do the LVT/HVT
-# device lines), so the nominal device, its bias and its model bin are the
+# device lines nor the 3.3 V / 5 V devices': nfet_03v3_nvt.pm3.spice line 33,
+# nfet_05v0_nvt.pm3.spice line 35, nfet_g5v0d10v5__tt.pm3.spice line 33 and
+# pfet_g5v0d10v5__tt.pm3.spice line 33), so the nominal device, its bias and
+# its model bin are the
 # same at every area. Scaling W and L instead changes bin, and with it the
 # nominal parameters that turn the model's vth0/toxe spreads into the
 # extracted Vt and beta spreads, so the extracted sigma*sqrt(WL) is not
@@ -317,9 +449,16 @@ MISMATCH_AREAS = {   # (W, L um, mult, seed) per device; seeds differ so the
 MISMATCH_N = 100        # pairs per area; 2N single devices
 # Deck bias and sweep (ngspice/sky130/mismatch.sp.in), in device terms
 # (positive = on for either polarity), signed by the deck's POL as
-# sanity/decks/mos_iv.sp does: gate sweep 0 .. MISMATCH_VDD in MISMATCH_VSTEP,
-# single-device extraction at |Vds| = MISMATCH_VDS.
-MISMATCH_VDD = VDD
+# sanity/decks/mos_iv.sp does: gate sweep 0 .. the device's MISMATCH_VDD in
+# MISMATCH_VSTEP, single-device extraction at |Vds| = MISMATCH_VDS.
+# The gate sweep ends at the device's own rail: 1.8 V for the five 1.8 V
+# devices, 3.3 V for nfet_03v3_nvt and 5 V for the three 5 V devices, each
+# inside the Vgs range its "Device Details" page states (0 .. 3.3 V,
+# 0 .. 5.5 V, 0 .. 5.5 V and 0 .. -5.5 V). Peak gm falls inside the sweep for
+# all four, at Vg 0.17, 0.25, 1.10 and 1.13 V (`op` + a dc at corner tt,
+# 2026-12-15).
+MISMATCH_VDD = {d: VDD for d in MISMATCH_DEVS}
+MISMATCH_VDD.update({"nfet_03v3_nvt": 3.3, "nfet_05v0_nvt": 5.0, "nfet_g5v0d10v5": 5.0, "pfet_g5v0d10v5": 5.0})
 MISMATCH_VDS = 0.05
 MISMATCH_VSTEP = 0.002
 # Positive controls. A deck wired for the wrong polarity, or biased off, both
@@ -331,19 +470,70 @@ MISMATCH_VSTEP = 0.002
 #     sigma(dVgs)^2 >= 2*sigma(Vt)^2 and sigma(Vt)*sqrt(WL) is itself bounded
 #     below by vth0_slope (above). Hence sigma(dVgs)*sqrt(WL) >=
 #     sqrt(2)*vth0_slope, with the same 3-sampling-error allowance. Zero fails.
+#     Where vth0_slope is 0 (both g5v0d10v5 devices) that floor is 0 and a
+#     dead deck would pass it, so there the bound is MISMATCH_LIVE instead
+#     (below): the device's toxe, voff and nfactor slopes are all nonzero,
+#     so a live deck reads far above it and only a dead one reads the deck's
+#     numerical floor.
 #   mean Vt: a polarity error shows up as a Vt of the wrong sign or a
 #     nonsensical magnitude long before it shows up in a sigma. The mismatch
-#     decks' 1/0.5 um geometry has NO e-test window of its own, so this is a
+#     decks' geometries have NO e-test window of their own, so this is a
 #     derived bound, not a published one: the full span of that device's
-#     published Vt windows in ROWS (magnitudes; nfet_01v8 0.510 .. 0.852 V,
+#     published Vt windows (magnitudes; nfet_01v8 0.510 .. 0.852 V,
 #     pfet_01v8 0.554 .. 1.086 V, nfet_01v8_lvt 0.415 .. 0.750 V,
-#     pfet_01v8_lvt 0.316 .. 1.042 V, pfet_01v8_hvt 0.678 .. 1.141 V),
-#     widened by VT_SANITY_MARGIN either side to cover a geometry those
-#     windows do not cover. It is deliberately loose: its job is to catch a
-#     broken deck, not to grade the model.
+#     pfet_01v8_lvt 0.316 .. 1.042 V, pfet_01v8_hvt 0.678 .. 1.141 V, and
+#     VT_ROWS below for the 3.3 V / 5 V devices: nfet_03v3_nvt -0.142 ..
+#     0.164 V, nfet_05v0_nvt -0.002 .. 0.164 V, nfet_g5v0d10v5 0.625 .. 0.937 V,
+#     pfet_g5v0d10v5 0.695 .. 1.107 V), widened by VT_SANITY_MARGIN either
+#     side to cover a geometry those windows do not cover. It is deliberately
+#     loose: its job is to catch a broken deck, not to grade the model.
 VT_SANITY_MARGIN = 0.25   # V
-VT_SANITY = {d: (min(r[5] for r in ROWS if r[1] == d and r[4] == "vt") - VT_SANITY_MARGIN,
-                 max(r[6] for r in ROWS if r[1] == d and r[4] == "vt") + VT_SANITY_MARGIN)
+# The liveness floor. With the switch off (corner tt, N = 100, 2026-12-15) a
+# deck reads AVT(dVgs) below 3e-20 mV um, but AVT(Vt) up to 2.4e-4 mV um at
+# mult 16 (pfet_01v8_hvt; 1.6e-4 for the 5 V devices): the cancellation
+# residual of the deck's sums of squares at |Vt| near 1 V, not spread. So
+# "above 0" is not enough, and the bound is 0.1 mV um: 400x above that
+# floor and at least 90x below the live AVT(Vt) of either g5v0d10v5 device
+# (11.1 and 9.2 mV um at N = 100).
+MISMATCH_LIVE = 0.1       # mV um; the floor where vth0_slope is 0: a dead deck reads below it
+# The 3.3 V / 5 V devices' Vt windows, from the "Device Details" tables at
+# the same commit. Only their span enters VT_SANITY; the rows are not
+# checked against the models here.
+#   nfet_03v3_nvt and nfet_05v0_nvt share docs/rules/device-details/
+#   nfet_03v3_nvt-and-nfet_05v0_nvt/nfet_03v3_nvt-and-nfet_05v0_nvt-table0.rst
+#   (SHA-256 24b94fa78cda3462d288d47cd6023b0c7fe9ab01ec099d9b7e12c521cccc1712):
+#   its L = 0.5 rows are the 3.3 V device's and its L = 0.9 rows the 5 V
+#   device's. Its one long-channel row, 10/4.0 um, is legal for both, which
+#   SkyWater says "differ in the minimum gate length and the VDS
+#   requirements" only, so it is counted for both. The VTXNS90NVH and
+#   IDSNS90NTH rows carry each other's MODEL columns in the source (a Vt of
+#   5.855 V, an Idsat of 0.097 mA); their EDR columns, the only ones used,
+#   agree with the row names.
+#   nfet_g5v0d10v5: docs/rules/device-details/nfet_g5v0d10v5/nfet_g5v0d10v5-table0.rst
+#   (SHA-256 02b09108883fe13be9e0e104dbdceae78e5b795dce196a528f006a89e48e60af)
+#   pfet_g5v0d10v5: docs/rules/device-details/pfet_g5v0d10v5/pfet_g5v0d10v5-table0.rst
+#   (SHA-256 bc915d74392f60293692f93eface2a274f62cdf2046724d982b4ca91663e496c)
+# name: row, device, W, L (um), EDR min, EDR max (magnitudes)
+VT_ROWS = [
+    ("VTXNLNVH",    "nfet_03v3_nvt", 10.00, 4.00, 0.079, 0.164),
+    ("VTXNS50NTH",  "nfet_03v3_nvt", 10.00, 0.50, -0.089, 0.031),
+    ("VTXNSN50NTH", "nfet_03v3_nvt", 0.42, 0.50, -0.142, 0.050),
+    ("VTXNLNVH",    "nfet_05v0_nvt", 10.00, 4.00, 0.079, 0.164),   # the same row, legal for both devices
+    ("VTXNS90NVH",  "nfet_05v0_nvt", 10.00, 0.90, 0.044, 0.150),
+    ("VTXNSN90NVH", "nfet_05v0_nvt", 0.42, 0.90, -0.002, 0.152),
+    ("VTXNLH",      "nfet_g5v0d10v5", 7.00, 8.00, 0.767, 0.856),
+    ("VTXNN42H",    "nfet_g5v0d10v5", 0.42, 20.00, 0.743, 0.883),
+    ("VTXNS50H",    "nfet_g5v0d10v5", 7.00, 0.50, 0.711, 0.933),
+    ("VTXNSN50H",   "nfet_g5v0d10v5", 0.42, 0.50, 0.625, 0.937),
+    ("VTXPLH",      "pfet_g5v0d10v5", 7.00, 8.00, 0.947, 1.107),
+    ("VTXPN42H",    "pfet_g5v0d10v5", 0.42, 20.00, 0.87, 1.00),
+    ("VTXPS50H",    "pfet_g5v0d10v5", 7.00, 0.50, 0.859, 1.049),
+    ("VTXPSN50H",   "pfet_g5v0d10v5", 0.42, 0.50, 0.695, 0.967),
+]
+_VT_WINDOWS = ([(r[1], r[5], r[6]) for r in ROWS if r[4] == "vt"]      # the 1.8 V devices' checked rows
+               + [(r[1], r[4], r[5]) for r in VT_ROWS])
+VT_SANITY = {d: (min(lo for dev, lo, hi in _VT_WINDOWS if dev == d) - VT_SANITY_MARGIN,
+                 max(hi for dev, lo, hi in _VT_WINDOWS if dev == d) + VT_SANITY_MARGIN)
              for d in MISMATCH_DEVS}
 # Bias: Id = 20 uA * W/L per device (the same at every area, and the same for
 # every device); single-device extraction at Vds = 50 mV. The pFET being the
@@ -352,7 +542,11 @@ VT_SANITY = {d: (min(r[5] for r in ROWS if r[1] == d and r[4] == "vt") - VT_SANI
 # both inside the 1.8 V rail), so more of its sigma(dVgs) is beta mismatch and
 # less is Vt mismatch. The LVT devices take less overdrive still (0.93 V for
 # the nFET, 1.21 V for the pFET) and the HVT pFET more (1.80 V, inside the
-# rail by 5 mV; `op` at corner tt, 2026-12-05). That shifts no check: the area
+# rail by 5 mV; `op` at corner tt, 2026-12-05). The 3.3 V / 5 V devices take
+# less overdrive than their rails allow: |Vgs| 0.29 V for the 3.3 V native
+# nFET at 1/0.5 um, 0.55 V for the 5 V native nFET at 1/0.9 um, 1.15 V for
+# the 5 V nFET and 1.88 V for the 5 V pFET at 1/0.5 um (`op` at corner tt,
+# 2026-12-15). That shifts no check: the area
 # scaling is a statement about sqrt(area), and Vt and beta are extracted from
 # the separate single-device sweep at peak gm, not at the diode bias.
 # Extraction definitions (the same ones the deck prints):
@@ -368,9 +562,12 @@ VT_SANITY = {d: (min(r[5] for r in ROWS if r[1] == d and r[4] == "vt") - VT_SANI
 # sigma(Vt) floor: Vt moves with vth0 one-for-one, and the device's other
 # mismatch terms add independent variance on top (nfet_01v8: toxe and voff;
 # pfet_01v8: toxe and nfactor; nfet_01v8_lvt and pfet_01v8_lvt: toxe only;
-# pfet_01v8_hvt: toxe and voff; every other slope being 0), so
+# pfet_01v8_hvt: toxe and voff; nfet_03v3_nvt: toxe and voff; nfet_05v0_nvt:
+# toxe, voff and nfactor; every other slope being 0), so
 # sigma(Vt)*sqrt(WL) cannot be below that device's vth0 slope in
-# MISMATCH_SLOPES (a bound, with the same 3-error allowance).
+# MISMATCH_SLOPES (a bound, with the same 3-error allowance). The two
+# g5v0d10v5 devices have no vth0 term (toxe, voff and nfactor only), so for
+# them the bound is MISMATCH_LIVE.
 
 # Thermal and flicker noise of the two standard 1.8 V devices, added for
 # issues #35 (nFET) and #139 (pFET): 7/8 um (long channel) at |Vd| = 0.9 V in
@@ -497,8 +694,9 @@ GAPS = [
     "flicker-noise level of the 1.8 V nFET and pFET: no published value; the model's level is printed as information only",
     "published thermal-noise gamma: none; only the long-channel theory range is used",
     "mismatch of resistors, capacitors and BJTs; mismatch of the other devices "
-    "(checked here: nfet_01v8, pfet_01v8, nfet_01v8_lvt, pfet_01v8_lvt and pfet_01v8_hvt); "
-    "noise of every device but nfet_01v8 and pfet_01v8",
+    "(checked here: every device that carries the switch, nfet_01v8, pfet_01v8, "
+    "nfet_01v8_lvt, pfet_01v8_lvt, pfet_01v8_hvt, nfet_03v3_nvt, nfet_05v0_nvt, "
+    "nfet_g5v0d10v5 and pfet_g5v0d10v5); noise of every device but nfet_01v8 and pfet_01v8",
     "noise of the models in NOISE_ABSENT: parameters absent, BSIM4 defaults apply",
 ]
 
