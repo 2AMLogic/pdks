@@ -3,8 +3,8 @@
 One command to set up seven open process design kits (5 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,095 cited device, corner, mismatch, noise
-and interconnect checks** (plus 25 documented upstream deviations).
+on demand, and verified across **1,194 cited device, corner, mismatch, noise
+and interconnect checks** (plus 28 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -22,8 +22,8 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **195/195** (+9 dev) | `*_mm` (`5× 1.8 V` FETs) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
-| `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **236/236** (+8 dev) | `mos_tt_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **189/189** (+2 dev) | `mos_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch`, `moscap_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **191/191** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
@@ -268,6 +268,55 @@ each check is depends on what was published:
   - The mismatch and noise checks add about a minute of single-core ngspice
     per PDK, 1.6 times what the nMOS-only checks took (measured 84 s against
     52 s on the same host: four devices instead of two).
+- **IHP passives and HBT mismatch (derived; nothing published).** Neither
+  specification publishes a resistor, capacitor, varactor or HBT matching
+  coefficient ([G2] Attachment A.al defines the HBT one, but no table row
+  carries a value), so the checks take each `*_mod_mismatch.lib` of the
+  pinned tree as the model and verify that the simulator reproduces it:
+  zero spread with the switch off, identical output for identical seeds, and
+  the spread against the file's own terms across sizes and multiplicities,
+  within 3 sampling errors of 200 samples. Every PDK is audited at its own
+  pin, and the two differ:
+  - Resistors `rsil`, `rppd`, `rhigh` (both PDKs, r3_cmc): the sheet
+    resistance is log-normal with `smm_rsh/sqrt(m·L·W)` and `w`, `l` take
+    absolute spreads `smm_w/sqrt(m·L)`, `smm_l/sqrt(m·W)`. Checked at
+    10×100 µm, 5×20 µm and m = 4: `sigma(ln R)` within 3 sampling errors of
+    the quadrature sum (rsil 0.038 % at 10×100 µm) and the product
+    `sigma·sqrt(m·W·L)` constant. v0.3.0 (SG13G2) draws `nsmm = gauss(1, 1, s)`,
+    whose mean is 1, so `res_typ_mismatch` raises R even with the spread off
+    (+0.031 % for rsil at 10×100 µm, +0.15 % for rhigh): three **known
+    deviations**, fixed in IHP's dev tree as `agauss(0, 1, s)`, which
+    SG13CMOS5L is pinned to. The coefficients differ too: `smm_rsh` 1.2 /
+    1.5 / 5 %·µm in v0.3.0, 1.7 / 2.0 / 5.0 %·µm in dev; `smm_w = smm_l`
+    0.01 µm^1.5 against 0.006 (rhigh 0.009).
+  - MIM `cap_cmim` (SG13G2 only; SG13CMOS5L has no MIM layer): the
+    capacitance is scaled by `1 + (agauss(1, 0.01, s) − 1)/sqrt(l·w)`, a
+    Pelgrom coefficient of 1 %·µm: `sigma(ln C)` 0.050 % at 20×20 µm and
+    0.103 % at 10×10 µm, the product constant.
+  - HV varactor `sg13_hv_svaricap` (both): absolute `w`, `l` spreads of 3 nm
+    each, with no area and no `Nx` scaling, because the draw is per instance.
+    The capacitance is not proportional to `w·l`, so the two sensitivities
+    come from the mismatch-free model at `w`, `l` ± 1 %: `sigma(ln C)`
+    0.43 % at 3×0.6 µm, the same at `Nx` = 4, and √2 times it for a pair.
+  - MOS caps `sg13_moscap_n`, `sg13_moscap_p` (SG13CMOS5L only; no such file
+    at v0.3.0): the LV MOS terms on a PSP card. `delvto` shifts the C-V curve
+    sideways, so the gate voltage at which C crosses a fixed level on the
+    inversion edge moves by it: `sigma` 0.41 mV (n) and 0.26 mV (p) at
+    10×10 µm, within 3 sampling errors of `delvto_mm/sqrt(m·A)` in quadrature
+    with the `w`/`l` terms; 0.78 and 0.47 mV at 5×5 µm, 0.23 and 0.13 mV at
+    m = 4.
+  - HBT `npn13G2` (SG13G2 only; SG13CMOS5L is CMOS-only): one term, the VBIC
+    area factor `agauss(1, 0.1, s)`, a 10 % spread of every current and
+    capacitance with no `Nx` scaling: `sigma(ln Ic)` 10.7 % at `Nx` = 1 and
+    10.8 % at `Nx` = 4 (VBE 0.7 V, VCB 0), and β unchanged (3e-5). The file's
+    five other `npn13G2` wrappers carry the identical term (checked).
+  - SG13CMOS5L's MoM capacitors `cap_cmomi`, `cap_cmomf` have no mismatch
+    model: `cornerCAP.lib` says so, `cap_typ_mismatch` is the nominal model
+    and gives zero spread, a documented gap.
+  - Every `*_mismatch.lib` of the pinned tree (8 per PDK) is listed with its
+    number of statistical terms, so a pin refresh that adds a device or a
+    term fails a check. These checks add 3 s (SG13G2) and 5 s (SG13CMOS5L)
+    of single-core ngspice. Details per PDK: `pdks/ihp-*/README.md`.
 - **ASAP7 and ASAP5 mismatch and noise (predictive: no measured statistics).**
   Neither paper nor the PDK notes give a variability, mismatch or noise
   recommendation for the devices (ASAP5's paper treats lithography

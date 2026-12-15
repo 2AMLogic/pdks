@@ -1,0 +1,60 @@
+* IHP SG13CMOS5L MoM capacitors in the mismatch corner (template; filled in
+* by sanity/ihp_spec.py)
+*
+* cap_cmomi (interdigitated) and cap_cmomf (metal fringe), 5 x 5 um (their
+* defaults), V = 0, f = 100 kHz, 27 C, in cap_typ_mismatch of cornerCAP.lib:
+* the section a SG13G2 user would expect to carry mismatch. It carries none:
+* cornerCAP.lib (lines 29-37) states that neither device has a characterised
+* mismatch spread, and the section includes the nominal wrappers
+* (cap_cmomi.lib, cap_cmomf.lib), whose mm_ok is documented there as a no-op.
+* This deck shows it: over N = @N@ samples (one process, `reset` per sample,
+* `setseed` + `reset` first) the capacitance does not move.
+*  - c_i, c_f: the capacitance of the last sample, in F.
+*  - sigma_i, sigma_f: standard deviation of ln C over the samples.
+.lib "@MODELS@/cornerCAP.lib" cap_typ_mismatch
+.temp 27
+.options reltol=1e-6 vntol=1e-9 abstol=1e-13
+vi gi 0 dc 0 ac 1
+Xi gi 0 cap_cmomi mm_ok=1
+vf gf 0 dc 0 ac 1
+Xf gf 0 cap_cmomf mm_ok=1
+.control
+setplot const
+let nrun=@N@
+let ln_i=0
+let sq_i=0
+let ln_f=0
+let sq_f=0
+let k=0
+setseed @SEED@
+reset
+while k < nrun
+  ac lin 1 100k 100k
+  let ci=-imag(i(vi))/(2*pi*100e3)
+  let cf=-imag(i(vf))/(2*pi*100e3)
+  set fi=$&ci
+  set ff=$&cf
+  let li=log(ci)
+  let lf=log(cf)
+  set ti=$&li
+  set tf=$&lf
+  setplot const
+  let ln_i=ln_i+$ti
+  let sq_i=sq_i+$ti*$ti
+  let ln_f=ln_f+$tf
+  let sq_f=sq_f+$tf*$tf
+  reset
+  let k=k+1
+end
+setplot const
+let mean_i=ln_i/nrun
+let mean_f=ln_f/nrun
+let sigma_i=sqrt(abs(sq_i-ln_i*ln_i/nrun)/max(nrun-1,1))
+let sigma_f=sqrt(abs(sq_f-ln_f*ln_f/nrun)/max(nrun-1,1))
+echo RESULT c_i $fi
+echo RESULT c_f $ff
+echo RESULT sigma_i $&sigma_i
+echo RESULT sigma_f $&sigma_f
+echo RESULT n $&nrun
+.endc
+.end
