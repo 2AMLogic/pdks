@@ -11,6 +11,13 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-15
+
+- **PR #141**: feat(sky130): check pfet_01v8 noise alongside the nFET
+- **PR #140**: feat(gf180mcu): check pfet_03v3 noise alongside nfet_03v3
+- **Issue #139** (closed): sky130: add derived pMOS (pfet_01v8) noise sanity checks alongside nfet_01v8
+- **Issue #138** (closed): gf180mcu: add derived pMOS (pfet_03v3) noise sanity checks alongside nfet_03v3
+
 ### 2026-12-08
 
 - **PR #136**: feat(site): nocturnal curve tracer, 1,089-check audit matrix & BEOL Rosetta (pdks.2amlogic.com)
@@ -162,17 +169,4 @@ anything still open — see WORK_PLAN.md for current state.
 - **PR #17**: Build(deps): bump actions/upload-artifact from 7.0.1 to 7.0.2 in the github-actions group across 1 directory
 - **Issue #18** (closed): CI: move macos-14 runner pins to macos-15 before the 2026-11-02 image retirement
 - **Issue #16** (closed): Re-pin open_pdks to f6eeac7 (ciel) — fleet retires volare c6d73a3
-
-### 2026-10-13
-
-- **PR #15**: Remove Renovate config: Dependabot takes over
-- **PR #14**: Dependabot: render dependabot.yml from the org policy
-
-### 2026-10-11
-
-- **Issue #12** (closed): Dependency Dashboard
-
-### 2026-10-10
-
-- **PR #13**: renovate: move onto the 2AMLogic org preset
 

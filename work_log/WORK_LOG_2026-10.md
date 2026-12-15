@@ -2,6 +2,19 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-13
+
+- **PR #15**: Remove Renovate config: Dependabot takes over
+- **PR #14**: Dependabot: render dependabot.yml from the org policy
+
+### 2026-10-11
+
+- **Issue #12** (closed): Dependency Dashboard
+
+### 2026-10-10
+
+- **PR #13**: renovate: move onto the 2AMLogic org preset
+
 ### 2026-10-06
 
 - **PR #11**: Add Renovate config for the pinned GitHub Actions
