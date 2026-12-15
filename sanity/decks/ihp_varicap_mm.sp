@@ -59,7 +59,8 @@ let ln_2=0
 let sq_2=0
 let ln_4=0
 let sq_4=0
-let sd=0
+let ln_d=0
+let sq_d=0
 let k=0
 setseed @SEED@
 reset
@@ -74,11 +75,11 @@ while k < nrun
   let s1=log(c1)-log(@CTYP_1@)
   let s2=log(c2)-log(@CTYP_2@)
   let s4=log(c4)-log(@CTYP_4@)
-  let dd=log(c1/c2)
+  let pair_ratio=c1/c2
   set t1=$&s1
   set t2=$&s2
   set t4=$&s4
-  set td=$&dd
+  set ac_plot=$curplot
   setplot const
   let ln_1=ln_1+$t1
   let sq_1=sq_1+$t1*$t1
@@ -86,7 +87,14 @@ while k < nrun
   let sq_2=sq_2+$t2*$t2
   let ln_4=ln_4+$t4
   let sq_4=sq_4+$t4*$t4
-  let sd=sd+$td*$td
+  * Center on the first ratio at full precision so a fixed offset gives zero spread.
+  let ratio={$ac_plot}.pair_ratio
+  if k = 0
+    let ratio_ref=ratio
+  end
+  let dd=log(ratio/ratio_ref)
+  let ln_d=ln_d+dd
+  let sq_d=sq_d+dd*dd
   reset
   let k=k+1
 end
@@ -97,7 +105,7 @@ let mean_4=ln_4/nrun
 let sigma_1=sqrt(abs(sq_1-ln_1*ln_1/nrun)/max(nrun-1,1))
 let sigma_2=sqrt(abs(sq_2-ln_2*ln_2/nrun)/max(nrun-1,1))
 let sigma_4=sqrt(abs(sq_4-ln_4*ln_4/nrun)/max(nrun-1,1))
-let sigma_d=sqrt(sd/nrun)
+let sigma_d=sqrt(max(sq_d-ln_d*ln_d/nrun,0)/max(nrun-1,1))
 echo RESULT c_1 $f1
 echo RESULT c_2 $f2
 echo RESULT c_4 $f4

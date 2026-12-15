@@ -32,27 +32,29 @@ while k < nrun
   ac lin 1 100k 100k
   let ci=-imag(i(vi))/(2*pi*100e3)
   let cf=-imag(i(vf))/(2*pi*100e3)
-  set fi=$&ci
-  set ff=$&cf
-  let li=log(ci)
-  let lf=log(cf)
-  set ti=$&li
-  set tf=$&lf
+  set ac_plot=$curplot
   setplot const
-  let ln_i=ln_i+$ti
-  let sq_i=sq_i+$ti*$ti
-  let ln_f=ln_f+$tf
-  let sq_f=sq_f+$tf*$tf
+  * Read capacitances directly from the AC plot to retain full precision.
+  let ci={$ac_plot}.ci
+  let cf={$ac_plot}.cf
+  if k = 0
+    let ci_ref=ci
+    let cf_ref=cf
+  end
+  let li=log(ci/ci_ref)
+  let lf=log(cf/cf_ref)
+  let ln_i=ln_i+li
+  let sq_i=sq_i+li*li
+  let ln_f=ln_f+lf
+  let sq_f=sq_f+lf*lf
   reset
   let k=k+1
 end
 setplot const
-let mean_i=ln_i/nrun
-let mean_f=ln_f/nrun
-let sigma_i=sqrt(abs(sq_i-ln_i*ln_i/nrun)/max(nrun-1,1))
-let sigma_f=sqrt(abs(sq_f-ln_f*ln_f/nrun)/max(nrun-1,1))
-echo RESULT c_i $fi
-echo RESULT c_f $ff
+let sigma_i=sqrt(max(sq_i-ln_i*ln_i/nrun,0)/max(nrun-1,1))
+let sigma_f=sqrt(max(sq_f-ln_f*ln_f/nrun,0)/max(nrun-1,1))
+echo RESULT c_i $&ci
+echo RESULT c_f $&cf
 echo RESULT sigma_i $&sigma_i
 echo RESULT sigma_f $&sigma_f
 echo RESULT n $&nrun

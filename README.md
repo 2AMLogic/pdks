@@ -23,7 +23,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **195/195** (+9 dev) | `*_mm` (`5× 1.8 V` FETs) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch`, `moscap_tt_mismatch` (`mm_ok=0` def) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **191/191** (+3 dev) | `fets_mm` `X` (`6×` FETs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
@@ -314,8 +314,8 @@ each check is depends on what was published:
     model: `cornerCAP.lib` says so, `cap_typ_mismatch` is the nominal model
     and gives zero spread, a documented gap.
   - Every `*_mismatch.lib` of the pinned tree (8 per PDK) is listed with its
-    number of statistical terms, so a pin refresh that adds a device or a
-    term fails a check. These checks add 3 s (SG13G2) and 5 s (SG13CMOS5L)
+    number of statistical terms. Changes to the file list or to any term
+    count fail a check. These checks add 3 s (SG13G2) and 5 s (SG13CMOS5L)
     of single-core ngspice. Details per PDK: `pdks/ihp-*/README.md`.
 - **ASAP7 and ASAP5 mismatch and noise (predictive: no measured statistics).**
   Neither paper nor the PDK notes give a variability, mismatch or noise

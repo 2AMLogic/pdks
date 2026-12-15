@@ -226,10 +226,9 @@ Passive and HBT mismatch (derived from the model files; no process
     cornerCAP.lib 29-37 states neither device has a characterised mismatch
     spread; cap_typ_mismatch includes the nominal wrappers and their mm_ok is
     a no-op. Checked: zero spread over a few samples in that section.
-  MM_LIBS is the audit itself: every *_mismatch.lib of the pinned models
-  directory with its number of statistical terms (non-comment agauss/gauss/
-  unif), checked against the directory, so a pin refresh that adds a device
-  or a term fails here.
+  MM_LIBS records every *_mismatch.lib of the pinned models directory with
+  its number of statistical terms (non-comment agauss/gauss/aunif/unif).
+  Changes to the file list or to any term count fail a check.
 
 Interconnect (pdks/<pdk>/interconnect.csv, installed as
 <prefix>/<pdk>/ngspice/interconnect.csv; `interconnect_checks` below):
@@ -879,19 +878,21 @@ MOM_MM_SEED = 26
 # left is the emitter resistance's IR drop.
 HBT_MM_BETA_MAX = 1e-3
 # The audit: every *_mismatch.lib of the pinned models directory, with the
-# number of statistical terms (non-comment agauss / gauss / unif) of each
-# file this section exercises. The sg13g2_mos{lv,hv}* files belong to
-# mismatch_checks above and are listed by name only (their mod_mismatch
-# files hold 48 terms in twelve wrappers; the two spec devices are exercised).
+# number of statistical terms in each, including the MOS libraries used
+# by mismatch_checks above.
 MM_LIBS = {
-    "ihp-sg13g2": dict(terms={"capacitors_mod_mismatch.lib": 2, "resistors_mod_mismatch.lib": 9,
-                              "sg13g2_hbt_mod_mismatch.lib": 6, "sg13g2_svaricaphv_mod_mismatch.lib": 4},
-                       mos=("sg13g2_moshv_mismatch.lib", "sg13g2_moshv_mod_mismatch.lib",
-                            "sg13g2_moslv_mismatch.lib", "sg13g2_moslv_mod_mismatch.lib")),
-    "ihp-sg13cmos5l": dict(terms={"resistors_mod_mismatch.lib": 9, "sg13g2_moscap_mismatch.lib": 0,
-                                  "sg13g2_moscap_mod_mismatch.lib": 8, "sg13g2_svaricaphv_mod_mismatch.lib": 4},
-                           mos=("sg13g2_moshv_mismatch.lib", "sg13g2_moshv_mod_mismatch.lib",
-                                "sg13g2_moslv_mismatch.lib", "sg13g2_moslv_mod_mismatch.lib")),
+    "ihp-sg13g2": {
+        "capacitors_mod_mismatch.lib": 2, "resistors_mod_mismatch.lib": 9,
+        "sg13g2_hbt_mod_mismatch.lib": 6, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
+        "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
+        "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+    },
+    "ihp-sg13cmos5l": {
+        "resistors_mod_mismatch.lib": 9, "sg13g2_moscap_mismatch.lib": 0,
+        "sg13g2_moscap_mod_mismatch.lib": 8, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
+        "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
+        "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+    },
 }
 
 
@@ -1122,8 +1123,15 @@ def varactor_mismatch(rep, ng, work, models, spiceinit, pdk):
                   "(sqrt((dlnC/dlnw*dw/w)^2 + (dlnC/dlnl*dl/l)^2) = %.3g: %.4g, %.4g; +-%.0f %%)"
                   % (exp, sw, sl, 100 * t))
     rt = math.sqrt(2)
-    rep.check("sg13_hv_svaricap sigma(lnC1-lnC2)/sigma(lnC) Nx=1", "derived", r1["sigma_d"] / r1["sigma_1"],
-              rt * (1 - 2 * t), rt * (1 + 2 * t), "", 1, "(independent devices: sqrt 2)")
+    single_sigma = r1["sigma_1"]
+    if single_sigma > PM_ZERO:
+        ratio = r1["sigma_d"] / single_sigma
+        note = "(independent devices: sqrt 2)"
+    else:
+        ratio = 0
+        note = "(undefined: single-device spread at the numerical floor)"
+    rep.check("sg13_hv_svaricap sigma(lnC1-lnC2)/sigma(lnC) Nx=1", "derived", ratio,
+              rt * (1 - 2 * t), rt * (1 + 2 * t), "", 1, note)
     rep.check("sg13_hv_svaricap mismatch off (mm_ok = 0): sigma(lnC)", "derived",
               max(off["sigma_1"], off["sigma_2"], off["sigma_4"], off["sigma_d"]), 0, PM_ZERO, "", 1, "(numerical floor)")
     rep.check("sg13_hv_svaricap mismatch off (mm_ok = 0): C = mos_tt C", "derived",
@@ -1162,10 +1170,10 @@ def moscap_mismatch(rep, ng, work, models, spiceinit, pdk):
 
     unit = {i: 1 for i in MOSCAP_MM_INST}
     typ = run("moscap_mm_typ", "moscap_tt", 1, 1, MOSCAP_MM_SEED, unit, unit)
-    lo = run("moscap_mm_lo", "moscap_tt", 1, 1, MOSCAP_MM_SEED, unit, unit, vn=c["vn"] - c["dv"], vp=c["vp"] + c["dv"])
-    hi = run("moscap_mm_hi", "moscap_tt", 1, 1, MOSCAP_MM_SEED, unit, unit, vn=c["vn"] + c["dv"], vp=c["vp"] - c["dv"])
+    lo = run("moscap_mm_lo", "moscap_tt", 1, 1, MOSCAP_MM_SEED, unit, unit, vn=c["vn"] - c["dv"], vp=c["vp"] - c["dv"])
+    hi = run("moscap_mm_hi", "moscap_tt", 1, 1, MOSCAP_MM_SEED, unit, unit, vn=c["vn"] + c["dv"], vp=c["vp"] + c["dv"])
     ct = {i: typ["c_" + i] for i in MOSCAP_MM_INST}
-    gp = {i: (hi["c_" + i] - lo["c_" + i]) / (2 * c["dv"]) for i in MOSCAP_MM_INST}     # the curve's slope C'
+    gp = {i: (hi["c_" + i] - lo["c_" + i]) / (2 * c["dv"]) for i in MOSCAP_MM_INST}  # dC/dV at the signed gate voltage
     off = run("moscap_mm_off", "moscap_tt_mismatch", 0, PM_OFF_N, MOSCAP_MM_SEED, ct, gp)
     r1 = run("moscap_mm_1", "moscap_tt_mismatch", 1, n, MOSCAP_MM_SEED, ct, gp)
     r2 = run("moscap_mm_2", "moscap_tt_mismatch", 1, n, MOSCAP_MM_SEED, ct, gp)
@@ -1247,16 +1255,17 @@ def mom_gap(rep, ng, work, models, spiceinit, pdk):
 
 
 def mm_lib_scan(rep, models, pdk):
-    """Every *_mismatch.lib of the pinned models directory, and the statistical
-    terms of each file this section exercises, against MM_LIBS."""
+    """Compare all mismatch library names and statistical term counts with MM_LIBS."""
     audit = MM_LIBS[pdk]
     present = sorted(f for f in os.listdir(models) if f.endswith("_mismatch.lib"))
     rep.check("*_mismatch.lib files = audited set (%d)" % len(present), "derived",
-              float(present == sorted(list(audit["terms"]) + list(audit["mos"]))), 1, 1, "", 1,
+              float(present == sorted(audit)), 1, 1, "", 1,
               "(%s)" % ", ".join(present))
-    terms = {f: len(re.findall(r"\b(?:agauss|gauss|aunif|unif)\(", re.sub(r"(?m)^\s*\*.*$", "", _text(models, f))))
-             for f in audit["terms"]}
-    rep.check("statistical terms per audited mismatch library", "derived", float(terms == audit["terms"]), 1, 1, "", 1,
+    terms = {}
+    for f in present:
+        model = re.sub(r"(?m)^\s*\*.*$", "", _text(models, f))
+        terms[f] = len(re.findall(r"\b(?:agauss|gauss|aunif|unif)\s*\(", model, re.I))
+    rep.check("statistical terms per audited mismatch library", "derived", float(terms == audit), 1, 1, "", 1,
               "(%s)" % ", ".join("%s %d" % kv for kv in sorted(terms.items())))
     return terms
 
