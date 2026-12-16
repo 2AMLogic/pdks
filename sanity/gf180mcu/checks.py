@@ -352,7 +352,7 @@ def run(prefix, ng):
             pol = -1 if dev.startswith("p") else 1
             inst = "M1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"])
             sw = mos_sweeps(ng, work, dev, header, inst, pol, p["vdd"], p["vlin"], p["vlin"],
-                            p["voff"], ref.TEMP, vgstart=-0.5 if p["vth0"] < 0 else 0.0)
+                            p["voff"], ref.TEMP, vgstart=-0.5 if p["vth0"] < 0 else 0.0, last="vg_off")
             w_um = p["w"]
             idsat = at(*sw["vg_sat"], p["vdd"]) / w_um * 1e6            # uA/um
             vg, il = sw["vg_lin"]
@@ -376,7 +376,8 @@ def run(prefix, ng):
                 pol = -1 if dev.startswith("p") else 1
                 inst = "M1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"])
                 sw = mos_sweeps(ng, work, "%s_%s" % (dev, corner), hdr, inst, pol, p["vdd"], p["vlin"],
-                                p["vlin"], p["voff"], ref.TEMP, vgstart=-0.5 if min(p["vth0"], vth_t) < 0 else 0.0)
+                                p["vlin"], p["voff"], ref.TEMP, vgstart=-0.5 if min(p["vth0"], vth_t) < 0 else 0.0,
+                                last="vg_sat")
                 idsat = at(*sw["vg_sat"], p["vdd"]) / p["w"] * 1e6
                 vth0 = vt_max_gm(*sw["vg_lin"], p["vlin"])
                 data["%s_%s" % (dev, corner)] = dict(idsat_uA_um=idsat, vth0=vth0)
