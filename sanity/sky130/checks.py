@@ -273,7 +273,7 @@ def run(prefix, ng):
                 inst = "X1 d g s 0 sky130_fd_pr__%s w=%g l=%g" % (dev, w, l)
                 tag = "%s_%g_%g" % (dev, w, l)
                 sweeps[key] = mos_sweeps(ng, work, tag.replace(".", "p"), header, inst, pol, ref.VDD,
-                                         0.05, 0.05, ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit,
+                                         0.05, None, ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit,
                                          last=last_sweep(key))
             sw = sweeps[key]
             label = "%s %s %g/%g" % (name, dev, w, l)
@@ -297,7 +297,7 @@ def run(prefix, ng):
         for name, dev, tt in ref.COMBINED_IDSAT:
             pol = -1 if dev.startswith("p") else 1
             sw = mos_sweeps(ng, work, "%s_combined" % dev, '.lib "%s" tt' % clib,
-                            "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, 0.05,
+                            "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, None,
                             ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit, last="vg_sat")
             v = at(*sw["vg_sat"], ref.VDD)
             data[name + " combined"] = v
@@ -311,7 +311,7 @@ def run(prefix, ng):
             for dev in ("nfet_01v8", "pfet_01v8"):
                 pol = -1 if dev.startswith("p") else 1
                 sw = mos_sweeps(ng, work, "%s_%s_corner" % (dev, corner), '.lib "%s" %s' % (lib, corner),
-                                "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, 0.05,
+                                "X1 d g s 0 sky130_fd_pr__%s w=7 l=0.15" % dev, pol, ref.VDD, 0.05, None,
                                 ref.VDD, ref.TEMP, imeas="i(vs)", spiceinit=spiceinit, last="vg_sat")
                 corner_values[(dev, corner)] = dict(vt=vt_max_gm(*sw["vg_lin"], 0.05), idsat=at(*sw["vg_sat"], ref.VDD))
         t = ref.CORNER_TOL
