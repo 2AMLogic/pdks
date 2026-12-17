@@ -10,7 +10,8 @@
 * vd_full Id-Vd at Vgs = @VDD@
 * Gate sweeps start at @VGSTART@ (below 0 for depletion-mode devices).
 * A check that reads only a prefix of the sweeps has mos_sweeps
-* (sanity/common.py) end the deck after the last wrdata line it needs.
+* (sanity/common.py) end the deck after the last wrdata line it needs, and
+* one with no use for vg_aux passes vaux=None to leave that sweep out.
 @HEADER@
 .temp @TEMP@
 vd d 0 0

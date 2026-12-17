@@ -181,19 +181,22 @@ def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
                temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None,
                last=MOS_SWEEPS[-1]):
     """Run decks/mos_iv.sp for one device through its sweep `last` (all five
-    by default). Voltages are given in device terms (positive = on for either
-    polarity); pol = -1 for a pFET.
+    by default) and without vg_aux when vaux is None. Voltages are given in
+    device terms (positive = on for either polarity); pol = -1 for a pFET.
     Returns {sweep: (V list in device terms, |I| list)} for the sweeps run."""
     out = os.path.join(work, name)
     deck = render(MOS_DECK, work, name, HEADER=header, INSTANCE=instance, PRE=pre,
                   TEMP=temp, OUT=out, IMEAS=imeas, VDD=pol * vdd, VLIN=pol * vlin,
-                  VAUX=pol * vaux, VOFF=pol * voff, VSTEP=pol * vstep, VGSTART=pol * vgstart)
-    run = MOS_SWEEPS[:MOS_SWEEPS.index(last) + 1]
+                  VAUX="omitted" if vaux is None else pol * vaux, VOFF=pol * voff, VSTEP=pol * vstep,
+                  VGSTART=pol * vgstart)
+    run = [s for s in MOS_SWEEPS[:MOS_SWEEPS.index(last) + 1] if s != "vg_aux" or vaux is not None]
     if len(run) < len(MOS_SWEEPS):
-        # The deck ends at `last`: the sweeps between its wrdata and .endc are dropped.
+        # Only `run` is simulated: every other sweep's alter, dc and wrdata lines are dropped.
         with open(deck) as f:
             lines = f.readlines()
-        del lines[lines.index("wrdata %s.%s %s\n" % (out, last, imeas)) + 1:lines.index(".endc\n")]
+        for s in [s for s in MOS_SWEEPS if s not in run]:
+            k = lines.index("wrdata %s.%s %s\n" % (out, s, imeas))
+            del lines[k - 2:k + 1]
         with open(deck, "w") as f:
             f.writelines(lines)
     ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
