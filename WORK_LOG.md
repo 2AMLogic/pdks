@@ -11,8 +11,25 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-17
+
+- **PR #158**: perf(sky130): move mismatch reset to the top of the sample loop
+- **Issue #157** (closed): Avoid the unused final model reload in SKY130 mismatch runs
+- **PR #156**: perf(sky130): drop the unused auxiliary sweep from MOS decks
+- **Issue #155** (closed): Skip the unconsumed auxiliary DC sweep in SKY130 MOS checks
+- **PR #154**: perf(gf180mcu): stop MOS sweeps at the last measured trace
+- **Issue #153** (closed): Skip unused trailing DC sweeps in the GF180MCU MOS checks
+
+### 2026-12-16
+
+- **PR #152**: Bump Repo Skills 0.27.8 -> 0.29.20
+
 ### 2026-12-15
 
+- **PR #151**: test: verify GF180MCU passive and vertical BJT mismatch
+- **Issue #150** (closed): gf180mcu: Check Monte Carlo mismatch for unsalicided resistors and BJTs and record high-sheet poly and MIM gaps
+- **PR #149**: perf(sky130): stop MOS decks after the last trace each check reads
+- **Issue #145** (closed): Stop SKY130 MOS decks after the last trace used by sanity checks
 - **PR #146**: feat(ihp): add Monte Carlo mismatch checks for passives and HBT
 - **PR #147**: feat(sky130): check mismatch of the 3.3 V and 5 V FETs
 - **Issue #143** (closed): ihp: Add derived Monte Carlo mismatch sanity checks for passives and the SG13G2 HBT
