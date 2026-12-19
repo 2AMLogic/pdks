@@ -490,6 +490,12 @@ The same search explained several deviations:
 - **IHP SG13CMOS5L vs SG13G2 v0.3.0.** Leakage differs between them
   because PSP's model code moved from 103.6 to 103.8.2 (IHP-Open-PDK
   PR #931). Their parameter files are identical.
+- **IHP SG13G2's pin stays at v0.3.0.** IHP-Open-PDK v.0.4.0 (2026-11-19)
+  carries that PSP update, so it moves SG13G2's leakage too (HV, +0.36 to
+  +0.69 decades), and halves the resistors' line-width delta, which lands
+  on the specification's typical values. It also removes the libraries
+  the resistor and HBT mismatch checks read, so the suite cannot finish
+  against it. The comparison is in `pdks/ihp-sg13g2/README.md`.
 - **Reported upstream** (October 2026), with the maintainers' replies:
   - [IHP-Open-PDK#1259](https://github.com/IHP-GmbH/IHP-Open-PDK/issues/1259):
     the LV pFET's Idsat is about 5 % low at all corners, and `mos_ss` is
