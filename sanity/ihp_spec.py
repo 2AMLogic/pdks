@@ -266,7 +266,8 @@ and HBT wrappers to 0, and adds the MOS and MoM capacitors. ngspice 47's
     vbic_p multiplier (1.0) at 1 +- 1 % (a `.param` line after the .lib
     line), in quadrature with p_var_mm/sqrt(Nx): sigma(ln Ic) and
     sigma(ln beta) against that at Nx = 1 and 4, the Nx = 4 spread half the
-    Nx = 1 one. In both models: zero spread and the nominal Ic with
+    Nx = 1 one. With mm_ok = 0, check that beta returns to its nominal
+    value at both Nx. In both models: zero spread and the nominal Ic with
     mm_ok = 0, zero mean shift, same seed.
   - MoM capacitors cap_cmomi, cap_cmomf (SG13CMOS5L; SG13G2 from v.0.4.0,
     which adds both): a documented gap. Neither device has a characterised
@@ -1200,8 +1201,9 @@ def varactor_mismatch(rep, ng, work, models, spiceinit, pdk):
     s = v["sens"]
     wp = run("var_mm_wp", "mos_tt", 1, 1, VAR_MM_SEED, unit, WA=v["w"] * (1 + s), WB=v["w"] * (1 - s))
     lp = run("var_mm_lp", "mos_tt", 1, 1, VAR_MM_SEED, unit, LA=v["l"] * (1 + s), LB=v["l"] * (1 - s))
-    sw = (math.log(wp["c_1"]) - math.log(wp["c_2"])) / (2 * math.log(1 + s))
-    sl = (math.log(lp["c_1"]) - math.log(lp["c_2"])) / (2 * math.log(1 + s))
+    span = math.log1p(s) - math.log1p(-s)
+    sw = (math.log(wp["c_1"]) - math.log(wp["c_2"])) / span
+    sl = (math.log(lp["c_1"]) - math.log(lp["c_2"])) / span
     exp = math.sqrt((sw * dw / (v["w"] * 1e-6)) ** 2 + (sl * dl / (v["l"] * 1e-6)) ** 2)
     off = run("var_mm_off", "mos_tt_mismatch", 0, PM_OFF_N, VAR_MM_SEED, rtyp)
     r1 = run("var_mm_1", "mos_tt_mismatch", 1, n, VAR_MM_SEED, rtyp)
@@ -1403,7 +1405,7 @@ def hbt_mismatch(rep, ng, work, models, spiceinit, pdk):
         if not all(a["knob"].values()):
             raise SystemExit("npn13G2 in %s: a used mismatch term has no vbic_<p> multiplier to perturb" % lib)
         # dln(X)/dln(p) from the nominal model at both Nx: the corner's vbic_<p> at 1 +- HBT_MM_SENS
-        span = 2.0 * math.log(1.0 + HBT_MM_SENS)
+        span = math.log1p(HBT_MM_SENS) - math.log1p(-HBT_MM_SENS)
         for p in sorted(used):
             lo = run("hbt_mm_s_%s_lo" % p, "hbt_typ", 1, 1, HBT_MM_SEED, rtyp, knob=p, value=1.0 - HBT_MM_SENS)
             hi = run("hbt_mm_s_%s_hi" % p, "hbt_typ", 1, 1, HBT_MM_SEED, rtyp, knob=p, value=1.0 + HBT_MM_SENS)
@@ -1430,6 +1432,9 @@ def hbt_mismatch(rep, ng, work, models, spiceinit, pdk):
               max(off[k] for k in keys if k.startswith("sigma")), 0, PM_ZERO, "", 1, "(numerical floor)")
     rep.check("npn13G2 mismatch off (mm_ok = 0): Ic = hbt_typ Ic", "derived",
               max(abs(off["shift_ic1"]), abs(off["shift_ic4"])), 0, PM_NOMINAL, "", 1)
+    if kind == "params":
+        rep.check("npn13G2 mismatch off (mm_ok = 0): beta = hbt_typ beta", "derived",
+                  max(abs(off["shift_beta1"]), abs(off["shift_beta4"])), 0, PM_NOMINAL, "", 1)
     se = 3 * r1["sigma_ic1"] / math.sqrt(n)
     rep.check("npn13G2 mean lnIc shift Nx=1", "derived", r1["shift_ic1"], -se, se, "", 1,
               "(+-3 standard errors %.3g)" % se)

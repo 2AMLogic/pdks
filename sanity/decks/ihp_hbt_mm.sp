@@ -32,12 +32,11 @@
 * What it reports, over N = @N@ samples:
 *  - sigma_ic1, sigma_ic4: standard deviation of ln Ic of X1 and X4.
 *  - sigma_beta1, sigma_beta4: standard deviation of ln beta = ln (Ic / Ib).
-*  - shift_ic1, shift_ic4, shift_beta1, shift_beta4: mean of each minus ln
-*    of the caller's nominal value for that instance (ICTYP_1, ICTYP_4 in A,
-*    BETATYP_1, BETATYP_4; 1 and 0 give the plain means). The per-sample
-*    value is formed as this small difference before it leaves the
-*    operating-point plot, because ngspice's $& substitution carries six
-*    significant digits only.
+*  - shift_ic1, shift_ic4, shift_beta1, shift_beta4: mean log current or
+*    gain relative to the caller's nominal for that instance. ICTYP_1 and
+*    ICTYP_4 are in A, and BETATYP_1 and BETATYP_4 are log gains. The deck
+*    centers each sample in the operating-point plot because ngspice's
+*    $& substitution carries only six significant digits.
 *  - ic_1, ic_4: the collector current of the last sample, in A, and
 *    lnbeta_1, lnbeta_4: ln beta of it (the hbt_typ run is N = 1 with
 *    BETATYP = 0, so these are the nominal values the caller passes back).
@@ -78,14 +77,16 @@ while k < nrun
   set f4=$&ic4
   let s1=log(ic1)-log(@ICTYP_1@)
   let s4=log(ic4)-log(@ICTYP_4@)
-  let b1=log(ic1/ib1)-@BETATYP_1@
-  let b4=log(ic4/ib4)-@BETATYP_4@
+  let lnbeta1=log(ic1/ib1)
+  let lnbeta4=log(ic4/ib4)
+  let b1=lnbeta1-@BETATYP_1@
+  let b4=lnbeta4-@BETATYP_4@
   set t1=$&s1
   set t4=$&s4
   set tb=$&b1
   set tg=$&b4
-  set fb=$&b1
-  set fg=$&b4
+  set last_lnbeta1=$&lnbeta1
+  set last_lnbeta4=$&lnbeta4
   setplot const
   let ln_1=ln_1+$t1
   let sq_1=sq_1+$t1*$t1
@@ -109,8 +110,8 @@ let sigma_beta1=sqrt(abs(qb_1-lb_1*lb_1/nrun)/max(nrun-1,1))
 let sigma_beta4=sqrt(abs(qb_4-lb_4*lb_4/nrun)/max(nrun-1,1))
 echo RESULT ic_1 $f1
 echo RESULT ic_4 $f4
-echo RESULT lnbeta_1 $fb
-echo RESULT lnbeta_4 $fg
+echo RESULT lnbeta_1 $last_lnbeta1
+echo RESULT lnbeta_4 $last_lnbeta4
 echo RESULT shift_ic1 $&mean_1
 echo RESULT shift_ic4 $&mean_4
 echo RESULT shift_beta1 $&mean_b1
