@@ -79,8 +79,8 @@ Mismatch and noise (derived from the model cards; IHP publishes no value):
   SG13CMOS5L links to the same files in its own pinned tree. The mismatch
   and parm values are identical to SG13G2's; one difference matters: the
   default of the instance parameter mm_ok is 1 in SG13G2's
-  sg13g2_mos{lv,hv}_mod_mismatch.lib and 0 in SG13CMOS5L's (lines 67, 156),
-  so the decks pass mm_ok explicitly.
+  sg13g2_mos{lv,hv}_mod_mismatch.lib at v0.3.0 and 0 in SG13CMOS5L's and in
+  SG13G2's at v.0.4.0 (lines 67, 156), so the decks pass mm_ok explicitly.
   Definitions (ngspice/ihp/mismatch.sp.in, noise.sp.in):
     Vt (mismatch)  Vgs at Id = 2 uA * W/L (m multiplies both), Vds = 0.1 V
                    (A.am, every device), linear interpolation on a 2 mV
@@ -119,7 +119,15 @@ Passive and HBT mismatch (derived from the model files; no process
   a resistor, capacitor or varactor matching row). Each PDK is audited at its
   own pin (SG13G2 v0.3.0 5cccb161; SG13CMOS5L dev 8e07a1f1, whose
   ihp-sg13cmos5l/libs.tech/ngspice/models/ holds its own files or symlinks
-  into ihp-sg13g2/libs.tech/ngspice/models/ of the same commit). ngspice 47's
+  into ihp-sg13g2/libs.tech/ngspice/models/ of the same commit). The SG13G2
+checks also run at IHP-Open-PDK v.0.4.0 (266cbed6), the candidate release
+reached with two scratch assignments of pdks/ihp-sg13g2/upstream.lock
+(pdks/ihp-sg13g2/README.md, "Pin held at v0.3.0"). Every check reads its
+terms from the installed tree, so one code path serves both releases;
+where they differ, both are cited, v0.3.0 first. v.0.4.0 moves the resistor
+and HBT mismatch out of their *_mismatch.lib files into the regular model
+libraries, switches the mm_ok default of the MOS, MIM, varactor, resistor
+and HBT wrappers to 0, and adds the MOS and MoM capacitors. ngspice 47's
   random functions (frontend/numparam/xpressn.c 44-64): agauss(nom, avar,
   sigma) = nom + avar/sigma * N(0,1), gauss(nom, rvar, sigma) = nom * (1 +
   rvar/sigma * N(0,1)), and both return nom unchanged when their third
@@ -131,46 +139,61 @@ Passive and HBT mismatch (derived from the model files; no process
   Every run forms its per-sample quantity as a small difference from the
   res_typ / cap_typ / mos_tt / hbt_typ value before it leaves the plot,
   because ngspice's $& substitution carries six significant digits.
-  - Resistors rsil, rppd, rhigh (both PDKs): resistors_mod_mismatch.lib,
-    cornerRES.lib section res_typ_mismatch (also res_bcs_mismatch,
-    res_wcs_mismatch); the plain res_typ uses resistors_mod.lib, sw_mman = 0.
-    r3_cmc draws per instance (r3_cmc.va 400-426, the sw_mman = 1 branch;
-    drawn w and l because sw_mmgeo is not set):
+  - Resistors rsil, rppd, rhigh (both PDKs): cornerRES.lib section
+    res_typ_mismatch (also res_bcs_mismatch, res_wcs_mismatch) includes
+    the library that holds the subcircuit; res_typ includes
+    resistors_mod.lib. r3_cmc draws per instance (r3_cmc.va 400-426, the
+    sw_mman = 1 branch; drawn w and l because sw_mmgeo is not set):
       weff += nsmm_w * smm_w / sqrt(m * l)          (um)
       leff += nsmm_l * smm_l / sqrt(m * w)          (um)
       rsh  *= exp(0.01 * nsmm_rsh * smm_rsh / sqrt(m * l * w))   (smm_rsh in %um)
     with l, w the L, W the wrapper passes (leff = l, weff = w + delta) in
     um and m the instance m. The wrapper sets nsmm_* and the card the
-    smm_*, and the two PDKs differ here:
-      v0.3.0 (SG13G2): nsmm_* = gauss(1, 1, s) at instance lines 73-75,
-        135-137, 195-197, i.e. 1 + N(0,1) when s = 1 and 1 when s = 0; card
-        smm_rsh 1.2 (rsil), 1.5 (rppd), 5 (rhigh) %um, smm_w = smm_l =
-        0.01 um^1.5 (lines 101-103, 163-165, 222-224); mm_ok defaults to 1;
-        weff = w + 0.01, -0.04, +0.006 um and xw = 0.01, -0.04, 0.006 um
-        (so the model's effective width is w + 0.02, -0.08, +0.012).
-        Because the mean of nsmm is 1, not 0, the mismatch library shifts
-        the resistance even with the spread off: the body resistance is
-        exp(s_rsh)(1 + s_l)/(1 + s_w) times nominal and the two end contacts
-        (rc = rzspec/w each) are not, a known deviation reported per
-        resistor. dev 8e07a1f1 (SG13CMOS5L): nsmm_* = agauss(0, 1, s), mean
-        0, so mm_ok = 0 restores res_typ; the smm_* are corner parameters
-        (cornerRES.lib 65-73): rsh_{rsil,rppd,rhigh}_mm 1.7, 2.0, 5.0 %um,
-        dl/dw_{rsil,rppd}_mm 0.006, dl/dw_rhigh_mm 0.009 um^1.5; mm_ok
-        defaults to 0; weff = w + dw_*_par (0 in typ) and the same xw.
+    smm_*, and the trees differ here:
+      v0.3.0 (SG13G2): res_typ_mismatch includes resistors_mod_mismatch.lib
+        (res_typ's resistors_mod.lib has sw_mman = 0); nsmm_* = gauss(1, 1,
+        s) at instance lines 73-75, 135-137, 195-197, i.e. 1 + N(0,1) when
+        s = 1 and 1 when s = 0; card smm_rsh 1.2 (rsil), 1.5 (rppd), 5
+        (rhigh) %um, smm_w = smm_l = 0.01 um^1.5 (lines 101-103, 163-165,
+        222-224); mm_ok defaults to 1; weff = w + 0.01, -0.04, +0.006 um
+        and xw = 0.01, -0.04, 0.006 um (so the model's effective width is
+        w + 0.02, -0.08, +0.012). Because the mean of nsmm is 1, not 0, the
+        mismatch library shifts the resistance even with the spread off:
+        the body resistance is exp(s_rsh)(1 + s_l)/(1 + s_w) times nominal
+        and the two end contacts (rc = rzspec/w each) are not, a known
+        deviation reported per resistor.
+      dev 8e07a1f1 (SG13CMOS5L): res_typ_mismatch includes
+        resistors_mod_mismatch.lib as well, with sw_mman = 1; nsmm_* =
+        agauss(0, 1, s), mean 0.
+      v.0.4.0 (SG13G2): resistors_mod_mismatch.lib is gone; both sections
+        include resistors_mod.lib, whose sw_mman is (mm_ok != 1 ? 0 : 1);
+        nsmm_* = agauss(0, 1, s) (lines 73-75, 141-143, 207-209), mean 0, so
+        mm_ok = 0 restores res_typ. The smm_* are corner parameters of
+        res_typ_mismatch, in both trees: (dev, cornerRES.lib 65-73; v.0.4.0,
+        cornerRES.lib 83-91) rsh_{rsil,rppd,rhigh}_mm 1.7, 2.0, 5.0 %um,
+        dl/dw_{rsil,rppd}_mm 0.006, dl/dw_rhigh_mm 0.009 um^1.5 (v.0.4.0
+        model lines 107-109, 175-177, 240-242); mm_ok defaults to 0; weff =
+        w + dw_*_par (0 in res_typ and res_typ_mismatch) and the same xw.
     Checked per resistor at a = 10 x 100 um (the A.i stripe), b = 5 x 20 um
     and m = a with m = 4: sigma(ln R) against the quadrature sum of the
     three terms (each scales as 1/sqrt(m), rsh with the area, w with l, l
     with w), the product sigma * sqrt(m * W * L) constant across the three,
     zero spread with mm_ok = 0, the mean ln R shift against r3_cmc's own
-    nsmm mean (0.031 % for rsil at a in v0.3.0; 0 in dev), same seed.
+    nsmm mean (0.031 % for rsil at a in v0.3.0; 0 in dev and v.0.4.0), same
+    seed. So the v0.3.0 expectation, a spread about a resistance the
+    mismatch library itself has raised, becomes at v.0.4.0 a spread about
+    the nominal one, with other coefficients.
   - MIM capacitor cap_cmim (SG13G2 only: SG13CMOS5L has no MIM layer, its
     cornerCAP.lib says so, and does not link capacitors_mod_mismatch.lib):
-    capacitors_mod_mismatch.lib 58-60, cornerCAP.lib cap_typ_mismatch,
-    mm_ok defaults to 1: cap_carea_mm = agauss(1, 0.01, s) and the
-    capacitance is scaled by 1 + (cap_carea_mm - 1)/sqrt(l * w * 1e12), a
-    relative spread of 0.01/sqrt(area in um^2), Pelgrom coefficient 1 %um,
-    with no multiplicity parameter. cap_rfcmim (lines 115-116) carries the
-    same term and is not exercised. Checked at 20 x 20 and 10 x 10 um:
+    capacitors_mod_mismatch.lib 58-60 (v0.3.0; 77-79 at v.0.4.0, where the
+    MoM wrappers of lines 20-36 push it down), cornerCAP.lib
+    cap_typ_mismatch, mm_ok defaults to 1 (v0.3.0) or 0 (v.0.4.0):
+    cap_carea_mm = agauss(1, 0.01, s) and the capacitance is scaled by
+    1 + (cap_carea_mm - 1)/sqrt(l * w * 1e12), a relative spread of
+    0.01/sqrt(area in um^2), Pelgrom coefficient 1 %um, with no
+    multiplicity parameter. cap_rfcmim (lines 115-116; 134-135 at v.0.4.0)
+    carries the same term and is not exercised. Checked at 20 x 20 and
+    10 x 10 um:
     sigma(ln C) against 0.01/sqrt(area), the product constant, zero spread
     and the nominal capacitance with mm_ok = 0, zero mean shift, same seed.
   - HV MOS varactor sg13_hv_svaricap (both PDKs): sg13g2_svaricaphv_mod_
@@ -180,7 +203,7 @@ Passive and HBT mismatch (derived from the model files; no process
     subcircuit's two MOS varactors draws w = agauss(w, dw_mm, s) and l =
     agauss(l, dl_mm, s): absolute spreads on the drawn w and l, no 1/sqrt(area)
     and no 1/sqrt(Nx) factor (m = Nx*Ny multiplies the perturbed device).
-    mm_ok defaults to 1 (v0.3.0) or 0 (dev). The capacitance is not
+    mm_ok defaults to 1 (v0.3.0) or 0 (dev, v.0.4.0). The capacitance is not
     proportional to w*l (mosvar.va 417-418, 460: (l + DLQ)(w + DWQ) plus a
     fringe 2(CFRW*w + CFRL*l), and the wrapper adds a gate-to-gate coupling
     capacitance proportional to w), so the two sensitivities dlnC/dlnw and
@@ -191,8 +214,9 @@ Passive and HBT mismatch (derived from the model files; no process
     multiplicity scaling), sigma of the pair difference sqrt(2) times it,
     zero spread and the nominal capacitance with mm_ok = 0, zero mean shift,
     same seed.
-  - MOS capacitors sg13_moscap_n, sg13_moscap_p (SG13CMOS5L only: no
-    sg13g2_moscap_* file exists at v0.3.0): sg13g2_moscap_mod_mismatch.lib
+  - MOS capacitors sg13_moscap_n, sg13_moscap_p (SG13CMOS5L and SG13G2 at
+    v.0.4.0, the same files; no sg13g2_moscap_* file exists at v0.3.0):
+    sg13g2_moscap_mod_mismatch.lib
     30-38 (n), 46-54 (p), cornerMOSCAP.lib moscap_tt_mismatch, mm_ok
     defaults to 1. The PSP card draws the four terms of the sg13_lv_{n,p}mos
     wrappers with the LV MOS coefficients (sg13g2_moscap_mismatch.lib 20-28:
@@ -209,26 +233,59 @@ Passive and HBT mismatch (derived from the model files; no process
     constant over the two sizes, zero spread and the nominal displacement
     with mm_ok = 0, zero mean shift, same seed.
   - npn13G2 (SG13G2 only: SG13CMOS5L is CMOS-only and does not link
-    cornerHBT.lib): sg13g2_hbt_mod_mismatch.lib 49-50, cornerHBT.lib
-    hbt_typ_mismatch, mm_ok defaults to 1: one term, the VBIC area factor
-    qarea = agauss(1, 0.1, s), a 10 %, 1 sigma spread of every current and
-    capacitance with no Nx scaling; the five other npn wrappers of the file
-    (npn13G2_5t, npn13G2l, npn13G2l_5t, npn13G2v, npn13G2v_5t, lines 159,
-    289, 397, 528, 636) carry the identical term and pnpMPA none. (The
-    ihp-sg13g2 tree of dev 8e07a1f1 replaces it with ten parameter terms
-    scaled 1/sqrt(m*Nx), sg13g2_hbt_mod.lib 50-69; SG13CMOS5L does not
-    expose the HBT.) Checked at VBE = 0.7 V, VCB = 0 for Nx = 1 and 4:
-    sigma(ln Ic) against 0.1, the same at Nx = 4, ln beta unchanged (within
-    1 % of the Ic spread: Ic and Ib scale alike; the emitter resistance's IR
-    drop is what is left), zero spread and the nominal Ic with mm_ok = 0,
-    zero mean shift, same seed.
-  - MoM capacitors cap_cmomi, cap_cmomf (SG13CMOS5L): a documented gap.
-    cornerCAP.lib 29-37 states neither device has a characterised mismatch
-    spread; cap_typ_mismatch includes the nominal wrappers and their mm_ok is
-    a no-op. Checked: zero spread over a few samples in that section.
-  MM_LIBS records every *_mismatch.lib of the pinned models directory with
-  its number of statistical terms (non-comment agauss/gauss/aunif/unif).
-  Changes to the file list or to any term count fail a check.
+    cornerHBT.lib): what cornerHBT.lib hbt_typ_mismatch includes, and the
+    terms that library's npn13G2 subcircuit draws. Two models, by release:
+      v0.3.0: sg13g2_hbt_mod_mismatch.lib 49-50, mm_ok defaults to 1: one
+      term, the VBIC area factor qarea = agauss(1, 0.1, s), a 10 %, 1 sigma
+      spread of every current and capacitance with no Nx scaling; the five
+      other npn wrappers of the file (npn13G2_5t, npn13G2l, npn13G2l_5t,
+      npn13G2v, npn13G2v_5t, lines 159, 289, 397, 528, 636) carry the
+      identical term and pnpMPA none.
+      v.0.4.0: sg13g2_hbt_mod.lib, the file hbt_typ includes too, mm_ok
+      defaults to 0 (line 47): ten terms per instance (lines 50-59), for p
+      in is, ibei, iben, cje, cjc, cjcp, re, rcx, rbx, tf,
+        p_mm     = agauss(1, p_var_mm, s)
+        p_fac_mm = 1 + mm_ok * (p_mm - 1) / sqrt(m * Nx)          (60-69)
+      a relative spread p_var_mm at m = Nx = 1 that scales as
+      1/sqrt(m * Nx), where the v0.3.0 term had none. Nine factors multiply
+      their VBIC card parameter (cje 80; cjc and cjep 86, 90; cjcp 91; is
+      98; ibei 100; re 121; rcx 122; rbx and rbi 128-129; tf 134); iben's
+      is drawn but no card parameter carries it (iben, 102, has no
+      factor): a term without effect, recorded as such. The p_var_mm are
+      corner parameters of hbt_typ_mismatch (cornerHBT.lib 63-72), 0 in
+      hbt_typ (30-39): is 0.038, ibei 0.130, iben 0.010, cje 0.017, cjc
+      0.010, cjcp 0.028, re 0.055, rcx 0.010, rbx 0.010, tf 0.010. The six
+      npn wrappers carry the identical ten terms and pnpMPA none.
+    Checked at VBE = 0.7 V, VCB = 0 for Nx = 1 and 4. v0.3.0: sigma(ln Ic)
+    against 0.1, the same at Nx = 4, ln beta unchanged (within 1 % of the
+    Ic spread: Ic and Ib scale alike; the emitter resistance's IR drop is
+    what is left). v.0.4.0: the current does not follow every term alike,
+    so the expectation is propagated through sensitivities of the nominal
+    model: for each of the nine used terms dln(Ic)/dln(p) and
+    dln(beta)/dln(p) at both Nx, from hbt_typ with the corner's own
+    vbic_p multiplier (1.0) at 1 +- 1 % (a `.param` line after the .lib
+    line), in quadrature with p_var_mm/sqrt(Nx): sigma(ln Ic) and
+    sigma(ln beta) against that at Nx = 1 and 4, the Nx = 4 spread half the
+    Nx = 1 one. With mm_ok = 0, check that beta returns to its nominal
+    value at both Nx. In both models: zero spread and the nominal Ic with
+    mm_ok = 0, zero mean shift, same seed.
+  - MoM capacitors cap_cmomi, cap_cmomf (SG13CMOS5L; SG13G2 from v.0.4.0,
+    which adds both): a documented gap. Neither device has a characterised
+    mismatch spread: cornerCAP.lib 29-37 says so in SG13CMOS5L, and in
+    SG13G2 v.0.4.0 capacitors_mod_mismatch.lib 20-36 does, which
+    cap_typ_mismatch (cornerCAP.lib 28-34) includes. The section includes
+    the nominal wrappers and their mm_ok is a no-op. Checked: zero spread
+    over a few samples in that section. The wrappers call OSDI models, so
+    the SG13G2 setup builds and loads cap_cmomi and cap_cmomf when the
+    pinned tree has them.
+  MM_LIBS records, per PDK and release, every *_mismatch.lib of the models
+  directory with its number of statistical terms (non-comment
+  agauss/gauss/aunif/unif), and the regular model libraries in which a
+  release keeps mismatch terms (SG13G2 v.0.4.0: resistors_mod.lib,
+  sg13g2_hbt_mod.lib). SG13G2 has two audited releases, v0.3.0 and v.0.4.0,
+  which differ in their *_mismatch.lib set; the installed one is the
+  release whose set is present. Changes to the file list or to any term
+  count fail a check.
 
 Interconnect (pdks/<pdk>/interconnect.csv, installed as
 <prefix>/<pdk>/ngspice/interconnect.csv; `interconnect_checks` below):
@@ -424,9 +481,9 @@ MEAS_TEMPS_K = (233, 300, 343, 398)
 MEAS_TOL = dict(idsat=0.02, ioff=0.2, vtlin=0.010, vtsat=0.010)
 MEAS_KNOWN = {
     (1, "idsat", 233): "at 233 K the model's Idsat rises 5.5 % over 300 K, this die's 8.7 %",
-    (1, "ioff", 233): "at 233 K the model's Ioff falls 1.56 decades below 300 K, this die's 1.09",
+    (1, "ioff", 233): "at 233 K the model's Ioff falls 1.56 decades below 300 K (1.53 at v.0.4.0), this die's 1.09",
     (1, "vtsat", 398): "at 398 K the model's Vtsat falls 87 mV below 300 K, this die's 69 mV",
-    (-1, "ioff", 233): "at 233 K the model's Ioff falls 1.49 decades below 300 K, this die's 1.07",
+    (-1, "ioff", 233): "at 233 K the model's Ioff falls 1.49 decades below 300 K (1.45 at v.0.4.0), this die's 1.07",
     (-1, "idsat", 398): "at 398 K the model's Idsat falls 4.3 % below 300 K, this die's 6.7 %",
     (-1, "vtlin", 398): "at 398 K the model's Vtlin falls 80 mV below 300 K, this die's 69 mV",
 }
@@ -649,10 +706,12 @@ MM_GAPS = [
     "but no row carries a value, and neither specification has a resistor, capacitor or varactor matching row), so "
     "every passive and HBT check uses the model files' own terms as its expectation",
     "SG13G2 HBT noise: no published value; not exercised (its mismatch is checked)",
-    "SG13CMOS5L MoM capacitors cap_cmomi / cap_cmomf: no mismatch model (cornerCAP.lib 29-37); zero spread checked",
-    "cap_rfcmim (SG13G2): carries cap_cmim's term (capacitors_mod_mismatch.lib 115-116); not exercised",
-    "npn13G2_5t, npn13G2l, npn13G2l_5t, npn13G2v, npn13G2v_5t (SG13G2): carry npn13G2's area term (checked identical); "
-    "not exercised",
+    "MoM capacitors cap_cmomi / cap_cmomf (SG13CMOS5L; SG13G2 from v.0.4.0): no mismatch model (SG13CMOS5L "
+    "cornerCAP.lib 29-37; SG13G2 v.0.4.0 capacitors_mod_mismatch.lib 20-36); zero spread checked",
+    "cap_rfcmim (SG13G2): carries cap_cmim's term (capacitors_mod_mismatch.lib 115-116 at v0.3.0, 134-135 at "
+    "v.0.4.0); not exercised",
+    "npn13G2_5t, npn13G2l, npn13G2l_5t, npn13G2v, npn13G2v_5t (SG13G2): carry npn13G2's statistical terms (its area "
+    "term at v0.3.0, its ten parameter terms at v.0.4.0; checked identical); not exercised",
     "process spread (*_stat.lib and the *_stat library sections): not exercised",
     "excess thermal noise: fntexcl = 0 in every PSP card, so no length-dependent excess is modelled",
 ]
@@ -874,24 +933,46 @@ MOSCAP_MM_GEOM = dict(a=(MOSCAP_MM["a"], MOSCAP_MM["a"], 1), b=(MOSCAP_MM["b"], 
 HBT_MM = dict(nx=4)                # the second instance has Nx emitters
 HBT_MM_SEED = 25
 MOM_MM_SEED = 26
-# sigma(ln beta) of the HBT: 1 % of the Ic spread. The area term scales Ic and Ib alike; what is
-# left is the emitter resistance's IR drop.
+# sigma(ln beta) of the HBT under the v0.3.0 area term: 1 % of the Ic spread. The area term scales
+# Ic and Ib alike; what is left is the emitter resistance's IR drop.
 HBT_MM_BETA_MAX = 1e-3
-# The audit: every *_mismatch.lib of the pinned models directory, with the
-# number of statistical terms in each, including the MOS libraries used
-# by mismatch_checks above.
+# The v.0.4.0 mismatch terms of npn13G2: <p>_mm = agauss(1, <p>_var_mm, s), entering the VBIC
+# card as <p>_fac_mm = 1 + mm_ok*(<p>_mm - 1)/sqrt(m*Nx). HBT_MM_TERMS is the audited list;
+# HBT_MM_UNUSED are drawn but multiplied into no card parameter. The expectation for a current is
+# each term's variation, scaled 1/sqrt(m*Nx), times the sensitivity of ln(current) to the card
+# parameter, taken from the nominal model with the corner's vbic_<p> multiplier at 1 +- HBT_MM_SENS.
+HBT_MM_TERMS = ("is", "ibei", "iben", "cje", "cjc", "cjcp", "re", "rcx", "rbx", "tf")
+HBT_MM_UNUSED = ("iben",)
+HBT_MM_SENS = 0.01
+# The audit, per PDK and release: every *_mismatch.lib of the models directory with the number of
+# statistical terms in each (the MOS libraries included, those mismatch_checks above uses), and the
+# regular model libraries in which the release keeps mismatch terms. SG13G2 is audited at both
+# releases its checks run at: v0.3.0, the checked-in pin, and v.0.4.0, the candidate lock
+# assignments. They differ in their *_mismatch.lib set, by which mm_lib_scan tells them apart.
 MM_LIBS = {
     "ihp-sg13g2": {
-        "capacitors_mod_mismatch.lib": 2, "resistors_mod_mismatch.lib": 9,
-        "sg13g2_hbt_mod_mismatch.lib": 6, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
-        "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
-        "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+        "v0.3.0": {
+            "capacitors_mod_mismatch.lib": 2, "resistors_mod_mismatch.lib": 9,
+            "sg13g2_hbt_mod_mismatch.lib": 6, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
+            "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
+            "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+        },
+        "v.0.4.0": {
+            "capacitors_mod_mismatch.lib": 2, "sg13g2_moscap_mismatch.lib": 0,
+            "sg13g2_moscap_mod_mismatch.lib": 8, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
+            "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
+            "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+            # three r3_cmc draws per resistor; ten terms per npn wrapper, six wrappers
+            "resistors_mod.lib": 9, "sg13g2_hbt_mod.lib": 60,
+        },
     },
     "ihp-sg13cmos5l": {
-        "resistors_mod_mismatch.lib": 9, "sg13g2_moscap_mismatch.lib": 0,
-        "sg13g2_moscap_mod_mismatch.lib": 8, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
-        "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
-        "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+        "dev 8e07a1f1": {
+            "resistors_mod_mismatch.lib": 9, "sg13g2_moscap_mismatch.lib": 0,
+            "sg13g2_moscap_mod_mismatch.lib": 8, "sg13g2_svaricaphv_mod_mismatch.lib": 4,
+            "sg13g2_moshv_mismatch.lib": 0, "sg13g2_moshv_mod_mismatch.lib": 48,
+            "sg13g2_moslv_mismatch.lib": 0, "sg13g2_moslv_mod_mismatch.lib": 48,
+        },
     },
 }
 
@@ -917,6 +998,11 @@ def _subckt(models, lib, name):
 def _lib_section(models, lib, section):
     """One section of a pinned corner library: '.LIB <section>' through '.ENDL'."""
     return _block(_text(models, lib), r"^\.LIB\s+%s[ \t]*$" % re.escape(section), r"^\.ENDL\b")
+
+
+def _includes(text):
+    """The files a block of library text includes, in order."""
+    return re.findall(r"(?im)^\s*\.include\s+\"?([^\"\s]+)\"?", text)
 
 
 def _param_in(text, name):
@@ -950,13 +1036,17 @@ def _agauss(block_text, name):
 
 def _res_mm(models, res):
     """The r3_cmc mismatch coefficients of one resistor in the pinned tree:
-    smm_rsh (%um), smm_w and smm_l (um^1.5), xw (um, the card's width offset),
-    dwp (um, what the wrapper's weff adds to the drawn width), rzspec (ohm um:
-    rc = rzspec/w per end contact), mm_ok (its default) and nsmm_mean (the
-    mean of the wrapper's nsmm draw when it is on: 1 for v0.3.0's
-    gauss(1, 1, s), 0 for dev's agauss(0, 1, s))."""
-    sub = _subckt(models, "resistors_mod_mismatch.lib", res)
+    the library its subcircuit lives in (the one cornerRES.lib's
+    res_typ_mismatch section includes: resistors_mod_mismatch.lib at v0.3.0
+    and in SG13CMOS5L, resistors_mod.lib at v.0.4.0); smm_rsh (%um), smm_w
+    and smm_l (um^1.5), xw (um, the card's width offset), dwp (um, what the
+    wrapper's weff adds to the drawn width), rzspec (ohm um: rc = rzspec/w
+    per end contact), mm_ok (its default) and nsmm_mean (the mean of the
+    wrapper's nsmm draw when it is on: 1 for v0.3.0's gauss(1, 1, s), 0 for
+    agauss(0, 1, s), which SG13CMOS5L and v.0.4.0 draw)."""
     corner = _lib_section(models, "cornerRES.lib", "res_typ_mismatch")
+    lib = _includes(corner)[0]
+    sub = _subckt(models, lib, res)
     model = _block(sub, r"^\.model\s+\S+\s+r3_cmc", r"^\.ends")
     weff = _card(sub, "weff")
     m = re.fullmatch(r"w\s*([+-])\s*([0-9.eE+-]+)", weff)
@@ -964,7 +1054,7 @@ def _res_mm(models, res):
         dwp = float(m.group(2)) * 1e6 * (1 if m.group(1) == "+" else -1)
     else:                                   # w + dw_<res>_par, a corner parameter
         dwp = _param_in(corner, weff[1:].strip(" +")) * 1e6
-    return dict(smm_rsh=_num(_card(model, "smm_rsh"), corner), smm_w=_num(_card(model, "smm_w"), corner),
+    return dict(lib=lib, smm_rsh=_num(_card(model, "smm_rsh"), corner), smm_w=_num(_card(model, "smm_w"), corner),
                 smm_l=_num(_card(model, "smm_l"), corner), xw=float(_card(model, "xw")), dwp=dwp,
                 rzspec=float(_card(sub, "rzspec")), mm_ok=_mm_default(sub),
                 nsmm_mean=float(re.search(r"nsmm_rsh='\w+\((\S+),", sub).group(1)))
@@ -1010,9 +1100,10 @@ def _constant(rep, name, prod, tol, unit, note):
 def resistor_mismatch(rep, ng, work, models, spiceinit, pdk, res):
     a = _res_mm(models, res)
     n, g, t = PM_N, RES_MM_GEOM, mc_tol(PM_N)
-    print("\n%s %s mismatch (Monte Carlo, res_typ_mismatch, mm_ok default %d, decks pass mm_ok), %d samples; model: "
+    print("\n%s %s mismatch (Monte Carlo, res_typ_mismatch, %s, mm_ok default %d, decks pass mm_ok), %d samples; model: "
           "smm_rsh %.3g %%um, smm_w %.3g, smm_l %.3g um^1.5, xw %.3g um, weff = w %+.3g um; nsmm mean %g\n"
-          % (pdk, res, a["mm_ok"], n, a["smm_rsh"], a["smm_w"], a["smm_l"], a["xw"], a["dwp"], a["nsmm_mean"]))
+          % (pdk, res, a["lib"], a["mm_ok"], n, a["smm_rsh"], a["smm_w"], a["smm_l"], a["xw"], a["dwp"],
+             a["nsmm_mean"]))
     typ = _res_mm_run(ng, work, models, spiceinit, res, "res_mm_typ_" + res, "res_typ", 1, 1, RES_MM_SEED,
                       dict(a=1, b=1, m=1))
     rtyp = {k: typ["r_" + k] for k in "abm"}
@@ -1039,8 +1130,8 @@ def resistor_mismatch(rep, ng, work, models, spiceinit, pdk, res):
         rep.known("%s mismatch off (mm_ok = 0) restores res_typ R" % res, off["shift_a"], -PM_NOMINAL, PM_NOMINAL, "", 1,
                   "IHP-Open-PDK v0.3.0 draws nsmm_* = gauss(1, 1, s) in resistors_mod_mismatch.lib, mean 1: with the "
                   "spread off r3_cmc still multiplies the sheet resistance by exp(0.01*smm_rsh/sqrt(m*L*W)) and moves w "
-                  "and l by their smm terms (%+.3g %% here); IHP's dev tree 8e07a1f1, the SG13CMOS5L pin, draws "
-                  "agauss(0, 1, s), mean 0" % (100 * off["shift_a"]))
+                  "and l by their smm terms (%+.3g %% here); IHP's dev tree 8e07a1f1, the SG13CMOS5L pin, and release "
+                  "v.0.4.0 draw agauss(0, 1, s), mean 0" % (100 * off["shift_a"]))
     se = 3 * r1["sigma_a"] / math.sqrt(n)
     rep.check("%s mean lnR shift 10/100" % res, "derived", r1["shift_a"], exp - se, exp + se, "", 1,
               "(r3_cmc nsmm mean %.3g, +-3 standard errors %.3g)" % (exp, se))
@@ -1110,8 +1201,9 @@ def varactor_mismatch(rep, ng, work, models, spiceinit, pdk):
     s = v["sens"]
     wp = run("var_mm_wp", "mos_tt", 1, 1, VAR_MM_SEED, unit, WA=v["w"] * (1 + s), WB=v["w"] * (1 - s))
     lp = run("var_mm_lp", "mos_tt", 1, 1, VAR_MM_SEED, unit, LA=v["l"] * (1 + s), LB=v["l"] * (1 - s))
-    sw = (math.log(wp["c_1"]) - math.log(wp["c_2"])) / (2 * math.log(1 + s))
-    sl = (math.log(lp["c_1"]) - math.log(lp["c_2"])) / (2 * math.log(1 + s))
+    span = math.log1p(s) - math.log1p(-s)
+    sw = (math.log(wp["c_1"]) - math.log(wp["c_2"])) / span
+    sl = (math.log(lp["c_1"]) - math.log(lp["c_2"])) / span
     exp = math.sqrt((sw * dw / (v["w"] * 1e-6)) ** 2 + (sl * dl / (v["l"] * 1e-6)) ** 2)
     off = run("var_mm_off", "mos_tt_mismatch", 0, PM_OFF_N, VAR_MM_SEED, rtyp)
     r1 = run("var_mm_1", "mos_tt_mismatch", 1, n, VAR_MM_SEED, rtyp)
@@ -1205,44 +1297,149 @@ def moscap_mismatch(rep, ng, work, models, spiceinit, pdk):
     return data
 
 
-def hbt_mismatch(rep, ng, work, models, spiceinit, pdk):
-    lib = "sg13g2_hbt_mod_mismatch.lib"
-    sub = _subckt(models, lib, "npn13G2")
-    nom, spread = _agauss(sub, "qarea")
-    n, t = PM_N, mc_tol(PM_N)
-    print("\n%s npn13G2 mismatch (Monte Carlo, hbt_typ_mismatch, mm_ok default %d, decks pass mm_ok), %d samples at VBE "
-          "0.7 V, VCB 0; model: area = agauss(%g, %g, s), no Nx scaling\n" % (pdk, _mm_default(sub), n, nom, spread))
+def _hbt_terms(block_text):
+    """The per-parameter mismatch terms an npn13G2 subcircuit block draws:
+    {p: variation parameter} from '.param p_mm = agauss(1, <variation>, s)'."""
+    return dict(re.findall(r"(?im)^\s*\.param\s+(\w+)_mm\s*=\s*'agauss\(1,\s*(\w+)\s*,\s*\(mm_ok != 1 \? 0 : 1\)\s*\)'",
+                           block_text))
 
-    def run(name, lib, mm, samples, seed, typ):
+
+def _hbt_scaled(block_text):
+    """The parameters whose mismatch factor is '1 + mm_ok*(p_mm - 1)/sqrt(m*Nx)'."""
+    return set(re.findall(r"(?im)^\s*\.param\s+(\w+)_fac_mm\s*=\s*'1\+mm_ok\*\(\1_mm\s*-1\)/sqrt\(m\*Nx\)'",
+                          block_text))
+
+
+def _hbt_mm(models):
+    """npn13G2's mismatch model in the pinned SG13G2 tree: the library
+    cornerHBT.lib's hbt_typ_mismatch section includes, its mm_ok default and
+    its terms. Two models, by release. v0.3.0's sg13g2_hbt_mod_mismatch.lib
+    draws one term, the VBIC area qarea = agauss(1, 0.1, s): kind "area",
+    spread 0.1. v.0.4.0 includes sg13g2_hbt_mod.lib, the file hbt_typ
+    includes too, whose subcircuit draws ten terms p_mm = agauss(1,
+    p_var_mm, s) entering the card as p_fac_mm = 1 + mm_ok*(p_mm - 1)/
+    sqrt(m*Nx): kind "params", `names` each term's variation parameter and
+    `terms` its value in the corner section, `used` the terms whose factor a
+    card parameter multiplies and `knob` whether the card scales that
+    parameter with the corner's vbic_<p> multiplier, the handle of the
+    sensitivity runs."""
+    corner = _lib_section(models, "cornerHBT.lib", "hbt_typ_mismatch")
+    lib = _includes(corner)[0]
+    sub = _subckt(models, lib, "npn13G2")
+    a = dict(lib=lib, mm_ok=_mm_default(sub))
+    if re.search(r"qarea\s*=\s*'agauss\(", sub):
+        nom, spread = _agauss(sub, "qarea")
+        a.update(kind="area", nom=nom, spread=spread)
+        return a
+    card = _block(sub, r"^\.model\s+\S+\s+npn", r"^\.ends")
+    names = _hbt_terms(sub)
+    # each term's variation, a parameter of the corner section (0 in hbt_typ)
+    terms = {p: _param_in(corner, var) for p, var in names.items()}
+    used = {p for p in terms if re.search(r"(?i)(?<![a-z0-9_])%s_fac_mm(?![a-z0-9_])" % p, card)}
+    a.update(kind="params", terms=terms, names=names, used=used,
+             knob={p: re.search(r"(?i)(?<![a-z0-9_])vbic_%s(?![a-z0-9_])" % p, card) is not None for p in used})
+    return a
+
+
+def hbt_mismatch(rep, ng, work, models, spiceinit, pdk):
+    a = _hbt_mm(models)
+    lib, kind = a["lib"], a["kind"]
+    n, t = PM_N, mc_tol(PM_N)
+    head = "\n%s npn13G2 mismatch (Monte Carlo, hbt_typ_mismatch, %s, mm_ok default %d, decks pass mm_ok), " \
+           "%d samples at VBE 0.7 V, VCB 0; model: " % (pdk, lib, a["mm_ok"], n)
+    if kind == "area":
+        nom, spread = a["nom"], a["spread"]
+        print(head + "area = agauss(%g, %g, s), no Nx scaling\n" % (nom, spread))
+    else:
+        print(head + "p_mm = agauss(1, p_var_mm, s), p_fac_mm = 1 + mm_ok*(p_mm - 1)/sqrt(m*Nx); p_var_mm %s\n"
+              % ", ".join("%s %g" % kv for kv in sorted(a["terms"].items())))
+
+    def run(name, lib, mm, samples, seed, typ, knob=None, value=1.0):
+        # A `.param` after the .lib line replaces the corner section's own vbic_<p>.
+        override = "* no parameter override" if knob is None else ".param vbic_%s=%r" % (knob, value)
         deck = render(HBT_MM_DECK, work, name, MODELS=models, LIB=lib, MM=mm, N=samples, SEED=seed,
-                      ICTYP_1=typ["1"], ICTYP_4=typ["4"], BETATYP_1=typ["b"])
+                      ICTYP_1=typ["ic1"], ICTYP_4=typ["ic4"], BETATYP_1=typ["beta1"], BETATYP_4=typ["beta4"],
+                      OVERRIDE=override)
         return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
 
-    typ = run("hbt_mm_typ", "hbt_typ", 1, 1, HBT_MM_SEED, dict(zip("14b", (1, 1, 0))))
-    rtyp = {"1": typ["ic_1"], "4": typ["ic_4"], "b": typ["lnbeta_1"]}
+    plain = dict(ic1=1, ic4=1, beta1=0, beta4=0)
+    typ = run("hbt_mm_typ", "hbt_typ", 1, 1, HBT_MM_SEED, plain)
+    rtyp = dict(ic1=typ["ic_1"], ic4=typ["ic_4"], beta1=typ["lnbeta_1"], beta4=typ["lnbeta_4"])
     off = run("hbt_mm_off", "hbt_typ_mismatch", 0, PM_OFF_N, HBT_MM_SEED, rtyp)
     r1 = run("hbt_mm_1", "hbt_typ_mismatch", 1, n, HBT_MM_SEED, rtyp)
     r2 = run("hbt_mm_2", "hbt_typ_mismatch", 1, n, HBT_MM_SEED, rtyp)
-    # every statistical term of the file is the same area draw (six npn wrappers)
-    terms = set(re.findall(r"agauss\(([^)]*)\)", re.sub(r"(?m)^\s*\*.*$", "", _text(models, lib))))
-    rep.check("npn13G2 wrappers share one area term (6)", "derived",
-              float(terms == {"%g, %g, (mm_ok != 1 ? 0 : 1" % (nom, spread)}), 1, 1, "", 1,
-              "(%s)" % "; ".join(sorted(terms)))
-    for k, nx in (("1", 1), ("4", HBT_MM["nx"])):
-        rep.check("npn13G2 sigma(lnIc) Nx=%d vs area" % nx, "derived", r1["sigma_ic" + k], spread * (1 - t),
-                  spread * (1 + t), "", 1, "(agauss variation %g; +-%.0f %%)" % (spread, 100 * t))
-    rep.check("npn13G2 sigma(ln beta) Nx=1 <= 1 % of Ic spread", "bound", r1["sigma_beta1"], 0, HBT_MM_BETA_MAX, "", 1,
-              "(Ic and Ib scale alike; the emitter resistance's IR drop is what is left)")
+    data = dict(typ=typ, off=off, mismatch=r1)
+    model = re.sub(r"(?m)^\s*\*.*$", "", _text(models, lib))
+    keys = ("sigma_ic1", "sigma_ic4", "sigma_beta1", "sigma_beta4", "shift_ic1", "shift_ic4")
+    nx4 = HBT_MM["nx"]
+    if kind == "area":
+        nom, spread = a["nom"], a["spread"]
+        # every statistical term of the file is the same area draw (six npn wrappers)
+        terms = set(re.findall(r"agauss\(([^)]*)\)", model))
+        rep.check("npn13G2 wrappers share one area term (6)", "derived",
+                  float(terms == {"%g, %g, (mm_ok != 1 ? 0 : 1" % (nom, spread)}), 1, 1, "", 1,
+                  "(%s)" % "; ".join(sorted(terms)))
+        for k, nx in (("1", 1), ("4", nx4)):
+            rep.check("npn13G2 sigma(lnIc) Nx=%d vs area" % nx, "derived", r1["sigma_ic" + k], spread * (1 - t),
+                      spread * (1 + t), "", 1, "(agauss variation %g; +-%.0f %%)" % (spread, 100 * t))
+        rep.check("npn13G2 sigma(ln beta) Nx=1 <= 1 % of Ic spread", "bound", r1["sigma_beta1"], 0, HBT_MM_BETA_MAX, "",
+                  1, "(Ic and Ib scale alike; the emitter resistance's IR drop is what is left)")
+        keys = keys[:3] + keys[4:]
+    else:
+        terms, used, sens = a["terms"], a["used"], {}
+        wrappers = re.findall(r"(?im)^\.subckt\s+(npn13G2\w*)", model)
+        # the audited ten terms, identical in the six npn wrappers
+        rep.check("npn13G2 wrappers share the parameter terms (%d)" % len(terms), "derived",
+                  float(set(terms) == set(HBT_MM_TERMS) and len(wrappers) == 6 and all(
+                      _hbt_terms(_block(model, r"^\.subckt\s+%s\b" % w, r"^\.ends")) == a["names"] for w in wrappers)),
+                  1, 1, "", 1, "(%s: %s)" % (", ".join(wrappers), ", ".join(sorted(terms))))
+        rep.check("npn13G2 terms scale 1/sqrt(m*Nx) (%d)" % len(terms), "derived",
+                  float(_hbt_scaled(_subckt(models, lib, "npn13G2")) == set(terms)), 1, 1, "", 1,
+                  "(p_fac_mm = 1 + mm_ok*(p_mm - 1)/sqrt(m*Nx))")
+        rep.check("npn13G2 drawn terms no card parameter uses = %s" % ", ".join(HBT_MM_UNUSED), "derived",
+                  float(set(terms) - used == set(HBT_MM_UNUSED)), 1, 1, "", 1,
+                  "(%s: p_fac_mm multiplies no card parameter)" % (", ".join(sorted(set(terms) - used)) or "none"))
+        rep.check("npn13G2 card scales every used term by vbic_<p> (%d)" % len(used), "derived",
+                  float(all(a["knob"].values())), 1, 1, "", 1,
+                  "(the multiplier the sensitivity runs perturb: %s)" % ", ".join(sorted(used)))
+        if not all(a["knob"].values()):
+            raise SystemExit("npn13G2 in %s: a used mismatch term has no vbic_<p> multiplier to perturb" % lib)
+        # dln(X)/dln(p) from the nominal model at both Nx: the corner's vbic_<p> at 1 +- HBT_MM_SENS
+        span = math.log1p(HBT_MM_SENS) - math.log1p(-HBT_MM_SENS)
+        for p in sorted(used):
+            lo = run("hbt_mm_s_%s_lo" % p, "hbt_typ", 1, 1, HBT_MM_SEED, rtyp, knob=p, value=1.0 - HBT_MM_SENS)
+            hi = run("hbt_mm_s_%s_hi" % p, "hbt_typ", 1, 1, HBT_MM_SEED, rtyp, knob=p, value=1.0 + HBT_MM_SENS)
+            sens[p] = {q: (hi[k] - lo[k]) / span for q, k in (("ic1", "shift_ic1"), ("ic4", "shift_ic4"),
+                                                            ("beta1", "shift_beta1"), ("beta4", "shift_beta4"))}
+            print("   dln/dln %-5s Ic %+.4g at Nx=1, %+.4g at Nx=%d; beta %+.4g, %+.4g"
+                  % (p, sens[p]["ic1"], sens[p]["ic4"], nx4, sens[p]["beta1"], sens[p]["beta4"]))
+        # each term: its variation in quadrature, scaled 1/sqrt(m*Nx) at m = 1
+        exp = {q: {k: math.sqrt(sum((sens[p][q + k] * terms[p]) ** 2 for p in used)) / math.sqrt(nx)
+                   for k, nx in (("1", 1), ("4", nx4))} for q in ("ic", "beta")}
+        data.update(sensitivity=sens, expected=exp)
+        label = dict(ic="lnIc", beta="ln beta")
+        for k, nx in (("1", 1), ("4", nx4)):
+            for q in ("ic", "beta"):
+                rep.check("npn13G2 sigma(%s) Nx=%d vs parameter terms" % (label[q], nx), "derived",
+                          r1["sigma_%s%s" % (q, k)], exp[q][k] * (1 - t), exp[q][k] * (1 + t), "", 1,
+                          "(sqrt(sum((d%s/dlnp * p_var_mm)^2))/sqrt(Nx) = %.3g; +-%.0f %%)"
+                          % (label[q], exp[q][k], 100 * t))
+        want = exp["ic"]["4"] / exp["ic"]["1"]
+        rep.check("npn13G2 sigma(lnIc) Nx=%d / Nx=1" % nx4, "derived", r1["sigma_ic4"] / r1["sigma_ic1"],
+                  want * (1 - 2 * t), want * (1 + 2 * t), "", 1,
+                  "(every term scales 1/sqrt(m*Nx): %.4g; +-%.0f %%)" % (want, 200 * t))
     rep.check("npn13G2 mismatch off (mm_ok = 0): sigma(lnIc)", "derived",
-              max(off["sigma_ic1"], off["sigma_ic4"], off["sigma_beta1"]), 0, PM_ZERO, "", 1, "(numerical floor)")
+              max(off[k] for k in keys if k.startswith("sigma")), 0, PM_ZERO, "", 1, "(numerical floor)")
     rep.check("npn13G2 mismatch off (mm_ok = 0): Ic = hbt_typ Ic", "derived",
               max(abs(off["shift_ic1"]), abs(off["shift_ic4"])), 0, PM_NOMINAL, "", 1)
+    if kind == "params":
+        rep.check("npn13G2 mismatch off (mm_ok = 0): beta = hbt_typ beta", "derived",
+                  max(abs(off["shift_beta1"]), abs(off["shift_beta4"])), 0, PM_NOMINAL, "", 1)
     se = 3 * r1["sigma_ic1"] / math.sqrt(n)
     rep.check("npn13G2 mean lnIc shift Nx=1", "derived", r1["shift_ic1"], -se, se, "", 1,
               "(+-3 standard errors %.3g)" % se)
-    same_seed(rep, "same seed, same result npn13G2 mismatch", r1, r2,
-              ("sigma_ic1", "sigma_ic4", "sigma_beta1", "shift_ic1", "shift_ic4"), "", 1)
-    return dict(typ=typ, off=off, mismatch=r1)
+    same_seed(rep, "same seed, same result npn13G2 mismatch", r1, r2, keys, "", 1)
+    return data
 
 
 def mom_gap(rep, ng, work, models, spiceinit, pdk):
@@ -1250,19 +1447,37 @@ def mom_gap(rep, ng, work, models, spiceinit, pdk):
     r = results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
     for k, dev in (("i", "cap_cmomi"), ("f", "cap_cmomf")):
         rep.check("%s cap_typ_mismatch: sigma(lnC)" % dev, "derived", r["sigma_" + k], 0, PM_ZERO, "", 1,
-                  "(gap: no characterised mismatch spread, cornerCAP.lib 29-37)")
+                  "(gap: no characterised mismatch spread; SG13CMOS5L cornerCAP.lib 29-37, SG13G2 v.0.4.0 "
+                  "capacitors_mod_mismatch.lib 20-36)")
     return dict(mismatch_mom=r)
 
 
+def _mm_files(models):
+    """The *_mismatch.lib files of a models directory, sorted."""
+    return sorted(f for f in os.listdir(models) if f.endswith("_mismatch.lib"))
+
+
 def mm_lib_scan(rep, models, pdk):
-    """Compare all mismatch library names and statistical term counts with MM_LIBS."""
-    audit = MM_LIBS[pdk]
-    present = sorted(f for f in os.listdir(models) if f.endswith("_mismatch.lib"))
+    """Compare the installed release's mismatch libraries and statistical
+    term counts with MM_LIBS: its *_mismatch.lib files, and the regular
+    model libraries the audit names. The release is the audited one whose
+    *_mismatch.lib set is installed (the first audited one if none is, so
+    the file-set check fails instead of the run)."""
+    present = _mm_files(models)
+    audits = MM_LIBS[pdk]
+    audited = {r: sorted(f for f in audit if f.endswith("_mismatch.lib")) for r, audit in audits.items()}
+    release = next((r for r, files in audited.items() if present == files), next(iter(audits)))
+    audit = audits[release]
     rep.check("*_mismatch.lib files = audited set (%d)" % len(present), "derived",
-              float(present == sorted(audit)), 1, 1, "", 1,
-              "(%s)" % ", ".join(present))
+              float(present == sorted(f for f in audit if f.endswith("_mismatch.lib"))), 1, 1, "", 1,
+              "(%s: %s)" % (release, ", ".join(present)))
+    regular = sorted(f for f in audit if not f.endswith("_mismatch.lib"))
+    files = present + [f for f in regular if os.path.exists(os.path.join(models, f))]
+    if regular:
+        rep.check("regular libraries with mismatch terms = audited set (%d)" % len(regular), "derived",
+                  float(files == present + regular), 1, 1, "", 1, "(%s: %s)" % (release, ", ".join(regular)))
     terms = {}
-    for f in present:
+    for f in files:
         model = re.sub(r"(?m)^\s*\*.*$", "", _text(models, f))
         terms[f] = len(re.findall(r"\b(?:agauss|gauss|aunif|unif)\s*\(", model, re.I))
     rep.check("statistical terms per audited mismatch library", "derived", float(terms == audit), 1, 1, "", 1,
@@ -1272,16 +1487,20 @@ def mm_lib_scan(rep, models, pdk):
 
 def passive_mismatch(rep, ng, work, models, spiceinit, pdk):
     """Mismatch of the passives and the HBT that the PDK has a statistical
-    model for; the devices a PDK lacks are gaps (MM_GAPS)."""
+    model for; the devices a PDK lacks are gaps (MM_GAPS). Each stage runs
+    when the files it reads are in the pinned tree: the HBT when
+    cornerHBT.lib is (SG13G2 only), whatever library its hbt_typ_mismatch
+    section includes: the standalone mismatch file of v0.3.0 or the regular
+    sg13g2_hbt_mod.lib of v.0.4.0."""
     data = dict(mm_libs=mm_lib_scan(rep, models, pdk))
     for res in ("rsil", "rppd", "rhigh"):
         data["mismatch_" + res] = resistor_mismatch(rep, ng, work, models, spiceinit, pdk, res)
     data["mismatch_sg13_hv_svaricap"] = varactor_mismatch(rep, ng, work, models, spiceinit, pdk)
-    for key, lib, fn in (("cap_cmim", "capacitors_mod_mismatch.lib", mim_mismatch),
-                         ("npn13G2", "sg13g2_hbt_mod_mismatch.lib", hbt_mismatch),
-                         ("sg13_moscap", "sg13g2_moscap_mod_mismatch.lib", moscap_mismatch),
-                         ("mom", "cap_cmomi.lib", mom_gap)):
-        if os.path.exists(os.path.join(models, lib)):
+    for key, libs, fn in (("cap_cmim", ("capacitors_mod_mismatch.lib",), mim_mismatch),
+                          ("npn13G2", ("cornerHBT.lib",), hbt_mismatch),
+                          ("sg13_moscap", ("sg13g2_moscap_mod_mismatch.lib",), moscap_mismatch),
+                          ("mom", ("cap_cmomi.lib", "cap_cmomf.lib"), mom_gap)):
+        if all(os.path.exists(os.path.join(models, lib)) for lib in libs):
             data["mismatch_" + key] = fn(rep, ng, work, models, spiceinit, pdk)
     return data
 

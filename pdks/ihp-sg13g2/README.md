@@ -4,10 +4,10 @@
 |---|---|
 | What | IHP SG13G2 130 nm SiGe BiCMOS (HBTs with fT about 350 GHz) |
 | Upstream | https://github.com/IHP-GmbH/IHP-Open-PDK |
-| Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. Release v.0.4.0 was evaluated on 2026-12-19 and not adopted; see *Pin held at v0.3.0* below. |
+| Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. Release v.0.4.0 was evaluated on 2026-12-19 and not adopted; see *Pin held at v0.3.0* below, which also gives the two lock assignments that select it: the sanity checks run at both releases. |
 | Licence | Apache-2.0: `LICENSE` here, verbatim. The bundled Verilog-A models carry their own terms: PSP 103.6 and JUNCAP 200 (ECL-2.0, in the file headers), R3_CMC (ECL-2.0; `r3_cmc-LICENSE.txt` and `r3_cmc-NOTICE.txt` here, verbatim), MOSVAR (ASU / Si2 terms in its header). |
-| Adaptations | none to PDK files. Bootstrap compiles psp103, psp103_nqs, r3_cmc and mosvar to OSDI with IHP's own flags into `ihp-sg13g2/ngspice/osdi/`, and writes a spiceinit that loads them by absolute path (see `ngspice/ADAPTATIONS.md`). The HBTs are VBIC, built into ngspice. |
-| Sanity checks | 284/284 passed, with 11 known deviations reported. |
+| Adaptations | none to PDK files. Bootstrap compiles psp103, psp103_nqs, r3_cmc and mosvar to OSDI with IHP's own flags into `ihp-sg13g2/ngspice/osdi/`, and writes a spiceinit that loads them by absolute path (see `ngspice/ADAPTATIONS.md`). A tree that has the MoM capacitors (v.0.4.0) also gets cap_cmomi and cap_cmomf compiled and loaded: the OSDI set of the PDK's own `.spiceinit`. The HBTs are VBIC, built into ngspice. |
+| Sanity checks | 284/284 passed, with 11 known deviations reported. At v.0.4.0 (the candidate lock assignments): 309/309 passed, with 8 known deviations reported. |
 
 ## Mismatch and noise
 
@@ -16,21 +16,24 @@ level, or a matching coefficient for any passive or the HBT, so the checks
 (`sanity/ihp_spec.py`, shared with SG13CMOS5L) are derived from the model
 files, and the gaps are listed there. Files and lines are in
 IHP-Open-PDK `ihp-sg13g2/libs.tech/ngspice/models/` (v0.3.0 `5cccb161`);
-Verilog-A sources in `libs.tech/verilog-a/`. ngspice's `agauss(nom, avar,
+Verilog-A sources in `libs.tech/verilog-a/`. A v.0.4.0 (`266cbed6`) line
+or value is given in brackets, after v0.3.0's: the checks read whichever
+tree is installed. ngspice's `agauss(nom, avar,
 sigma)` is `nom + avar/sigma · N(0,1)` and returns `nom` when `sigma` is 0,
 so every term below is `agauss(..., (mm_ok != 1 ? 0 : 1))`: `mm_ok = 1`
 draws, anything else draws nothing.
 
 | | |
 |---|---|
-| Mismatch switch (MOS) | `.lib mos_tt_mismatch` (also `_ss`, `_ff`, `_sf`, `_fs`) includes `sg13g2_mos{lv,hv}_mismatch.lib` and `sg13g2_mos{lv,hv}_mod_mismatch.lib`; the instance parameter `mm_ok` (1 draws, 0 switches every term off) is the switch. Plain `mos_tt` has no mismatch. |
+| Mismatch switch (MOS) | `.lib mos_tt_mismatch` (also `_ss`, `_ff`, `_sf`, `_fs`) includes `sg13g2_mos{lv,hv}_mismatch.lib` and `sg13g2_mos{lv,hv}_mod_mismatch.lib`; the instance parameter `mm_ok` (1 draws, 0 switches every term off) is the switch; its default is 1 [0] (lines 67, 156 of each `*_mod_mismatch.lib`), so the decks pass it. Plain `mos_tt` has no mismatch. |
 | Where (MOS) | `sg13_lv_nmos`, `sg13_lv_pmos`, `sg13_hv_nmos`, `sg13_hv_pmos` (subckts at lines 66 and 155 of each `*_mod_mismatch.lib`); all four are exercised. |
 | Model (MOS) | `delvto = agauss(0, delvto_mm/sqrt(m*l*w*1e12), mm_ok)`, `factuo = agauss(1, factuo_mm/sqrt(m*l*w*1e12), mm_ok)`, `w`, `l` = `agauss(w, dw_mm, mm_ok)`, `agauss(l, dl_mm, mm_ok)` (metres). `delvto_mm`, `factuo_mm`, `dw_mm`, `dl_mm` per device: LV nMOS 3.9 mV µm, 0.5 %µm, 4 nm, 2 nm and HV nMOS 7 mV µm, 0.5 %µm, 3 nm, 3 nm (`*_mismatch.lib` lines 20-23); LV pMOS 2.2 mV µm, 0.33 %µm, 4 nm, 2 nm and HV pMOS 4.5 mV µm, 0.4 %µm, 3 nm, 3 nm (lines 25-28) |
-| Resistors | `rsil`, `rppd`, `rhigh`: `.lib res_typ_mismatch` of `cornerRES.lib` (also `res_bcs_mismatch`, `res_wcs_mismatch`) includes `resistors_mod_mismatch.lib`, where each subcircuit sets `sw_mman = 1` and `nsmm_rsh`, `nsmm_w`, `nsmm_l = gauss(1, 1, (mm_ok != 1 ? 0 : 1))` (lines 73-75, 135-137, 195-197); `mm_ok` defaults to 1. r3_cmc then draws per instance (`r3_cmc.va` 400-426): `rsh · exp(0.01 · nsmm_rsh · smm_rsh/sqrt(m·l·w))`, `weff + nsmm_w · smm_w/sqrt(m·l)`, `leff + nsmm_l · smm_l/sqrt(m·w)`, with the wrapper's `L`, `W` (leff = l, weff = w + 0.01 / −0.04 / +0.006 µm) in µm. Card values `smm_rsh` 1.2 (rsil), 1.5 (rppd), 5 (rhigh) %·µm, `smm_w = smm_l = 0.01` µm^1.5 (lines 101-103, 163-165, 222-224). Checked at 10×100 µm, 5×20 µm and m = 4: σ(ln R) 0.038 / 0.123 / 0.019 % for rsil (0.15 / 0.54 / 0.077 % rhigh), within 3 sampling errors of the quadrature sum of the three terms. **Known deviation**: `gauss(1, 1, s)` has mean 1, not 0, so with the spread off the mismatch library still raises R by `exp(0.01·smm_rsh/√(m·L·W))` on the body (+0.031 % rsil, +0.040 % rppd, +0.15 % rhigh at 10×100 µm); the plain `res_typ` is unaffected. IHP's dev tree (`8e07a1f1`, the SG13CMOS5L pin) draws `agauss(0, 1, s)`, mean 0. |
-| MIM capacitor | `cap_cmim`: `.lib cap_typ_mismatch` of `cornerCAP.lib` includes `capacitors_mod_mismatch.lib`; `mm_ok` defaults to 1. `cap_carea_mm = agauss(1, 0.01, mm_ok)` and the capacitance is scaled by `1 + (cap_carea_mm − 1)/sqrt(l·w·1e12)` (lines 58-60): σ(C/C) = 1 %·µm/√(area), no multiplicity parameter. Checked at 20×20 and 10×10 µm, V = 0, 100 kHz: σ(ln C) 0.050 % and 0.103 %. `cap_rfcmim` (lines 115-116) carries the same term; not exercised. |
-| Varactor | `sg13_hv_svaricap`: no corner library of its own; `cornerMOShv.lib` `mos_*_mismatch` includes `sg13g2_svaricaphv_mod_mismatch.lib` (line 172), which draws `w = agauss(w, dw_mm, mm_ok)`, `l = agauss(l, dl_mm, mm_ok)` for each of its two MOS varactors (lines 73-80), with `dw_mm = dl_mm = 3e-9` m in `sg13g2_moshv_mismatch.lib` (lines 30-31). Absolute spreads on the drawn `w`, `l`: no 1/√(area) and no 1/√(Nx) factor. `mm_ok` defaults to 1. The capacitance is not ∝ `w·l` (`mosvar.va` 417-418, 460: `(l + DLQ)(w + DWQ)` plus a fringe, and a gate-to-gate coupling capacitance ∝ `w` in the wrapper), so the check takes dlnC/dlnw, dlnC/dlnl from `mos_tt` at `w`, `l` ± 1 % (0.790, 0.936) and expects their quadrature sum with dw/w, dl/l. Checked at 3×0.6 µm, 2 V, 100 kHz: σ(ln C) 0.43 % at Nx = 1, 0.46 % at Nx = 4, √2 times it for a pair. |
-| HBT | `npn13G2`: `.lib hbt_typ_mismatch` of `cornerHBT.lib` (also `hbt_bcs_mismatch`, `hbt_wcs_mismatch`) includes `sg13g2_hbt_mod_mismatch.lib`; `mm_ok` defaults to 1. One term: `qarea = agauss(1, 0.1, mm_ok)`, the VBIC `area` of the transistor (lines 49-50), a 10 %, 1σ spread of every current and capacitance (the resistances divide by it) with no Nx scaling. The five other `npn13G2` wrappers of the file (`_5t`, `l`, `l_5t`, `v`, `v_5t`; lines 159, 289, 397, 528, 636) carry the identical term (checked); `pnpMPA` has none. Checked at VBE 0.7 V, VCB 0: σ(ln Ic) 10.7 % at Nx = 1 and 10.8 % at Nx = 4; β unchanged (3e-5). The `ihp-sg13g2` tree of dev `8e07a1f1` replaces this with ten parameter terms scaled `1/sqrt(m·Nx)` (`sg13g2_hbt_mod.lib` 50-69); that is not the SG13G2 pin. |
-| Not in this PDK | MOS capacitors: no `sg13g2_moscap_*` file and no `cornerMOSCAP.lib` exist at v0.3.0 (they appear in dev). |
+| Resistors | `rsil`, `rppd`, `rhigh`: `.lib res_typ_mismatch` of `cornerRES.lib` (also `res_bcs_mismatch`, `res_wcs_mismatch`) includes `resistors_mod_mismatch.lib`, where each subcircuit sets `sw_mman = 1` and `nsmm_rsh`, `nsmm_w`, `nsmm_l = gauss(1, 1, (mm_ok != 1 ? 0 : 1))` (lines 73-75, 135-137, 195-197); `mm_ok` defaults to 1. r3_cmc then draws per instance (`r3_cmc.va` 400-426): `rsh · exp(0.01 · nsmm_rsh · smm_rsh/sqrt(m·l·w))`, `weff + nsmm_w · smm_w/sqrt(m·l)`, `leff + nsmm_l · smm_l/sqrt(m·w)`, with the wrapper's `L`, `W` (leff = l, weff = w + 0.01 / −0.04 / +0.006 µm) in µm. Card values `smm_rsh` 1.2 (rsil), 1.5 (rppd), 5 (rhigh) %·µm, `smm_w = smm_l = 0.01` µm^1.5 (lines 101-103, 163-165, 222-224). Checked at 10×100 µm, 5×20 µm and m = 4: σ(ln R) 0.038 / 0.123 / 0.019 % for rsil (0.15 / 0.54 / 0.077 % rhigh), within 3 sampling errors of the quadrature sum of the three terms. **Known deviation**: `gauss(1, 1, s)` has mean 1, not 0, so with the spread off the mismatch library still raises R by `exp(0.01·smm_rsh/√(m·L·W))` on the body (+0.031 % rsil, +0.040 % rppd, +0.15 % rhigh at 10×100 µm); the plain `res_typ` is unaffected. IHP's dev tree (`8e07a1f1`, the SG13CMOS5L pin) draws `agauss(0, 1, s)`, mean 0. [v.0.4.0: `resistors_mod_mismatch.lib` is gone and both `res_typ` and `res_typ_mismatch` include `resistors_mod.lib`, where `sw_mman = (mm_ok != 1 ? 0 : 1)`, `nsmm_rsh`, `nsmm_w`, `nsmm_l = agauss(0, 1, (mm_ok != 1 ? 0 : 1))` (lines 73-75, 141-143, 207-209) and `mm_ok` defaults to 0. The card's `smm_*` are corner parameters of `res_typ_mismatch` (`cornerRES.lib` 83-91): `smm_rsh` 1.7 (rsil), 2.0 (rppd), 5 (rhigh) %·µm, `smm_w = smm_l` 0.006 (rhigh 0.009) µm^1.5, and `weff = w + dw_*_par`, 0 in both sections. The draws are zero-centred, so the spread is about the nominal resistance and nothing shifts with the spread off: the three known deviations do not occur. Same geometries: σ(ln R) 0.051 / 0.061 / 0.152 % at 10×100 µm (0.17 / 0.21 / 0.54 % at 5×20 µm), within 3 sampling errors of the quadrature sum.] |
+| MIM capacitor | `cap_cmim`: `.lib cap_typ_mismatch` of `cornerCAP.lib` includes `capacitors_mod_mismatch.lib`; `mm_ok` defaults to 1 [0]. `cap_carea_mm = agauss(1, 0.01, mm_ok)` and the capacitance is scaled by `1 + (cap_carea_mm − 1)/sqrt(l·w·1e12)` (lines 58-60; 77-79): σ(C/C) = 1 %·µm/√(area), no multiplicity parameter. Checked at 20×20 and 10×10 µm, V = 0, 100 kHz: σ(ln C) 0.050 % and 0.103 %. `cap_rfcmim` (lines 115-116; 134-135) carries the same term; not exercised. |
+| Varactor | `sg13_hv_svaricap`: no corner library of its own; `cornerMOShv.lib` `mos_*_mismatch` includes `sg13g2_svaricaphv_mod_mismatch.lib` (line 172), which draws `w = agauss(w, dw_mm, mm_ok)`, `l = agauss(l, dl_mm, mm_ok)` for each of its two MOS varactors (lines 73-80), with `dw_mm = dl_mm = 3e-9` m in `sg13g2_moshv_mismatch.lib` (lines 30-31). Absolute spreads on the drawn `w`, `l`: no 1/√(area) and no 1/√(Nx) factor. `mm_ok` defaults to 1 [0]. The capacitance is not ∝ `w·l` (`mosvar.va` 417-418, 460: `(l + DLQ)(w + DWQ)` plus a fringe, and a gate-to-gate coupling capacitance ∝ `w` in the wrapper), so the check takes dlnC/dlnw, dlnC/dlnl from `mos_tt` at `w`, `l` ± 1 % (0.786, 0.931) and expects their quadrature sum with dw/w, dl/l. Checked at 3×0.6 µm, 2 V, 100 kHz: σ(ln C) 0.43 % at Nx = 1, 0.46 % at Nx = 4, √2 times it for a pair. |
+| HBT | `npn13G2`: `.lib hbt_typ_mismatch` of `cornerHBT.lib` (also `hbt_bcs_mismatch`, `hbt_wcs_mismatch`) includes `sg13g2_hbt_mod_mismatch.lib`; `mm_ok` defaults to 1. One term: `qarea = agauss(1, 0.1, mm_ok)`, the VBIC `area` of the transistor (lines 49-50), a 10 %, 1σ spread of every current and capacitance (the resistances divide by it) with no Nx scaling. The five other `npn13G2` wrappers of the file (`_5t`, `l`, `l_5t`, `v`, `v_5t`; lines 159, 289, 397, 528, 636) carry the identical term (checked); `pnpMPA` has none. Checked at VBE 0.7 V, VCB 0: σ(ln Ic) 10.7 % at Nx = 1 and 10.8 % at Nx = 4; β unchanged (3e-5). The `ihp-sg13g2` tree of dev `8e07a1f1` replaces this with ten parameter terms scaled `1/sqrt(m·Nx)` (`sg13g2_hbt_mod.lib` 50-69); that is not the SG13G2 pin. [v.0.4.0: `hbt_typ_mismatch` includes `sg13g2_hbt_mod.lib`, the file `hbt_typ` includes too, and `mm_ok` defaults to 0 (line 47). Ten terms per instance (lines 50-59), for `p` in `is`, `ibei`, `iben`, `cje`, `cjc`, `cjcp`, `re`, `rcx`, `rbx`, `tf`: `p_mm = agauss(1, p_var_mm, mm_ok)` and `p_fac_mm = 1 + mm_ok·(p_mm − 1)/sqrt(m·Nx)` (60-69), a relative spread `p_var_mm` that scales as `1/sqrt(m·Nx)`, where the v0.3.0 term has none. Nine factors multiply their VBIC parameter (`is` 98, `ibei` 100, `cje` 80, `cjc` 86 and with it `cjep` 90, `cjcp` 91, `re` 121, `rcx` 122, `rbx` 128 and with it `rbi` 129, `tf` 134); `iben`'s is drawn but `iben` (102) does not use it, which the checks record. `hbt_typ_mismatch` sets `is_var_mm` 0.038, `ibei_var_mm` 0.130, `iben_var_mm` 0.010, `cje_var_mm` 0.017, `cjc_var_mm` 0.010, `cjcp_var_mm` 0.028, `re_var_mm` 0.055 and `rcx_var_mm`, `rbx_var_mm`, `tf_var_mm` 0.010 (`cornerHBT.lib` 63-72); `hbt_typ` sets them to 0. A current does not follow every term alike, so the expectation is each term's variation, scaled `1/sqrt(m·Nx)`, in quadrature through the nominal model's own sensitivities dln(Ic)/dln(p) and dln(β)/dln(p) at each Nx, taken from `hbt_typ` with the corner's `vbic_p` multiplier at 0.99 and 1.01, dividing the change in log current or log gain by ln(1.01) − ln(0.99). Checked at VBE 0.7 V, VCB 0: dln(Ic)/dln(is) 0.996 and dln(Ic)/dln(re) −0.004, the other seven within 3e-5 of zero, so σ(ln Ic) 3.69 % at Nx = 1 (expectation 3.785 %) and 1.70 % at Nx = 4 (1.893 %); dln(β)/dln(ibei) −0.985, so σ(ln β) 13.3 % at Nx = 1 (13.36 %) and 6.49 % at Nx = 4 (6.68 %). With `mm_ok = 0` the factors are 1 and `hbt_typ_mismatch` reproduces both `hbt_typ` Ic and β at Nx = 1 and 4. The six npn wrappers carry the identical ten terms (checked); `pnpMPA` has none.] |
+| Not in this PDK | MOS capacitors: no `sg13g2_moscap_*` file and no `cornerMOSCAP.lib` exist at v0.3.0 (they appear in dev and in v.0.4.0, identical files, where SG13CMOS5L's 16 MOSCAP checks run and pass). |
+| MoM capacitors (v.0.4.0) | `cap_cmomi`, `cap_cmomf` do not exist at v0.3.0. At v.0.4.0 `cap_typ_mismatch` of `cornerCAP.lib` (28-34) includes `capacitors_mod_mismatch.lib`, which includes their nominal wrappers (lines 20-36) and states that neither has a characterised mismatch spread; `mm_ok` is a no-op in both. A documented gap, checked at 5×5 µm, V = 0, 100 kHz: zero spread over the samples (26.2 fF and 39.8 fF). Their models are Verilog-A, so bootstrap compiles and loads `cap_cmomi` and `cap_cmomf` when the pinned tree has them. |
 | Examples | `ihp-sg13g2/ngspice/mismatch.sp` and `mismatch_hv.sp` (100 samples of a pair, one process, `setseed` + `reset`) and `noise.sp` and `noise_hv.sp` (`.noise` with per-source spectra). Both templates (`ngspice/ihp/{mismatch,noise}.sp.in`) take a device polarity and serve the pMOS too; the installed examples are the nMOS ones. |
 | Noise model | PSP 103 cards in `sg13g2_mos{lv,hv}_parm.lib`: thermal `fnto`, flicker `nfalw`, `nfblw`, `nfclw`, `efo`. LV nMOS (lines 124-126) `fnto` 1.0, 7.616e25, 1.026e9, -5e-8, `efo` 1.0; LV pMOS (405-407) `fnto` **1.85**, 2.209e26, 5.723e8, 5.641e-7, `efo` 1.0; HV nMOS (125-127) `fnto` 1.0, 1.42e25, 5.743e8, -3.015e-8, `efo` 1.0; HV pMOS (408-410) `fnto` 1.0, 1.3e25, 5.289e9, 2e-7, `efo` **1.152**. `fntexcl = 0` in every card. The thermal gamma and Nyquist checks divide by the card's own `fnto`, which both quantities are exactly proportional to (a no-op for the three cards at 1.0). |
 
@@ -72,9 +75,11 @@ cited value and check the ladder against the closed-form Elmore delay.
 
 IHP-Open-PDK `v.0.4.0` (commit `266cbed6`, 2026-11-19) was installed and
 compared with this pin on 2026-12-19. It **does change checked values**, and
-it removes two libraries the mismatch checks read, so the suite stops before
-it finishes. The pin stays at v0.3.0 until those checks are rewritten for
-the new statistical model. Nothing under `sanity/` changed.
+it moves the resistor and HBT mismatch into other libraries. The mismatch
+checks now read either release, so the suite finishes at both. The pin
+stays at v0.3.0 all the same: adopting v.0.4.0 is a separate decision, and
+it brings two HV leakage values 0.69 and 0.36 decades closer to their
+limits.
 
 **How the two were compared.** Both checkouts used this repository at
 `f9ad188c` on one host (Linux x86_64, Ubuntu 24.04, gcc 13.3). The baseline
@@ -144,40 +149,72 @@ four significant digits the report prints. The others:
 | `DIBLP013`, `DIBLPHV04` (mV/V) | 39.22, 6.800 | 39.23, 6.803 | [25, 75], [0, 15] | under 0.06 % |
 | `AVT(Vt)*sqrt(A)` HV pMOS 8/8 (mV·µm) | 5.3065 | 5.3067 | at least 4.02 | 0.004 %: the same seeds through the changed model code |
 
-Of the checks both runs produce, only the two audit rows change verdict,
-from pass to FAIL: the `*_mismatch.lib` file set and its statistical terms
-are no longer the audited ones.
+Of the checks the two runs produced with the checks as they stood, only
+the two audit rows changed verdict, from pass to FAIL: the `*_mismatch.lib`
+file set and its statistical terms were not the audited ones.
 
-**What cannot run at v.0.4.0.** The stock suite stops in `passive_mismatch`
-and writes no `sanity-results.json`: `resistor_mismatch` opens
-`resistors_mod_mismatch.lib`, which no longer exists. Upstream moved the
-resistor mismatch into `resistors_mod.lib` (`sw_mman` and
-`nsmm_* = agauss(0, 1, s)` switched by `mm_ok`, which now defaults to 0;
-`1d12af5a`), so the 24 resistor mismatch checks and their 3 known
-deviations, the `gauss(1, 1, s)` ones, have no counterpart yet. The file
-guard skips the 8 `npn13G2` mismatch checks, whose library is gone too: the
-HBT mismatch is now ten parameter terms per wrapper (`is`, `ibei`, `iben`,
-`cje`, `cjc`, `cjcp`, `re`, `rcx`, `rbx`, `tf`) in `sg13g2_hbt_mod.lib`
-(`7b10545e`, `af6b1ebc`). Two stages are new to this PDK.
-`sg13g2_moscap_mod_mismatch.lib` exists, so the MOSCAP mismatch checks run:
-16 checks, SG13CMOS5L's definitions, all pass. The stage-by-stage run on
-the stock candidate installation reports 276 rows (266 passed, 2 failed and
-8 known deviations), compared with 295 at the pin.
+**What the suite runs at v.0.4.0.** With the two lock assignments above and
+the checks as they are now, the candidate bootstrap completes: 317 rows,
+309 passed and 8 known deviations, against 295 rows (284 passed, 11 known
+deviations) at the pin. What the two releases differ in:
 
-The MoM stage reaches both nominal wrappers through `cap_typ_mismatch`.
-`cornerCAP.lib` includes `capacitors_mod_mismatch.lib` at line 33, which in
-turn includes `cap_cmomi.lib` and `cap_cmomf.lib` at lines 27 and 36.
-The stock SG13G2 setup builds and loads four OSDI modules. Neither provides
-the MoM models, so ngspice stops at the first device with
-`Unable to find definition of model xi:cap_cmomi_mod`. In a separate run
-with the same deck and seed 26, compiling `cap_cmomi.va` and `cap_cmomf.va`
-and loading both additional modules made both checks pass with σ(ln C) = 0,
-as expected for nominal wrappers without characterised mismatch spread.
-[Candidate corner](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/cornerCAP.lib#L29-L34) · [MoM wrapper includes](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/capacitors_mod_mismatch.lib#L20-L36)
+- **Resistors** (24 checks, both releases). Upstream moved the resistor
+  mismatch into `resistors_mod.lib`: `sw_mman` is now `(mm_ok != 1 ? 0 : 1)`,
+  `nsmm_* = agauss(0, 1, s)` and `mm_ok` defaults to 0 (`1d12af5a`). The
+  check reads the subcircuit from the library `res_typ_mismatch` includes
+  and the coefficients from that corner section, so at v.0.4.0 it expects
+  `smm_rsh` 1.7 / 2.0 / 5.0 %·µm and `smm_w = smm_l` 0.006 (rhigh 0.009)
+  µm^1.5 about the nominal resistance. The v0.3.0 expectation was a spread
+  about a resistance the mismatch library itself had raised, because
+  `gauss(1, 1, s)` has mean 1; with `agauss(0, 1, s)` nothing shifts with
+  the spread off, and the three known deviations do not occur. At 10×100 µm:
+  σ(ln R) 0.051 % (rsil), 0.061 % (rppd) and 0.152 % (rhigh), against 0.038,
+  0.047 and 0.152 % at v0.3.0.
+- **HBT** (14 checks at v.0.4.0, 8 at v0.3.0). `hbt_typ_mismatch` now
+  includes `sg13g2_hbt_mod.lib`, whose `npn13G2` draws ten parameter terms
+  (`is`, `ibei`, `iben`, `cje`, `cjc`, `cjcp`, `re`, `rcx`, `rbx`, `tf`),
+  each `agauss(1, p_var_mm, s)` entering the VBIC card as
+  `1 + mm_ok·(p_mm − 1)/sqrt(m·Nx)` (`7b10545e`, `af6b1ebc`). The checks
+  read the terms and their corner values from the tree, verify that the six
+  npn wrappers share them and that each scales `1/sqrt(m·Nx)`, and record
+  that `iben`'s factor is drawn but used by no card parameter. The
+  expectation for Ic and β is each term's variation in quadrature through
+  the nominal model's own sensitivity to it at each Nx (the *Mismatch and
+  noise* table has the numbers): σ(ln Ic) 3.69 % at Nx = 1 and 1.70 % at
+  Nx = 4, σ(ln β) 13.3 % and 6.49 %. With `mm_ok = 0`, Ic and β return to their
+  nominal values at both sizes. The same seed repeats exactly. At v0.3.0 one area term gives 10.7 %
+  for Ic at both Nx and none for β.
+- **Library audit** (3 checks at v.0.4.0, 2 at v0.3.0). `MM_LIBS` in
+  `sanity/ihp_spec.py` has an entry per release, and the installed one is
+  told by its `*_mismatch.lib` set: v0.3.0 has 8 such files, v.0.4.0 has 8
+  others (`resistors_mod_mismatch.lib` and `sg13g2_hbt_mod_mismatch.lib`
+  gone, `sg13g2_moscap_mismatch.lib` and `sg13g2_moscap_mod_mismatch.lib`
+  added). The v.0.4.0 entry also audits the mismatch terms left in the
+  regular model libraries: 9 in `resistors_mod.lib` and 60 in
+  `sg13g2_hbt_mod.lib`.
+- **MOS capacitors** (16 checks, new to this PDK). `sg13g2_moscap_mod_
+  mismatch.lib` exists, so SG13CMOS5L's MOSCAP checks run; the files are
+  identical in both trees.
+- **MoM capacitors** (2 checks, new to this PDK). The MoM stage reaches
+  both nominal wrappers through `cap_typ_mismatch`: `cornerCAP.lib` includes
+  `capacitors_mod_mismatch.lib` at line 33, which in turn includes
+  `cap_cmomi.lib` and `cap_cmomf.lib` at lines 27 and 36. The SG13G2 setup
+  now compiles and loads `cap_cmomi` and `cap_cmomf` when the pinned tree
+  has their Verilog-A, the OSDI set of the PDK's own `.spiceinit`; without
+  them ngspice stops at the first device with `Unable to find definition of
+  model xi:cap_cmomi_mod`. With the existing deck at seed 26 both devices
+  give σ(ln C) = 0, as expected for nominal wrappers without
+  characterised mismatch spread: a documented gap.
+  [Candidate corner](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/cornerCAP.lib#L29-L34) · [MoM wrapper includes](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/capacitors_mod_mismatch.lib#L20-L36)
 
-**What adopting v.0.4.0 takes.** Rewrite the resistor and HBT mismatch
-checks using expectations derived from the new model files. Update the
-audit table and the affected line citations here and in `sanity/ihp_spec.py`.
-Add `cap_cmomi` and `cap_cmomf` to both the `ihp_osdi` build list and the
-`ihp_glue` load list in the SG13G2 setup. The two HV leakage margins in
-the table shrink by 0.69 and 0.36 decades.
+Also new at v.0.4.0: every `mm_ok` default except the MOS capacitors' is 0,
+and the MIM term moves down to lines 77-79 of
+`capacitors_mod_mismatch.lib`. The decks pass `mm_ok` explicitly and read
+the terms by name, so no other check changes.
+
+**What adopting v.0.4.0 takes.** The checks and the setup are ready for
+it. What remains is to move the two lock assignments above into
+`upstream.lock` and to update the values quoted in this README and in the
+root `README.md` (the sanity counts and the resistor `DW` rows of the
+table above, which land on the specification's typical values). The two HV
+leakage margins shrink by 0.69 and 0.36 decades.

@@ -1,7 +1,9 @@
 """IHP SG13G2 sanity checks: LV and HV MOS and npn13G2 HBT against the SG13G2
 process specification, plus derived mismatch and noise checks of the four MOS
 model cards (LV and HV, nMOS and pMOS) and derived mismatch checks of the
-resistors (rsil, rppd, rhigh), the MIM capacitor, the HV varactor and the HBT.
+resistors (rsil, rppd, rhigh), the MIM capacitor, the HV varactor and the HBT,
+and at IHP-Open-PDK v.0.4.0 of the MOS capacitors and the MoM capacitors too
+(a documented gap). The checks read whichever release the lock selects.
 Sources and definitions: sanity/ihp_spec.py.
 Run via sanity/run.py --pdk ihp-sg13g2.
 """

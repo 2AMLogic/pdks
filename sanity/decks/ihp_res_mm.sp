@@ -4,9 +4,16 @@
 * b is @WB@ x @LB@ um, m = 1, a hundredth of that area; m is the a
 * geometry with m = @MA@ stripes in parallel. 0.5 V across each (A.i), bn
 * at 0 V, 27 C. The library section @LIB@ of cornerRES.lib is res_typ (no
-* mismatch: resistors_mod.lib) or res_typ_mismatch (resistors_mod_mismatch.lib),
-* and MM = @MM@ is passed to mm_ok explicitly because its default differs
-* between the PDKs (SG13G2 v0.3.0: 1; SG13CMOS5L dev: 0).
+* mismatch) or res_typ_mismatch; each includes the resistor library the
+* release keeps its mismatch terms in, and MM = @MM@ is passed to mm_ok
+* explicitly because its default differs between the trees (v0.3.0: 1;
+* SG13CMOS5L dev and v.0.4.0: 0):
+*   v0.3.0       res_typ -> resistors_mod.lib (sw_mman = 0),
+*                res_typ_mismatch -> resistors_mod_mismatch.lib
+*   dev 8e07a1f1 res_typ -> resistors_mod.lib,
+*                res_typ_mismatch -> resistors_mod_mismatch.lib (sw_mman = 1)
+*   v.0.4.0      both -> resistors_mod.lib, sw_mman = (mm_ok != 1 ? 0 : 1);
+*                the sections differ in the corner's *_mm coefficients only
 *
 * r3_cmc draws, per instance and per parse, in its sw_mman = 1 branch
 * (r3_cmc.va lines 400-426, drawn w and l because sw_mmgeo is 0):
@@ -14,9 +21,9 @@
 *   leff = leff + nsmm_l * smm_l / sqrt(m * w)
 *   rsh  = rsh * exp(0.01 * nsmm_rsh * smm_rsh / sqrt(m * l * w))
 * with l, w in um, smm_rsh in %um and smm_w, smm_l in um^1.5. The wrapper
-* sets nsmm_* = gauss(1, 1, s) (v0.3.0) or agauss(0, 1, s) (dev), s = 1 for
-* mm_ok = 1 and 0 otherwise; ngspice's gauss/agauss return the nominal
-* unchanged when their third argument is 0.
+* sets nsmm_* = gauss(1, 1, s) (v0.3.0) or agauss(0, 1, s) (dev, v.0.4.0),
+* s = 1 for mm_ok = 1 and 0 otherwise; ngspice's gauss/agauss return the
+* nominal unchanged when their third argument is 0.
 *
 * What it reports, over N = @N@ samples:
 *  - sigma_a, sigma_b, sigma_m: standard deviation of ln R, R = 0.5 / |I|.

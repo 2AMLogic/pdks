@@ -1,14 +1,17 @@
-* IHP SG13CMOS5L MoM capacitors in the mismatch corner (template; filled in
-* by sanity/ihp_spec.py)
+* IHP MoM capacitors in the mismatch corner (template; filled in by
+* sanity/ihp_spec.py)
 *
 * cap_cmomi (interdigitated) and cap_cmomf (metal fringe), 5 x 5 um (their
 * defaults), V = 0, f = 100 kHz, 27 C, in cap_typ_mismatch of cornerCAP.lib:
-* the section a SG13G2 user would expect to carry mismatch. It carries none:
-* cornerCAP.lib (lines 29-37) states that neither device has a characterised
-* mismatch spread, and the section includes the nominal wrappers
-* (cap_cmomi.lib, cap_cmomf.lib), whose mm_ok is documented there as a no-op.
-* This deck shows it: over N = @N@ samples (one process, `reset` per sample,
-* `setseed` + `reset` first) the capacitance does not move.
+* the section a user would expect to carry mismatch. It carries none for
+* these two devices (SG13CMOS5L: cornerCAP.lib, lines 29-37; SG13G2 from
+* IHP-Open-PDK v.0.4.0: capacitors_mod_mismatch.lib, lines 20-36, which the
+* section includes): neither has a characterised mismatch spread, and the
+* section includes the nominal wrappers (cap_cmomi.lib, cap_cmomf.lib),
+* whose mm_ok is documented there as a no-op. Their OSDI models have to be
+* loaded (the installed spiceinit). This deck shows it: over N = @N@
+* samples (one process, `reset` per sample, `setseed` + `reset` first) the
+* capacitance does not move.
 *  - c_i, c_f: the capacitance of the last sample, in F.
 *  - sigma_i, sigma_f: standard deviation of ln C over the samples.
 .lib "@MODELS@/cornerCAP.lib" cap_typ_mismatch
