@@ -33,7 +33,8 @@ build_bsimcmg() {
 # output are the 107 build's counterparts, and both can live in one prefix.
 build_bsimcmg111() {
   local dir="$TOOLS/bsimcmg111"
-  local id; id="bsimcmg111 $BSIMCMG111_URL $BSIMCMG111_SHA256 $(sha256 "$REPO/tools/bsimcmg111.sha256") openvaf-r $OPENVAF_VERSION target $OSDI_TARGET"
+  local compiler_pin="OPENVAF_SHA256_$PLAT"
+  local id; id="bsimcmg111 $BSIMCMG111_URL $BSIMCMG111_SHA256 $(sha256 "$REPO/tools/bsimcmg111.sha256") openvaf-r $OPENVAF_VERSION ${!compiler_pin} target $OSDI_TARGET"
   BSIMCMG111_OSDI="$dir/bsimcmg111.osdi"
   if stamp_ok "$dir" "$id" && [ -f "$BSIMCMG111_OSDI" ]; then
     log "BSIM-CMG $BSIMCMG111_VERSION OSDI: already built"

@@ -105,9 +105,10 @@ pinned=$(grep -c . "$sums")
 printf '\nBSIM-CMG %s OSDI: %s\n' "$BSIMCMG111_VERSION" "$BSIMCMG111_OSDI"
 if [ -s "$BSIMCMG111_OSDI" ]; then ok ".osdi is in place"; else bad ".osdi is missing or empty"; fi
 stamp=$(cat "$dir/.bootstrap-stamp")
+compiler_stamp=$(cat "$TOOLS/openvaf-r-$OPENVAF_VERSION/.bootstrap-stamp")
 case $stamp in
   incomplete) bad "stamp is still the placeholder: the build did not complete" ;;
-  bsimcmg111\ *) ok "stamp written by the completed build" ;;
+  bsimcmg111\ *" $compiler_stamp "*) ok "model stamp includes the installed OpenVAF version and archive checksum" ;;
   *) bad "unexpected stamp: $stamp" ;;
 esac
 taken=0 identified=0
