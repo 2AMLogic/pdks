@@ -20,12 +20,20 @@ setup_ihp_sg13g2() {
   claim_dir "$root"
   git_pinned "$IHP_SG13G2_URL" "$IHP_SG13G2_COMMIT" "$src" \
     /LICENSE /ihp-sg13g2/libs.tech/ngspice/ /ihp-sg13g2/libs.tech/verilog-a/
-  log "IHP SG13G2: compiling PSP103, R3_CMC and MOSVAR to OSDI"
-  ihp_osdi "$src/ihp-sg13g2/libs.tech/verilog-a" "$root/ngspice/osdi" psp103 psp103_nqs r3_cmc mosvar
-  ihp_glue ihp-sg13g2 "$src/ihp-sg13g2/libs.tech/ngspice/models" "$root/ngspice/osdi" \
-    psp103 psp103_nqs r3_cmc mosvar
+  # The OSDI set of the PDK's own .spiceinit and openvaf-compile-va.sh. The
+  # first four are in every release; cap_cmomi and cap_cmomf, the MoM
+  # capacitors, are in IHP-Open-PDK from v.0.4.0 (cap_typ_mismatch of
+  # cornerCAP.lib includes their wrappers) and are built and loaded only when
+  # the pinned tree has their Verilog-A.
+  local va="$src/ihp-sg13g2/libs.tech/verilog-a" f sum
+  set -- psp103 psp103_nqs r3_cmc mosvar
+  for f in cap_cmomi cap_cmomf; do
+    if [ -f "$va/$f/$f.va" ]; then set -- "$@" "$f"; fi
+  done
+  log "IHP SG13G2: compiling $* to OSDI"
+  ihp_osdi "$va" "$root/ngspice/osdi" "$@"
+  ihp_glue ihp-sg13g2 "$src/ihp-sg13g2/libs.tech/ngspice/models" "$root/ngspice/osdi" "$@"
   log "IHP SG13G2: fetching measured MOS data (four temperatures)"
-  local f sum
   while read -r sum f; do
     fetch "$IHP_SG13G2_RAW/$f" "$sum" "$src/$f"
   done < "$REPO/pdks/ihp-sg13g2/meas.sha256"
