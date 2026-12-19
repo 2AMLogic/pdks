@@ -5,8 +5,8 @@
 # Release v.0.4.0 (266cbed6, 2026-11-19) was evaluated on 2026-12-19 and
 # not adopted; pdks/ihp-sg13g2/README.md, "Pin held at v0.3.0", says why.
 IHP_SG13G2_URL=https://github.com/IHP-GmbH/IHP-Open-PDK.git
-IHP_SG13G2_COMMIT=5cccb161f7492697cfa52eb14dc03beb00bdca9e
+IHP_SG13G2_COMMIT=266cbed6138836b16a0e19f3728d1f515007870a
 # IHP's measured LV MOS data at four temperatures (libs.doc/meas/MOS), for
 # the silicon checks: eight IC-CAP files fetched from the same commit and
 # checked against pdks/ihp-sg13g2/meas.sha256 (about 0.65 MB).
-IHP_SG13G2_RAW=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/5cccb161f7492697cfa52eb14dc03beb00bdca9e
+IHP_SG13G2_RAW=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/266cbed6138836b16a0e19f3728d1f515007870a
