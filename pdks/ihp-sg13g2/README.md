@@ -76,29 +76,50 @@ it removes two libraries the mismatch checks read, so the suite stops before
 it finishes. The pin stays at v0.3.0 until those checks are rewritten for
 the new statistical model. Nothing under `sanity/` changed.
 
-**How the two were compared.** Two checkouts of this repository at
-`f9ad188c` on one host (Linux x86_64, Ubuntu 24.04, gcc 13.3), identical
-except `upstream.lock` (`IHP_SG13G2_COMMIT` and `IHP_SG13G2_RAW` at
-`266cbed6138836b16a0e19f3728d1f515007870a`, the commit the annotated tag
-points to), each with `./bootstrap.sh --pdk ihp-sg13g2 --jobs 2 --prefix
-<scratch>` into its own prefix and the same ngspice 47 and OpenVAF-reloaded
+**How the two were compared.** Both checkouts used this repository at
+`f9ad188c` on one host (Linux x86_64, Ubuntu 24.04, gcc 13.3). The baseline
+used the checked-in lock. In the candidate checkout, replace these two
+assignments in `pdks/ihp-sg13g2/upstream.lock` to fetch the models and
+measured MOS files from the same release commit:
+
+```sh
+IHP_SG13G2_COMMIT=266cbed6138836b16a0e19f3728d1f515007870a
+IHP_SG13G2_RAW=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/266cbed6138836b16a0e19f3728d1f515007870a
+```
+
+Each checkout ran `./bootstrap.sh --pdk ihp-sg13g2 --jobs 2 --prefix <scratch>`
+with its own prefix and the same ngspice 47 and OpenVAF-reloaded
 v24.0.2mob builds. The candidate's stages were then run one at a time in
 the order of `ihp_spec.run()`, a failing stage recorded instead of ending
 the run. On the baseline that reproduces `sanity-results.json` row for
 row, and a second run at the same seeds is identical. The seeds are those
 of `sanity/ihp_spec.py`: MOS mismatch 11, 12, 13 (2/2, 4/4, 8/8 µm), its
 off and repeat runs 1 and 5, resistors 21, MIM 22, varactor 23, MOSCAP 24,
-HBT 25. Every other check is a deterministic DC, AC or noise run.
+HBT 25 and MoM 26. Every other check is a deterministic DC, AC or noise run.
 
 **What v.0.4.0 contains.** `v0.3.0` (`5cccb161`) is an ancestor of
-`v.0.4.0`, 1154 commits back. In `ihp-sg13g2/libs.tech/ngspice/` (34 files,
-40 after) it removes `resistors_mod_mismatch.lib` (`1d12af5a`) and
-`sg13g2_hbt_mod_mismatch.lib` (`7b10545e`), adds `cornerMOSCAP.lib`, the
-five `sg13g2_moscap_*.lib`, `cap_cmomi.lib` and `cap_cmomf.lib`, and
-renames nothing. In `libs.tech/verilog-a/` PSP moves from 103.6.0 to 103.8.2
-and JUNCAP from 200.5.0 to 200.6.2 (`f664c1d4`, IHP-Open-PDK PR #931), and
-`cap_cmomi.va`, `cap_cmomf.va` and `vbic_1p3/` are added; `r3_cmc` and
-`mosvar` are unchanged. The MOS card files the checks read
+`v.0.4.0`, 1154 commits back. The release adds 8 files, removes 2 and
+modifies 18 under `ihp-sg13g2/libs.tech/ngspice/`, taking the file count
+from 34 to 40. In the Verilog-A sources, PSP moves from 103.6.0 to 103.8.2
+and JUNCAP from 200.5.0 to 200.6.2 (`f664c1d4`, IHP-Open-PDK PR #931).
+The table lists every addition and deletion under the two model directories.
+Git detects no renames in either directory.
+
+| Directory under `ihp-sg13g2/libs.tech/` | Added | Removed |
+|---|---|---|
+| `ngspice/models/` | `cap_cmomf.lib`, `cap_cmomi.lib`, `cornerMOSCAP.lib`, `sg13g2_moscap_mismatch.lib`, `sg13g2_moscap_mod.lib`, `sg13g2_moscap_mod_mismatch.lib`, `sg13g2_moscap_parm.lib`, `sg13g2_moscap_stat.lib` | `resistors_mod_mismatch.lib`, `sg13g2_hbt_mod_mismatch.lib` |
+| `verilog-a/` | `cap_cmomf/cap_cmomf.va`, `cap_cmomi/cap_cmomi.va` | — |
+| `verilog-a/psp103/` | `JUNCAP200_varlist.include`, `PSP103_parlist.include`, `PSP103_scaling.include`, `releasenotesPSP103.8.2.txt` | `JUNCAP200_varlist1.include`, `JUNCAP200_varlist2.include`, `PSP103_ChargesNQS.include`, `PSP103_InitNQS.include`, `PSP103_SPCalculation.include`, `PSP103_binning.include`, `PSP103_binpars.include`, `releasenotesPSP103p6.txt` |
+| `verilog-a/vbic_1p3/` | `LICENSE.txt`, `cmcGeneralMacrosAndDefines.va`, `cmcStandardModelMacros.va`, `vbic_1p3.va` | — |
+
+To reproduce the inventory from the IHP-Open-PDK checkout, run
+
+```sh
+git diff --name-status -M --diff-filter=ADR v0.3.0 v.0.4.0 -- \
+  ihp-sg13g2/libs.tech/ngspice ihp-sg13g2/libs.tech/verilog-a
+```
+
+The `r3_cmc` and `mosvar` sources, the MOS card files the checks read
 (`cornerMOS{lv,hv}.lib`, `sg13g2_mos{lv,hv}_{parm,mismatch}.lib`),
 `LICENSE` and the specification and layout-rule PDFs are identical, and so
 are the eight measured MOS files of `meas.sha256` (SHA-256 at the new
@@ -139,16 +160,24 @@ HBT mismatch is now ten parameter terms per wrapper (`is`, `ibei`, `iben`,
 `cje`, `cjc`, `cjcp`, `re`, `rcx`, `rbx`, `tf`) in `sg13g2_hbt_mod.lib`
 (`7b10545e`, `af6b1ebc`). Two stages are new to this PDK.
 `sg13g2_moscap_mod_mismatch.lib` exists, so the MOSCAP mismatch checks run:
-16 checks, SG13CMOS5L's definitions, all pass. `cap_cmomi.lib` exists, so
-the MoM deck is tried and fails, because SG13G2's `cornerCAP.lib` links
-neither MoM library (`Unable to find definition of model xi:cap_cmomi_mod`).
-Net, the candidate reports 276 rows against 295: 266 passed and 2 failed
-checks, and 8 known deviations against 11.
+16 checks, SG13CMOS5L's definitions, all pass. The stage-by-stage run on
+the stock candidate installation reports 276 rows (266 passed, 2 failed and
+8 known deviations), compared with 295 at the pin.
 
-**What adopting v.0.4.0 takes.** Rewriting the resistor and HBT mismatch
-checks against the restructured statistics, with their expectations derived
-from the new files; extending the audit table; leaving the MoM libraries
-out until SG13G2's `cornerCAP.lib` links them; and moving the line
-citations above and in `sanity/ihp_spec.py` that the rewritten libraries
-shifted. The two HV leakage margins in the table shrink by 0.69 and 0.36
-decades.
+The MoM stage reaches both nominal wrappers through `cap_typ_mismatch`.
+`cornerCAP.lib` includes `capacitors_mod_mismatch.lib` at line 33, which in
+turn includes `cap_cmomi.lib` and `cap_cmomf.lib` at lines 27 and 36.
+The stock SG13G2 setup builds and loads four OSDI modules. Neither provides
+the MoM models, so ngspice stops at the first device with
+`Unable to find definition of model xi:cap_cmomi_mod`. In a separate run
+with the same deck and seed 26, compiling `cap_cmomi.va` and `cap_cmomf.va`
+and loading both additional modules made both checks pass with σ(ln C) = 0,
+as expected for nominal wrappers without characterised mismatch spread.
+[Candidate corner](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/cornerCAP.lib#L29-L34) · [MoM wrapper includes](https://github.com/IHP-GmbH/IHP-Open-PDK/blob/266cbed6138836b16a0e19f3728d1f515007870a/ihp-sg13g2/libs.tech/ngspice/models/capacitors_mod_mismatch.lib#L20-L36)
+
+**What adopting v.0.4.0 takes.** Rewrite the resistor and HBT mismatch
+checks using expectations derived from the new model files. Update the
+audit table and the affected line citations here and in `sanity/ihp_spec.py`.
+Add `cap_cmomi` and `cap_cmomf` to both the `ihp_osdi` build list and the
+`ihp_glue` load list in the SG13G2 setup. The two HV leakage margins in
+the table shrink by 0.69 and 0.36 decades.

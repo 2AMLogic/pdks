@@ -18,9 +18,10 @@ left every sanity-check value unchanged.
 Release v.0.4.0 (`266cbed6`, 2026-11-19) carries SG13CMOS5L in the same
 tree and contains this pin, 137 commits further on. In the files bootstrap
 fetches, its MOS, MOSCAP, varactor and MoM capacitor libraries and all of
-its Verilog-A are identical to `8e07a1f1`. What differs: SG13CMOS5L's own
-`diodes.lib` (the antenna-diode update), and through the symlinks SG13G2's
-`resistors_mod.lib`, `resistors_stat.lib`, `cornerRES.lib` and `diodes.lib`.
+its Verilog-A are identical to `8e07a1f1`. The antenna-diode update changes
+SG13CMOS5L's own `diodes.lib`, a regular file included by `cornerDIO.lib`
+at line 20. The resistor changes reach SG13CMOS5L through symlinks to
+SG13G2's `resistors_mod.lib`, `resistors_stat.lib` and `cornerRES.lib`.
 `resistors_mod_mismatch.lib` is deleted (`1d12af5a`), and its symlink with
 it, which is the file this PDK's resistor mismatch checks read. The tracked
 `cap_cmom*.osdi` binaries are gone too; bootstrap does not use them.
