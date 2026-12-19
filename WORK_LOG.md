@@ -11,6 +11,13 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-19
+
+- **PR #165**: feat(ihp): make SG13G2 mismatch checks run at IHP-Open-PDK v.0.4.0
+- **PR #163**: docs(ihp): keep SG13G2 at v0.3.0 and record what v.0.4.0 changes
+- **Issue #164** (closed): ihp-sg13g2: adapt mismatch checks for IHP-Open-PDK v.0.4.0
+- **Issue #161** (closed): ihp-sg13g2: evaluate IHP-Open-PDK v.0.4.0 against the v0.3.0 pin and report which checked values change
+
 ### 2026-12-17
 
 - **PR #158**: perf(sky130): move mismatch reset to the top of the sample loop
