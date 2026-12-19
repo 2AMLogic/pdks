@@ -75,13 +75,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/pdks-ci/tools/ngspice-47
-          key: ngspice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'bootstrap.sh') }
+          key: ngspice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'bootstrap.sh') }}
 
       - name: Build the BSIM-CMG 111 OSDI and load it in ngspice
         run: scripts/check-bsimcmg111.sh --prefix "$PREFIX"
 
       - name: Re-run reuses the built artifacts
+        shell: bash
         run: |
+          set -o pipefail
           scripts/check-bsimcmg111.sh --prefix "$PREFIX" | tee rerun.log
           ! grep -E 'fetching and building|fetching \(|compiling to OSDI' rerun.log
 
