@@ -45,30 +45,44 @@ usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 
-while [ $# -gt 0 ]; do
-  case $1 in
-    --pdk) PDKS="$PDKS ${2:?--pdk needs a value}"; shift 2 ;;
-    --pdk=*) PDKS="$PDKS ${1#*=}"; shift ;;
-    --prefix) PREFIX=${2:?--prefix needs a value}; shift 2 ;;
-    --prefix=*) PREFIX=${1#*=}; shift ;;
-    --jobs) JOBS=${2:?--jobs needs a value}; shift 2 ;;
-    --no-prereqs) PREREQS=0; shift ;;
-    --skip-sanity) SANITY=0; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) die "unknown option: $1 (see --help)" ;;
-  esac
-done
+# Sourced rather than run (scripts/check-bsimcmg111.sh takes the helpers to
+# build one tool): the arguments and the main block at the end are the
+# one-command setup, so they are skipped and only what comes between them,
+# the pins and the helpers, takes effect. Such a caller then selects its own
+# prefix with prefix_paths.
+sourced() { [ "${BASH_SOURCE[0]}" != "$0" ]; }
 
-PDKS=$(echo "$PDKS" | tr ',' ' ')
-[ -n "${PDKS// /}" ] || die "--pdk is required (one or more of: $ALL_PDKS, or all)"
-case " $PDKS " in *" all "*) PDKS=$ALL_PDKS ;; esac
-for p in $PDKS; do
-  case " $ALL_PDKS " in *" $p "*) ;; *) die "unsupported PDK: $p (supported: $ALL_PDKS)" ;; esac
-done
+if ! sourced; then
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --pdk) PDKS="$PDKS ${2:?--pdk needs a value}"; shift 2 ;;
+      --pdk=*) PDKS="$PDKS ${1#*=}"; shift ;;
+      --prefix) PREFIX=${2:?--prefix needs a value}; shift 2 ;;
+      --prefix=*) PREFIX=${1#*=}; shift ;;
+      --jobs) JOBS=${2:?--jobs needs a value}; shift 2 ;;
+      --no-prereqs) PREREQS=0; shift ;;
+      --skip-sanity) SANITY=0; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) die "unknown option: $1 (see --help)" ;;
+    esac
+  done
 
-case $PREFIX in /*) ;; *) PREFIX="$PWD/$PREFIX" ;; esac
-TOOLS="$PREFIX/tools"
-CACHE="$PREFIX/.cache"
+  PDKS=$(echo "$PDKS" | tr ',' ' ')
+  [ -n "${PDKS// /}" ] || die "--pdk is required (one or more of: $ALL_PDKS, or all)"
+  case " $PDKS " in *" all "*) PDKS=$ALL_PDKS ;; esac
+  for p in $PDKS; do
+    case " $ALL_PDKS " in *" $p "*) ;; *) die "unsupported PDK: $p (supported: $ALL_PDKS)" ;; esac
+  done
+fi
+
+# prefix_paths DIR: the install root as an absolute path, and the tool and
+# download-cache directories under it.
+prefix_paths() {
+  case $1 in /*) PREFIX=$1 ;; *) PREFIX="$PWD/$1" ;; esac
+  TOOLS="$PREFIX/tools"
+  CACHE="$PREFIX/.cache"
+}
+prefix_paths "$PREFIX"
 
 # shellcheck source=tools/versions.lock
 . "$REPO/tools/versions.lock"
@@ -317,40 +331,42 @@ write_env() {
 
 # --- main ----------------------------------------------------------------------------
 
-for d in "${GUARD_DIRS[@]}"; do
-  if [ -e "$d" ] && [ ! -f "$d/.bootstrap-stamp" ]; then
-    die "$d exists and was not created by bootstrap.sh; move it aside or choose another --prefix"
-  fi
-done
-mkdir -p "$PREFIX" "$TOOLS" "$CACHE"
-prereqs
-build_ngspice
-[ "$NEED_OPENVAF" = 1 ] && install_openvaf
-for p in $PDKS; do
-  "setup_${p//-/_}"
-done
-write_env
+if ! sourced; then
+  for d in "${GUARD_DIRS[@]}"; do
+    if [ -e "$d" ] && [ ! -f "$d/.bootstrap-stamp" ]; then
+      die "$d exists and was not created by bootstrap.sh; move it aside or choose another --prefix"
+    fi
+  done
+  mkdir -p "$PREFIX" "$TOOLS" "$CACHE"
+  prereqs
+  build_ngspice
+  [ "$NEED_OPENVAF" = 1 ] && install_openvaf
+  for p in $PDKS; do
+    "setup_${p//-/_}"
+  done
+  write_env
 
-status=0
-for p in $PDKS; do
-  log "$p: smoke test ($PREFIX/$p/ngspice/example.sp)"
-  # A PDK that needs ngspice settings ships them as ngspice/.spiceinit,
-  # which ngspice reads from the run directory in place of ~/.spiceinit.
-  # Without one, -n keeps the user's ~/.spiceinit out of the test.
-  nflag=-n; [ -f "$PREFIX/$p/ngspice/.spiceinit" ] && nflag=""
-  # shellcheck disable=SC2086
-  # Keep the full output: on failure it is the only diagnostic there is.
-  out=$(cd "$PREFIX/$p/ngspice" && "$NGSPICE" -b $nflag example.sp 2>&1) || true
-  if ! printf '%s\n' "$out" | grep '^RESULT'; then
-    printf '%s\n' "$out" >&2
-    die "$p: example deck failed"
-  fi
-  if [ "$SANITY" = 1 ]; then
-    log "$p: sanity checks (sanity/$p/)"
-    python3 "$REPO/sanity/run.py" --pdk "$p" --prefix "$PREFIX" \
-      --json "$PREFIX/$p/sanity-results.json" || status=1
-  fi
-done
+  status=0
+  for p in $PDKS; do
+    log "$p: smoke test ($PREFIX/$p/ngspice/example.sp)"
+    # A PDK that needs ngspice settings ships them as ngspice/.spiceinit,
+    # which ngspice reads from the run directory in place of ~/.spiceinit.
+    # Without one, -n keeps the user's ~/.spiceinit out of the test.
+    nflag=-n; [ -f "$PREFIX/$p/ngspice/.spiceinit" ] && nflag=""
+    # shellcheck disable=SC2086
+    # Keep the full output: on failure it is the only diagnostic there is.
+    out=$(cd "$PREFIX/$p/ngspice" && "$NGSPICE" -b $nflag example.sp 2>&1) || true
+    if ! printf '%s\n' "$out" | grep '^RESULT'; then
+      printf '%s\n' "$out" >&2
+      die "$p: example deck failed"
+    fi
+    if [ "$SANITY" = 1 ]; then
+      log "$p: sanity checks (sanity/$p/)"
+      python3 "$REPO/sanity/run.py" --pdk "$p" --prefix "$PREFIX" \
+        --json "$PREFIX/$p/sanity-results.json" || status=1
+    fi
+  done
 
-[ "$status" = 0 ] || die "sanity checks failed (see above)"
-log "Done. Source $PREFIX/env.sh, then see $PREFIX/<pdk>/ngspice/example.sp"
+  [ "$status" = 0 ] || die "sanity checks failed (see above)"
+  log "Done. Source $PREFIX/env.sh, then see $PREFIX/<pdk>/ngspice/example.sp"
+fi

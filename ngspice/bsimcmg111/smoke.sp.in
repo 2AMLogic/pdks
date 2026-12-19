@@ -1,0 +1,60 @@
+* BSIM-CMG 111 OSDI smoke test: L and NFIN at the instance level (template;
+* scripts/check-bsimcmg111.sh fills in the OSDI path).
+*   @NGSPICE@ -b -n smoke.sp
+*
+* One synthetic n-type card with the model's own default parameters; no PDK
+* card is involved. Three devices share it and differ only in their instance
+* parameters:
+*   Nref l=20n nfin=1, Nfin l=20n nfin=2, Nlen l=40n nfin=1
+* at Vgs = Vds = 0.7 V, then with the gate at 0 V.
+*
+* Results (RESULT lines):
+*  - l_*_m, nfin_*: the two instance parameters as the simulator holds them
+*    for each device
+*  - ids_*_A, vth_*_V, gm_ref_S: operating point with the gate at 0.7 V
+*  - ids_*_off_A: drain current with the gate at 0 V
+.temp 25
+.model n111 bsimcmg_va type=1
+vds d 0 0.7
+vg g 0 0.7
+Nref d g 0 0 n111 l=20n nfin=1
+Nfin d g 0 0 n111 l=20n nfin=2
+Nlen d g 0 0 n111 l=40n nfin=1
+.control
+pre_osdi @OSDI@
+op
+let l_ref = @nref[l]
+let nfin_ref = @nref[nfin]
+let l_fin = @nfin[l]
+let nfin_fin = @nfin[nfin]
+let l_len = @nlen[l]
+let nfin_len = @nlen[nfin]
+let ids_ref = @nref[ids]
+let ids_fin = @nfin[ids]
+let ids_len = @nlen[ids]
+let vth_ref = @nref[vth]
+let vth_len = @nlen[vth]
+let gm_ref = @nref[gm]
+echo RESULT l_ref_m $&l_ref
+echo RESULT nfin_ref $&nfin_ref
+echo RESULT l_fin_m $&l_fin
+echo RESULT nfin_fin $&nfin_fin
+echo RESULT l_len_m $&l_len
+echo RESULT nfin_len $&nfin_len
+echo RESULT ids_ref_A $&ids_ref
+echo RESULT ids_fin_A $&ids_fin
+echo RESULT ids_len_A $&ids_len
+echo RESULT vth_ref_V $&vth_ref
+echo RESULT vth_len_V $&vth_len
+echo RESULT gm_ref_S $&gm_ref
+* --- gate off
+alter vg dc=0
+op
+let ids_ref_off = @nref[ids]
+let ids_fin_off = @nfin[ids]
+let ids_len_off = @nlen[ids]
+echo RESULT ids_ref_off_A $&ids_ref_off
+echo RESULT ids_fin_off_A $&ids_fin_off
+echo RESULT ids_len_off_A $&ids_len_off
+.endc
+.end
