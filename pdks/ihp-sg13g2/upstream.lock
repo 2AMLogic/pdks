@@ -2,6 +2,8 @@
 # IHP-Open-PDK release v0.3.0. Only the ngspice models and Verilog-A sources
 # are checked out (a sparse, blob-filtered fetch of this exact commit,
 # about 2.5 MB); the commit id pins their content.
+# Release v.0.4.0 (266cbed6, 2026-11-19) was evaluated on 2026-12-19 and
+# not adopted; pdks/ihp-sg13g2/README.md, "Pin held at v0.3.0", says why.
 IHP_SG13G2_URL=https://github.com/IHP-GmbH/IHP-Open-PDK.git
 IHP_SG13G2_COMMIT=5cccb161f7492697cfa52eb14dc03beb00bdca9e
 # IHP's measured LV MOS data at four temperatures (libs.doc/meas/MOS), for

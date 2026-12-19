@@ -4,7 +4,7 @@
 |---|---|
 | What | IHP SG13G2 130 nm SiGe BiCMOS (HBTs with fT about 350 GHz) |
 | Upstream | https://github.com/IHP-GmbH/IHP-Open-PDK |
-| Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. |
+| Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. Release v.0.4.0 was evaluated on 2026-12-19 and not adopted; see *Pin held at v0.3.0* below. |
 | Licence | Apache-2.0: `LICENSE` here, verbatim. The bundled Verilog-A models carry their own terms: PSP 103.6 and JUNCAP 200 (ECL-2.0, in the file headers), R3_CMC (ECL-2.0; `r3_cmc-LICENSE.txt` and `r3_cmc-NOTICE.txt` here, verbatim), MOSVAR (ASU / Si2 terms in its header). |
 | Adaptations | none to PDK files. Bootstrap compiles psp103, psp103_nqs, r3_cmc and mosvar to OSDI with IHP's own flags into `ihp-sg13g2/ngspice/osdi/`, and writes a spiceinit that loads them by absolute path (see `ngspice/ADAPTATIONS.md`). The HBTs are VBIC, built into ngspice. |
 | Sanity checks | 284/284 passed, with 11 known deviations reported. |
@@ -67,3 +67,88 @@ Nothing here adapts upstream files, so `ngspice/ADAPTATIONS.md` has no entry;
 the table is transcribed from the documents above and carries no upstream
 file. The sanity checks (`sanity/ihp_spec.py`) compare every row with the
 cited value and check the ladder against the closed-form Elmore delay.
+
+## Pin held at v0.3.0
+
+IHP-Open-PDK `v.0.4.0` (commit `266cbed6`, 2026-11-19) was installed and
+compared with this pin on 2026-12-19. It **does change checked values**, and
+it removes two libraries the mismatch checks read, so the suite stops before
+it finishes. The pin stays at v0.3.0 until those checks are rewritten for
+the new statistical model. Nothing under `sanity/` changed.
+
+**How the two were compared.** Two checkouts of this repository at
+`f9ad188c` on one host (Linux x86_64, Ubuntu 24.04, gcc 13.3), identical
+except `upstream.lock` (`IHP_SG13G2_COMMIT` and `IHP_SG13G2_RAW` at
+`266cbed6138836b16a0e19f3728d1f515007870a`, the commit the annotated tag
+points to), each with `./bootstrap.sh --pdk ihp-sg13g2 --jobs 2 --prefix
+<scratch>` into its own prefix and the same ngspice 47 and OpenVAF-reloaded
+v24.0.2mob builds. The candidate's stages were then run one at a time in
+the order of `ihp_spec.run()`, a failing stage recorded instead of ending
+the run. On the baseline that reproduces `sanity-results.json` row for
+row, and a second run at the same seeds is identical. The seeds are those
+of `sanity/ihp_spec.py`: MOS mismatch 11, 12, 13 (2/2, 4/4, 8/8 µm), its
+off and repeat runs 1 and 5, resistors 21, MIM 22, varactor 23, MOSCAP 24,
+HBT 25. Every other check is a deterministic DC, AC or noise run.
+
+**What v.0.4.0 contains.** `v0.3.0` (`5cccb161`) is an ancestor of
+`v.0.4.0`, 1154 commits back. In `ihp-sg13g2/libs.tech/ngspice/` (34 files,
+40 after) it removes `resistors_mod_mismatch.lib` (`1d12af5a`) and
+`sg13g2_hbt_mod_mismatch.lib` (`7b10545e`), adds `cornerMOSCAP.lib`, the
+five `sg13g2_moscap_*.lib`, `cap_cmomi.lib` and `cap_cmomf.lib`, and
+renames nothing. In `libs.tech/verilog-a/` PSP moves from 103.6.0 to 103.8.2
+and JUNCAP from 200.5.0 to 200.6.2 (`f664c1d4`, IHP-Open-PDK PR #931), and
+`cap_cmomi.va`, `cap_cmomf.va` and `vbic_1p3/` are added; `r3_cmc` and
+`mosvar` are unchanged. The MOS card files the checks read
+(`cornerMOS{lv,hv}.lib`, `sg13g2_mos{lv,hv}_{parm,mismatch}.lib`),
+`LICENSE` and the specification and layout-rule PDFs are identical, and so
+are the eight measured MOS files of `meas.sha256` (SHA-256 at the new
+commit).
+
+**Checked values that move.** Both runs produce 260 rows in common: 177 are
+identical and 83 change. 63 of the 83 move by under 0.02 % and not at the
+four significant digits the report prints. The others:
+
+| Check | v0.3.0 | v.0.4.0 | Window | Upstream change |
+|---|---|---|---|---|
+| `IOFFNHV045` 10/0.45 (log A/µm) | −13.078 | −12.384 | at most −11.0 | PSP 103.8.2: 4.9× the drain current at Vgs = 0, Vds = 3.3 V. 2.08 decades inside the limit before, 1.38 after |
+| `IOFFPHV04` 10/0.4 (log A/µm) | −12.599 | −12.235 | at most −11.5 | the same, 2.3× (1.10 decades inside before, 0.74 after) |
+| `IOFFN013`, `IOFFP013` 10/0.13 (log A/µm) | −10.2018, −10.4562 | −10.2010, −10.4547 | at most −9, at most −9.3 | PSP 103.8.2 |
+| `rsil DW (A.i)` (nm) | 19.74 | 9.87 | [−20, 40], typical 10 | `res_typ` sets `dw_rsil_par` to 0, so the card's `xw` is the only width offset. `58d1f3d8` (PR #844) moved v0.3.0's `weff = w + 0.01 µm` into that corner parameter with its value unchanged; `4b7d7422` zeroed it. v0.3.0 added the 10 nm twice, in `weff` and in `xw` |
+| `rppd DW (A.i)` (nm) | 11.97 | 5.98 | [−24, 36], typical 6 | the same, 6 nm |
+| `rhigh DW (A.i)` (nm) | −79.91 | −39.96 | [−80, 0], typical −40 | the same, 40 nm |
+| `rsil TC2`, `rppd TC2` (ppm/K²) | 0.3002, 0.3995 | 0.2998, 0.3987 | 0.3, 0.4 within 10 % | the resistor library revision (`resistors_mod.lib`, `cornerRES.lib`); TC1 moves by under 0.02 % |
+| `sg13_lv_nmos ioff 233 K vs 300 K` (dec) | −1.555 | −1.526 | [−1.295, −0.895] | PSP 103.8.2; still a known deviation |
+| `sg13_lv_pmos ioff 233 K vs 300 K` (dec) | −1.487 | −1.445 | [−1.270, −0.870] | the same |
+| the four Ioff shifts at 343 and 398 K (dec) | | | | each moves by 0.0007 to 0.0015 and still passes |
+| `DIBLP013`, `DIBLPHV04` (mV/V) | 39.22, 6.800 | 39.23, 6.803 | [25, 75], [0, 15] | under 0.06 % |
+| `AVT(Vt)*sqrt(A)` HV pMOS 8/8 (mV·µm) | 5.3065 | 5.3067 | at least 4.02 | 0.004 %: the same seeds through the changed model code |
+
+Of the checks both runs produce, only the two audit rows change verdict,
+from pass to FAIL: the `*_mismatch.lib` file set and its statistical terms
+are no longer the audited ones.
+
+**What cannot run at v.0.4.0.** The stock suite stops in `passive_mismatch`
+and writes no `sanity-results.json`: `resistor_mismatch` opens
+`resistors_mod_mismatch.lib`, which no longer exists. Upstream moved the
+resistor mismatch into `resistors_mod.lib` (`sw_mman` and
+`nsmm_* = agauss(0, 1, s)` switched by `mm_ok`, which now defaults to 0;
+`1d12af5a`), so the 24 resistor mismatch checks and their 3 known
+deviations, the `gauss(1, 1, s)` ones, have no counterpart yet. The file
+guard skips the 8 `npn13G2` mismatch checks, whose library is gone too: the
+HBT mismatch is now ten parameter terms per wrapper (`is`, `ibei`, `iben`,
+`cje`, `cjc`, `cjcp`, `re`, `rcx`, `rbx`, `tf`) in `sg13g2_hbt_mod.lib`
+(`7b10545e`, `af6b1ebc`). Two stages are new to this PDK.
+`sg13g2_moscap_mod_mismatch.lib` exists, so the MOSCAP mismatch checks run:
+16 checks, SG13CMOS5L's definitions, all pass. `cap_cmomi.lib` exists, so
+the MoM deck is tried and fails, because SG13G2's `cornerCAP.lib` links
+neither MoM library (`Unable to find definition of model xi:cap_cmomi_mod`).
+Net, the candidate reports 276 rows against 295: 266 passed and 2 failed
+checks, and 8 known deviations against 11.
+
+**What adopting v.0.4.0 takes.** Rewriting the resistor and HBT mismatch
+checks against the restructured statistics, with their expectations derived
+from the new files; extending the audit table; leaving the MoM libraries
+out until SG13G2's `cornerCAP.lib` links them; and moving the line
+citations above and in `sanity/ihp_spec.py` that the rewritten libraries
+shifted. The two HV leakage margins in the table shrink by 0.69 and 0.36
+decades.
