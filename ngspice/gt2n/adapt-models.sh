@@ -124,7 +124,7 @@ if grep -nE '^/\*|^\.(LIB|ENDL) |DEVTYPE|^[+](level|VERSION|CAPMOD|COREMOD|FECH|
   fail "HSPICE syntax left in the adapted cards (above)"
 fi
 grep -hE '^\.model ' "$out"/gt2_*_tt.pm | awk '{print $2}' | LC_ALL=C sort > "$tmp/names"
-[ "$(wc -l < "$tmp/names")" = 20 ] || fail "expected 20 model definitions, got $(wc -l < "$tmp/names")"
+[ "$(wc -l < "$tmp/names")" -eq 20 ] || fail "expected 20 model definitions, got $(wc -l < "$tmp/names")"
 LC_ALL=C sort -u "$tmp/names" | cmp -s - "$tmp/names" || fail "duplicate model names in $out"
 LC_ALL=C sort "$tmp/expected" | cmp -s - "$tmp/names" || fail "model names differ from gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_{nmos,pmos}"
 
