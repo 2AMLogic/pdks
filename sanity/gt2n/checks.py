@@ -12,7 +12,7 @@ import tempfile
 
 import predictive
 import reference as ref
-from common import Report, ngspice, read_xy, render, results
+from common import Report, ngspice, render, results
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 MODEL = re.compile(r"(?im)^\.model\s+(\S+)\s+bsimcmg_va")
@@ -98,6 +98,12 @@ def measurements(log):
     return r
 
 
+def rail_sample(inputs, values, rail):
+    """Read a sample at the requested input bias, allowing only roundoff
+    (1 pV versus the deck's 1 mV step). An absent sample is unavailable."""
+    return next((y for x, y in zip(inputs, values) if math.isclose(x, rail, rel_tol=0, abs_tol=1e-12)), math.nan)
+
+
 def inverter(ng, models, osdi, work, w, vt):
     """The transfer curve of gt2_6t_inv_x1 of one card (definitions:
     reference.py): voh, vol, vm, gain, and the supply current at each input
@@ -108,10 +114,14 @@ def inverter(ng, models, osdi, work, w, vt):
                   OSDI=osdi, TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(w, vt), OUT=name)
     ngspice(ng, path, cwd=work)
     vin, vout = read_wave(os.path.join(work, name + ".vtc"))
-    vm = next((x for x, y in zip(vin, vout) if y <= x), math.nan)
-    gain = max(abs((vout[i + 1] - vout[i]) / (vin[i + 1] - vin[i])) for i in range(len(vin) - 1))
-    _, idd = read_xy(os.path.join(work, name + ".idd"))
-    return dict(voh=vout[0], vol=vout[-1], vm=vm, gain=gain, ioff_n=idd[0], ioff_p=idd[-1])
+    voh, vol = rail_sample(vin, vout, 0), rail_sample(vin, vout, ref.VDD)
+    vm = gain = math.nan
+    if math.isfinite(voh) and math.isfinite(vol):
+        vm = next((x for x, y in zip(vin, vout) if y <= x), math.nan)
+        gain = max(abs((vout[i + 1] - vout[i]) / (vin[i + 1] - vin[i])) for i in range(len(vin) - 1))
+    vin_idd, idd = read_wave(os.path.join(work, name + ".idd"))
+    return dict(voh=voh, vol=vol, vm=vm, gain=gain,
+                ioff_n=abs(rail_sample(vin_idd, idd, 0)), ioff_p=abs(rail_sample(vin_idd, idd, ref.VDD)))
 
 
 def read_wave(path):
@@ -292,9 +302,16 @@ def run(prefix, ng):
                 v = inverter(ng, lib, osdi, work, w, vt)
                 data["inv_x1_%s_%s" % (w, vt)] = v
                 name = "inv_x1 %s %s" % (w, vt)
-                rep.check("%s: both rails within %d mV" % (name, ref.VTC_RAIL_TOL * 1e3), "derived",
-                          max(abs(ref.VDD - v["voh"]), abs(v["vol"])), 0, ref.VTC_RAIL_TOL, "V", 1,
-                          "(VOH %.4f, VOL %.4f, VM %.4f V)" % (v["voh"], v["vol"], v["vm"]))
+                rail_samples = (("V(out)", 0, v["voh"]), ("V(out)", ref.VDD, v["vol"]),
+                                ("I(VDD)", 0, v["ioff_n"]), ("I(VDD)", ref.VDD, v["ioff_p"]))
+                missing = ["%s at A=%g V" % (trace, bias) for trace, bias, value in rail_samples
+                           if not math.isfinite(value)]
+                if missing:
+                    rep.check("%s: missing %s" % (name, ", ".join(missing)), "derived", len(missing), 0, 0, "", 1)
+                else:
+                    rep.check("%s: both rails within %d mV" % (name, ref.VTC_RAIL_TOL * 1e3), "derived",
+                              max(abs(ref.VDD - v["voh"]), abs(v["vol"])), 0, ref.VTC_RAIL_TOL, "V", 1,
+                              "(VOH %.4f, VOL %.4f, VM %.4f V)" % (v["voh"], v["vol"], v["vm"]))
                 rep.check("%s: peak gain" % name, "derived", v["gain"], ref.VTC_MIN_GAIN, float("inf"), "", 1)
                 if (w, vt) == ref.CELL:
                     rep.check("%s: switching point" % name, "derived", v["vm"],
