@@ -216,17 +216,31 @@ def noise_deck(ng, work, models, name, bias, deck):
 WIRE_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "wire_elmore.sp")
 
 
+def include_path(path):
+    """A file path as a deck's .include line reads it. ngspice ends an unquoted
+    path at its first space, so an install prefix such as ~/my pdks needs the
+    quotes; a path the caller already quoted is returned as it is."""
+    return path if path[:1] in "'\"" else '"%s"' % path
+
+
 def require_wire_w(ng, wire_inc, work):
     """wire.inc gives `w` no default: a ladder instance without it must stop
-    ngspice. Aborts the run if one simulates instead. Not a Report row, so the
-    per-PDK check counts are unchanged."""
+    ngspice on w_not_given. Aborts the run if one simulates instead, and also
+    if it stops for any other reason (an include that did not resolve, say),
+    so a guard deck that never reached the width cannot pass as a guard.
+    Not a Report row, so the per-PDK check counts are unchanged."""
     deck = os.path.join(work, "wire_no_w.sp")
     with open(deck, "w") as f:
-        f.write(".include %s\nvin in 0 1\nX1 in 0 wire l=100u rsh=1 cpl=1e-10\n.op\n.end\n" % wire_inc)
+        f.write(".include %s\nvin in 0 1\nX1 in 0 wire l=100u rsh=1 cpl=1e-10\n.op\n.end\n" % include_path(wire_inc))
     p = subprocess.run([ng, "-b", "-n", deck], capture_output=True, text=True, cwd=work)
     log = p.stdout + p.stderr
-    if p.returncode == 0 and not re.search(r"^\s*Error|w_not_given", log, re.M):
+    missing_width = "Undefined parameter [w_not_given]"
+    if p.returncode != 0 and missing_width in log.splitlines():
+        return
+    if p.returncode == 0 and not re.search(r"^\s*Error", log, re.M):
         raise SystemExit("wire.inc accepted a ladder with no w; it must be a required parameter")
+    sys.stderr.write(log)
+    raise SystemExit("expected ngspice to fail with '%s' for a ladder with no w (see the log above)" % missing_width)
 
 
 def elmore(ng, wire_inc, work, nseg, e, rsh, L, W, cpl, rs, cl):
@@ -235,8 +249,9 @@ def elmore(ng, wire_inc, work, nseg, e, rsh, L, W, cpl, rs, cl):
     strings (l, w, cpl, rs, cl, tstop); rsh, L, W, cpl, rs, cl are the same
     quantities as numbers, from the caller's reference constants. Closed form:
     rs (C + cl) + R (C / 2 + cl), R = rsh L / W, C = cpl L."""
-    r = results(ngspice(ng, render(WIRE_DECK, work, "wire_elmore_%d" % nseg, WIRE_INC=wire_inc, N=nseg, L=e["l"],
-                                   W=e["w"], RSH=rsh, CPL=e["cpl"], RS=e["rs"], CL=e["cl"], TSTOP=e["tstop"])))
+    r = results(ngspice(ng, render(WIRE_DECK, work, "wire_elmore_%d" % nseg, WIRE_INC=include_path(wire_inc),
+                                   N=nseg, L=e["l"], W=e["w"], RSH=rsh, CPL=e["cpl"], RS=e["rs"],
+                                   CL=e["cl"], TSTOP=e["tstop"])))
     R = rsh * L / W
     C = cpl * L
     return r["elmore"], rs * (C + cl) + R * (C / 2 + cl)
