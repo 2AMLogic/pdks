@@ -19,3 +19,11 @@ OPENVAF_SHA256_macos_x86_64=25df00f3fbf7478b77eebe11ae2e4bc5c929001a3428e221ef87
 # Per-file SHA-256 in tools/bsimcmg107.sha256.
 BSIMCMG_VERSION=107.0.0
 BSIMCMG_URL_BASE=https://raw.githubusercontent.com/CedarEDA/CMC.jl/548cc7aec3fabcc6765b38eaa8ecef1b2630607a/cmc_models/bsimcmg107
+
+# BSIM-CMG 111.2.1 Verilog-A (UC Berkeley BSIM Group), the group's standard
+# release archive, licensed under the Educational Community License 2.0. The
+# archive is verified by its SHA-256, and the eight Verilog-A/include files
+# taken from it per file by tools/bsimcmg111.sha256.
+BSIMCMG111_VERSION=111.2.1
+BSIMCMG111_URL=https://www.bsim.berkeley.edu/BSIMCMG/BSIM-CMG_111.2.1_06062022.tar.gz
+BSIMCMG111_SHA256=39f9ab340b24e51d56488b64b5d689314e0583d111a7c1c297ca0db2e013e266

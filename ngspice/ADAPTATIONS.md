@@ -63,6 +63,25 @@ ASAP5 interconnect (`pdks/asap5/interconnect.csv`, `ngspice/wire.inc`) adapts
 no upstream file: the table is transcribed from the paper's Table 5, and
 `interconnect.inc` is generated from it by `setup.sh`. Nothing to hash.
 
+## BSIM-CMG 111.2.1 Verilog-A (no changes)
+
+Input: the 8 Verilog-A and include files of the BSIM Group's standard release
+`BSIM-CMG_111.2.1_06062022.tar.gz` (`tools/versions.lock`; per-file SHA-256
+in `tools/bsimcmg111.sha256`). `build_bsimcmg111` (`pdks/bsimcmg.sh`)
+compiles them as released: there is no `prepare.sh` and no adapted copy, so
+there is no output hash to record, and `scripts/check-bsimcmg111.sh` verifies
+the compiled sources against the pins. OpenVAF-reloaded v24.0.2mob compiles
+the release without a warning.
+
+| # | Edit the 107 sources need | Why 111.2.1 needs none |
+|---|---|---|
+| B1 | Tag 26 parameters `(*type="instance"*)`. | The release tags them itself. Each parameter is defined through a macro, and the ones for parameters that can be set per device already carry `type = "instance"`: `BPRxx`/`BPIxx` for a parameter that is both a model and an instance one, `IPIxx` for an instance-only integer (`NF`). That covers all 26 of the 107 list, `L`, `NFIN` and `NF` included. |
+| B2 | Write the lower bound of `EOTACC` as `1e-10`. | Already `from[1.0e-10 : inf]` in this release. |
+
+For a deck, the compiled model is selected by its module name, `bsimcmg_va`
+(107: `bsimcmg`), and the polarity parameter is `TYPE`: 1 for n-type, -1 for
+p-type (107: `DEVTYPE`, 1 and 0). The release has no `VERSION` parameter.
+
 ## macOS: OpenVAF-reloaded signature
 
 The macOS release binaries of OpenVAF-reloaded v24.0.2mob carry

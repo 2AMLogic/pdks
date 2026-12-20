@@ -4,6 +4,8 @@ name: ci
 # Linux and macOS. The ngspice build and the compiled BSIM-CMG .osdi are
 # cached, keyed on the lock files and scripts that produce them. On a cache
 # hit, bootstrap.sh sees a matching .bootstrap-stamp and skips the build.
+# The BSIM-CMG 111 .osdi has its own job: uncached, so every run compiles
+# it and loads it into ngspice on both platforms.
 
 on:
   push:
@@ -55,6 +57,36 @@ jobs:
           name: sanity-${{ matrix.pdk }}-${{ matrix.os }}
           path: ~/pdks-ci/${{ matrix.pdk }}/sanity-results.json
           if-no-files-found: ignore
+
+  bsimcmg111:
+    name: BSIM-CMG 111 OSDI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Choose install prefix
+        run: echo "PREFIX=$HOME/pdks-ci" >> "$GITHUB_ENV"
+
+      - name: Cache ngspice build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/pdks-ci/tools/ngspice-47
+          key: ngspice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'bootstrap.sh') }}
+
+      - name: Build the BSIM-CMG 111 OSDI and load it in ngspice
+        run: scripts/check-bsimcmg111.sh --prefix "$PREFIX"
+
+      - name: Re-run reuses the built artifacts through a prefix containing a space
+        shell: bash
+        run: |
+          set -o pipefail
+          ln -s "$PREFIX" "$RUNNER_TEMP/prefix space"
+          scripts/check-bsimcmg111.sh --prefix "$RUNNER_TEMP/prefix space" | tee rerun.log
+          ! grep -E 'fetching and building|fetching \(|compiling to OSDI' rerun.log
 
   site:
     name: site

@@ -64,6 +64,7 @@ PDK needs ngspice settings, a `spiceinit`. Copy that file to
    | ngspice | 47, source release | SHA-256 (`tools/versions.lock`) |
    | OpenVAF-reloaded | v24.0.2mob release binary | SHA-256 per platform |
    | BSIM-CMG Verilog-A (ASAP7, ASAP5) | 107.0.0, CedarEDA/CMC.jl @ `548cc7a` | SHA-256 per file |
+   | BSIM-CMG Verilog-A 111 | 111.2.1, the BSIM Group's release archive | SHA-256 of the archive and per file |
    | each PDK | commit or release asset, see `pdks/<pdk>/README.md` | git commit id or SHA-256 |
 
 3. Builds ngspice with OSDI support and compiles the Verilog-A models the
@@ -553,6 +554,7 @@ Nothing else upstream is committed here: bootstrap downloads it. Notices:
 | ASAP5 r0p4 | `BSD-3-Clause` | the asap5 repository | As ASAP7. Only `LICENSE` and the model cards are fetched; its `docs/` also ship the journal paper. |
 | TR-1um | `Apache-2.0` | model files, docs | Permitted with the licence and notices kept; `LICENSE` and `IP62-LICENSE.txt` are kept verbatim. Corner models are not public, and aren't shipped. |
 | BSIM-CMG 107.0.0 (ASAP7, ASAP5) | none (`LicenseRef-BSIM-CMG`) | Verilog-A and `.osdi` | UC Berkeley grants the right to modify, copy and redistribute, on four conditions: no charge for the UC code itself; acknowledge UC Berkeley; obey US export rules; keep the copyright notice. The header is titled "NONDISCLOSURE STATEMENT", but its text grants these rights. We commit none of it; `prepare.sh` carries only the edits. |
+| BSIM-CMG 111.2.1 | `ECL-2.0` | Verilog-A and `.osdi` | Permitted under ECL-2.0: pass the licence on, mark any file you change, keep the copyright and notice attributions. We commit none of it and `bootstrap.sh` changes nothing in it; the licence and notices are reproduced in [NOTICE](NOTICE). |
 | OpenVAF-reloaded v24.0.2mob | `GPL-3.0-only` | the compiler binary | Redistributing the binary requires offering the source. We don't redistribute it, and we don't publish compiled `.osdi` files. |
 | ngspice 47 | `BSD-3-Clause` (core) plus `LGPL-2.0-or-later`, `MPL-2.0` (`src/osdi`), `GPL-2.0-or-later` (one XSPICE model) and public-domain parts | the simulator | Built locally from the pinned source; not redistributed. |
 
@@ -596,13 +598,14 @@ We surveyed the open PDKs available in October 2026. These were left out:
 
 ```
 bootstrap.sh              one-command setup (core); per-PDK logic in pdks/<pdk>/setup.sh
-tools/                    pinned toolchain (versions.lock, bsimcmg107.sha256)
+tools/                    pinned toolchain (versions.lock, bsimcmg107.sha256, bsimcmg111.sha256)
 pdks/<pdk>/               pins, checksums, upstream LICENSE/NOTICE files, README
 ngspice/                  model-loading glue and ADAPTATIONS.md
 sanity/                   run.py, shared helpers and decks; sanity/<pdk>/ per PDK
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
+scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
 site/                     static web instrument (https://pdks.2amlogic.com)
-.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity and site validation
+.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check and site validation
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later
