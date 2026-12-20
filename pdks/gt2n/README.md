@@ -67,15 +67,35 @@ The cards are a calibrated academic model with no variability data:
 | Authors' recommendation | None stated in the README, which documents a Custom Compiler setup only. |
 | Mismatch | Not modelled. `sanity/predictive.py scan_cards` finds no statistical construct in the ten cards (20 models). `delvtrand` is a fixed threshold shift, the knob the five flavours are made with, not a random draw. No coefficient is estimated. |
 | Noise parameters | None set, so BSIM-CMG 111.2.1's defaults apply: `tnoimod = 0` and `ntnoi = 1.0` for thermal noise, and the release's `ef`, `em`, `noia`, `noib` and `noic` for flicker noise. They are the model's generic values, not extracted for GT2N. |
-| Checks | None yet. |
+| Checks | The card scan: 0 statistical constructs and 0 noise parameters in the ten pinned files, also none of the 111-only ones (`fnmod`, `rnoi*`, `tnoi*`). `.noise` on the `w31` LVT n-FET at Vg = VDD: the flicker slope is −1.00002 against `ef` = 1. At Vds = 0 the drain noise is 0.526 of `4kT·gds`, a known deviation: BSIM-CMG 111.2.1's thermal term takes its charge from the C-V model (`LeffCV`, `coxeff`) while the conductance comes from the I-V model (`Leff`, `cox`), which differ by 2.029 × 0.255 for the n-FET cards (`dlc` = −7.2 nm, `qmtcencv` = 1.54). The level of neither noise is published. |
 
-What the sanity suite checks today is the installation itself, all derived:
-the 20 definitions and their names, a clean simulator log, the four
-evaluated expressions read back from the simulator, the threshold order of
-the five flavours for each width and polarity, the wider sheet conducting
-more, the on-current sign and the on/off ratio, and the default geometry.
-Definitions: `sanity/gt2n/reference.py`. No published device number is
-compared yet.
+## Standard cells and the Liberty libraries
+
+Not installed. Upstream's CDL makes every cell from the card's own devices:
+`gt2_6t_inv_x1` is `MM0 Y A vdd pmos_<VT> W=<13 or 31 nm> L=0.014u M=1` and
+`MM1 Y A vss nmos_<VT> W=<13 or 31 nm> L=0.014u M=1`. The sanity suite
+simulates it, pre-layout:
+
+- The inverter of each of the ten cards reaches both rails within 0.1 mV and
+  has a peak gain of 19 to 43; the `w31` LVT one switches at 0.343 V.
+- A ring of eleven `w31` LVT inverters oscillates at 53.4 GHz: 18.72 ps a
+  period, 0.85 ps a stage.
+
+The Liberty libraries `lib/tt/gt2_6t_<W>_<VT>_tt_0p7v25c.lib` at the pin are
+not fetched (about 1.1 MB each). Their `cell_leakage_power` of
+`gt2_6t_inv_x1` is copied into `sanity/gt2n/reference.py` with each file's
+SHA-256. It is VDD times the n-FET's off-current with the input at 0, and
+reads 0.978× to 1.032× the simulated value over the ten libraries. That is
+outside the 1 % fixed before the comparison was run, so it is the suite's
+second known deviation; its cause is not traced. The libraries' delay, slew
+and pin-capacitance tables are a gap: the printed input capacitance
+(0.469 fF) is twice the two gates' own charge (0.228 fF), and the printed
+delays are 1.4× to 1.5× the schematic cell's, so the characterized netlist
+carries parasitics that are not published.
+
+What the sanity suite checks: 51 derived checks of the installation and of
+the cells above, and the 2 comparisons reported as known deviations.
+Definitions, sources and gaps: `sanity/gt2n/reference.py`.
 
 Please cite the PDK when you publish results that use it. The upstream
 README asks for:

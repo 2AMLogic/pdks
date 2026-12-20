@@ -1,19 +1,24 @@
-"""GT2N sanity checks: the installed TT cards at their nominal bias. Every
-check is derived from the pinned cards (reference.py); no published device
-value is compared yet. Run via sanity/run.py --pdk gt2n.
+"""GT2N sanity checks: the installed TT cards at their nominal bias, the
+inverter of every card, a ring oscillator, noise, and the inverter's leakage
+against the pinned Liberty libraries. Sources, extraction definitions and
+tolerances: reference.py. Run via sanity/run.py --pdk gt2n.
 """
 
+import glob
 import math
 import os
 import re
 import tempfile
 
+import predictive
 import reference as ref
-from common import Report, ngspice, render, results
+from common import Report, ngspice, read_xy, render, results
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 MODEL = re.compile(r"(?im)^\.model\s+(\S+)\s+bsimcmg_va")
 TERM = re.compile(r"([+-]?)(\d+(?:\.\d*)?(?:\*\*[+-]?\d+(?:\.\d*)?)?)")
+# The ten pinned cards as upstream wrote them, under the install prefix.
+CARDS = ("gt2n", "GT2N", "device", "tt", "*.sp")
 
 
 def definitions(models):
@@ -45,6 +50,10 @@ def evaluate(expr):
 def pol(dev):
     """+1 for an n-FET, -1 for a p-FET."""
     return ref.POLARITY[dev.rsplit("_", 1)[1]]
+
+
+def card(w, vt):
+    return "gt2_%s_%s" % (w, vt)
 
 
 def deck(work, header, pre):
@@ -89,13 +98,97 @@ def measurements(log):
     return r
 
 
+def inverter(ng, models, osdi, work, w, vt):
+    """The transfer curve of gt2_6t_inv_x1 of one card (definitions:
+    reference.py): voh, vol, vm, gain, and the supply current at each input
+    rail, the off-current of the device that is off there (the n-FET at
+    vin = 0, the p-FET at vin = VDD)."""
+    out = os.path.join(work, "vtc_%s_%s" % (w, vt))
+    ngspice(ng, render(os.path.join(DECKS, "inverter_vtc.sp"), work, "vtc_%s_%s" % (w, vt),
+                       MODELS=models, OSDI=osdi, TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(w, vt), OUT=out))
+    vin, vout = read_xy(out + ".vtc")
+    vm = next(vin[i] for i in range(len(vin)) if vout[i] <= vin[i])
+    gain = max(abs((vout[i + 1] - vout[i]) / (vin[i + 1] - vin[i])) for i in range(len(vin) - 1))
+    _, idd = read_xy(out + ".idd")
+    return dict(voh=vout[0], vol=vout[-1], vm=vm, gain=gain, ioff_n=idd[0], ioff_p=idd[-1])
+
+
+def read_wave(path):
+    """wrdata output of one vector as signed (x, y) lists."""
+    xs, ys = [], []
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 2:
+                xs.append(float(parts[0]))
+                ys.append(float(parts[1]))
+    return xs, ys
+
+
+def rising(ts, vs, level):
+    """Times at which v rises through level, linear between the two samples."""
+    out = []
+    for i in range(1, len(vs)):
+        if vs[i - 1] < level <= vs[i]:
+            out.append(ts[i - 1] + (level - vs[i - 1]) / (vs[i] - vs[i - 1]) * (ts[i] - ts[i - 1]))
+    return out
+
+
+def ring(ng, models, osdi, work):
+    """Eleven inverters of the example card in a loop (definitions:
+    reference.py): the crossings of VDD/2, the period over RING_CROSSINGS
+    once there are enough of them, and the amplitude. Without them the period
+    is missing (nan) and its checks fail."""
+    out = os.path.join(work, "ring11")
+    ngspice(ng, render(os.path.join(DECKS, "ring11.sp"), work, "ring11", MODELS=models, OSDI=osdi,
+                       TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(*ref.CELL), OUT=out,
+                       TSTEP="%gp" % (ref.RING["tstep"] * 1e12), TSTOP="%gp" % (ref.RING["tstop"] * 1e12)))
+    ts, vs = read_wave(out + ".ring")
+    t = rising(ts, vs, ref.VDD / 2)
+    late = [v for x, v in zip(ts, vs) if x >= ref.RING["tstart"]] or vs
+    r = dict(crossings=len(t), vhigh=max(late), vlow=min(late), period=float("nan"))
+    if len(t) >= max(ref.RING_CROSSINGS):
+        w = [t[k - 1] for k in ref.RING_CROSSINGS]
+        periods = [b - a for a, b in zip(w, w[1:])]
+        r["window"], r["periods"] = w, periods
+        r["period"] = sum(periods) / len(periods)
+        r["freq"], r["stage"] = 1 / r["period"], r["period"] / (2 * ref.RO_STAGES)
+    return r
+
+
+def noise(ng, models, osdi, work):
+    """The noise deck of the example card's n-FET at reference.NOISE_BIAS."""
+    b = ref.NOISE_BIAS
+    path = render(os.path.join(DECKS, "noise.sp"), work, "noise", MODELS=models, OSDI=osdi,
+                  TEMP=ref.TEMP, CARD=card(*ref.CELL), VG=b["vg"], VD=b["vd"],
+                  VGLO=b["vg"] - 0.002, VGHI=b["vg"] + 0.002)
+    return results(ngspice(ng, path, cwd=work))
+
+
+def noise_111(files):
+    """How many of the noise parameters BSIM-CMG 111 has and 107 has not are
+    set in the cards, over comment-free card text as predictive.scan_cards."""
+    pattern = r"(?i)\b(%s)\s*=" % "|".join(ref.NOISE_PARAMS_111)
+    hits = 0
+    for f in files:
+        with open(f, errors="replace") as fh:
+            text = "\n".join(line for line in fh.read().splitlines() if not line.lstrip().startswith("*"))
+        hits += len(re.findall(pattern, text))
+    return hits
+
+
 def run(prefix, ng):
     ngdir = os.path.join(prefix, "gt2n", "ngspice")
     models = os.path.join(ngdir, "models")
+    lib = os.path.join(models, "gt2n.lib")
     osdi = os.path.join(prefix, "tools", "bsimcmg111", "bsimcmg111.osdi")
-    for f in (os.path.join(models, "gt2n.lib"), osdi):
+    cards = sorted(glob.glob(os.path.join(prefix, *CARDS)))
+    for f in (lib, osdi):
         if not os.path.exists(f):
             raise SystemExit("not found: %s (run bootstrap.sh --pdk gt2n)" % f)
+    if len(cards) != len(ref.WIDTHS) * len(ref.FLAVOURS):
+        raise SystemExit("gt2n: expected the ten pinned cards under %s, found %d (run bootstrap.sh --pdk gt2n)"
+                         % (os.path.join(prefix, *CARDS[:-1]), len(cards)))
     rep, data = Report(), {}
     print("GT2N TT, %d C, VDD %.1f V, every card at its own l = %g nm and nfin = %d. "
           "Sources: sanity/gt2n/reference.py\n" % (ref.TEMP, ref.VDD, ref.CARD_L * 1e9, ref.CARD_NFIN))
@@ -111,7 +204,7 @@ def run(prefix, ng):
     data["definitions"] = found
 
     with tempfile.TemporaryDirectory(prefix="gt2n-sanity-") as work:
-        path = deck(work, '.lib "%s" tt' % os.path.join(models, "gt2n.lib"), "pre_osdi '%s'" % osdi)
+        path = deck(work, '.lib "%s" tt' % lib, "pre_osdi '%s'" % osdi)
         log = ngspice(ng, path, cwd=work)
     clean = not re.search(r"Warning|Error|unrecognized", log)
     rep.check("no warning or error in the ngspice log", "derived", float(clean), 1, 1, "", 1)
@@ -135,14 +228,25 @@ def run(prefix, ng):
     # subtracts it, so |Vth| rises from elvt to hvt for each width and polarity.
     for w in ref.WIDTHS:
         for p in ref.POLARITY:
-            vth = [data["gt2_%s_%s_%s" % (w, vt, p)]["vth"] for vt in ref.FLAVOURS]
+            vth = [data[card(w, vt) + "_" + p]["vth"] for vt in ref.FLAVOURS]
             rep.check("%s %s: |Vth| rises elvt < ulvt < lvt < svt < hvt" % (w, p), "derived",
                       float(all(a < b for a, b in zip(vth, vth[1:]))), 1, 1, "", 1,
                       "(%s V)" % " / ".join("%.3f" % v for v in vth))
 
+    # A higher |Vth| means less current at every bias: both currents must
+    # fall from flavour to flavour, read as magnitudes of the signed values.
+    for w in ref.WIDTHS:
+        for p in ref.POLARITY:
+            for key, label, unit, scale in (("ids_on", "on-current", "uA", 1e6),
+                                            ("ids_off", "off-current", "nA", 1e9)):
+                cur = [abs(data[card(w, vt) + "_" + p][key]) for vt in ref.FLAVOURS]
+                rep.check("%s %s: |%s| falls elvt > ulvt > lvt > svt > hvt" % (w, p, label), "derived",
+                          float(all(a > b for a, b in zip(cur, cur[1:]))), 1, 1, "", 1,
+                          "(%s %s)" % (" / ".join("%.4g" % (c * scale) for c in cur), unit))
+
     # Width: the w31 card is the w13 card with a 31 nm sheet for a 13 nm one.
     for p in ref.POLARITY:
-        ratios = [abs(data["gt2_w31_%s_%s" % (vt, p)]["ids_on"]) / abs(data["gt2_w13_%s_%s" % (vt, p)]["ids_on"])
+        ratios = [abs(data[card("w31", vt) + "_" + p]["ids_on"]) / abs(data[card("w13", vt) + "_" + p]["ids_on"])
                   for vt in ref.FLAVOURS]
         rep.check("%s: on-current of w31 above w13, all five flavours" % p, "derived",
                   float(all(x > 1 for x in ratios)), 1, 1, "", 1,
@@ -164,4 +268,93 @@ def run(prefix, ng):
               max(abs(r["nfin_" + d] - ref.CARD_NFIN) for d in (n, pmos)), 0, 0, "", 1,
               "(%g and %g)" % (r["nfin_" + n], r["nfin_" + pmos]))
 
+    # The pinned cards as upstream wrote them: no variability, no noise parameter.
+    print("\nMismatch and noise: the ten pinned cards (reference.py)\n")
+    count, noisy, stat = predictive.scan_cards(cards)
+    extra = noise_111(cards)
+    data["card_scan"] = dict(files=len(cards), models=count, with_noise_params=noisy, statistical=stat,
+                             with_noise_params_111=extra)
+    rep.check("cards: statistical/mismatch parameters", "derived", stat, 0, 0, "", 1,
+              "(%d models in %d files; none, so no Monte Carlo deck)" % (count, len(cards)))
+    rep.check("cards: models setting a noise parameter", "derived", noisy, 0, 0, "", 1,
+              "(%s default to BSIM-CMG 111.2.1's own values)" % "/".join(predictive.NOISE_PARAMS[:6]))
+    rep.check("cards: models setting a BSIM-CMG 111 noise parameter", "derived", extra, 0, 0, "", 1,
+              "(%s and 111's others; 107 has none of them)" % "/".join(ref.NOISE_PARAMS_111[:5]))
+    rep.check("cards: model count", "derived", count, ref.CARD_MODELS, ref.CARD_MODELS, "", 1)
+
+    # Every card's inverter, then the example card's ring oscillator and
+    # n-FET noise.
+    with tempfile.TemporaryDirectory(prefix="gt2n-sanity-") as work:
+        print("\nInverters: the upstream cell gt2_6t_inv_x1 of each card, VDD %.1f V, no load\n" % ref.VDD)
+        for w in ref.WIDTHS:
+            for vt in ref.FLAVOURS:
+                v = inverter(ng, lib, osdi, work, w, vt)
+                data["inv_x1_%s_%s" % (w, vt)] = v
+                name = "inv_x1 %s %s" % (w, vt)
+                rep.check("%s: both rails within %d mV" % (name, ref.VTC_RAIL_TOL * 1e3), "derived",
+                          max(ref.VDD - v["voh"], v["vol"]), -float("inf"), ref.VTC_RAIL_TOL, "V", 1,
+                          "(VOH %.4f, VOL %.4f, VM %.4f V)" % (v["voh"], v["vol"], v["vm"]))
+                rep.check("%s: peak gain" % name, "derived", v["gain"], ref.VTC_MIN_GAIN, float("inf"), "", 1)
+                if (w, vt) == ref.CELL:
+                    rep.check("%s: switching point" % name, "derived", v["vm"],
+                              ref.VDD / 2 - ref.VTC_VM_TOL, ref.VDD / 2 + ref.VTC_VM_TOL, "V", 1,
+                              "(VDD / 2 %+.4f V)" % (v["vm"] - ref.VDD / 2))
+
+        print("\nRing oscillator: eleven %s %s inverters (reference.py)\n" % ref.CELL)
+        g = ring(ng, lib, osdi, work)
+        data["ring11"] = g
+        need = max(ref.RING_CROSSINGS)
+        rep.check("oscillates: rising crossings of VDD/2 up to %.0f ps" % (ref.RING["tstop"] * 1e12),
+                  "derived", g["crossings"], need, float("inf"), "", 1,
+                  "(%d crossings, %d open the window)" % (g["crossings"], need))
+        if "periods" in g:
+            drift = max(abs(t / g["period"] - 1) for t in g["periods"])
+            note = "(window %.1f to %.1f ps, period %.4f ps, %.2f GHz, %.3f ps a stage)" % (
+                g["window"][0] * 1e12, g["window"][-1] * 1e12, g["period"] * 1e12, g["freq"] / 1e9,
+                g["stage"] * 1e12)
+        else:
+            drift, note = g["period"], "(no window: fewer than %d crossings)" % need
+        rep.check("period: five periods agree within 1 %", "derived", drift, 0, ref.RO_PERIOD_TOL, "", 1, note)
+        rep.check("nodes reach both rails within %d mV" % (ref.RO_RAIL_TOL * 1e3), "derived",
+                  max(ref.VDD - g["vhigh"], g["vlow"]), -float("inf"), ref.RO_RAIL_TOL, "V", 1,
+                  "(high %.4f, low %.4f V from %.0f ps on; past the rails through gate-drain coupling)"
+                  % (g["vhigh"], g["vlow"], ref.RING["tstart"] * 1e12))
+
+        print("\nNoise: the %s n-FET at Vg = %.1f V, BSIM-CMG 111.2.1's defaults (reference.py)\n"
+              % (card(*ref.CELL), ref.NOISE_BIAS["vg"]))
+        nz = noise(ng, lib, osdi, work)
+        data["noise"] = nz
+        lo, hi = ref.NYQUIST
+        rep.known("Nyquist S_id/(4kT*gds) at Vds=0", nz["nyquist_ratio"], lo, hi, "", 1,
+                  ref.NYQUIST_KNOWN % "%.3f" % nz["nyquist_ratio"])
+        rep.check("flicker slope 1..100 Hz = -ef", "derived", nz["flicker_slope"],
+                  -ref.EF - ref.FLICKER_SLOPE_TOL, -ref.EF + ref.FLICKER_SLOPE_TOL, "", 1,
+                  "(BSIM-CMG default ef %.1f; cards set none)" % ref.EF)
+        rep.info("thermal gamma (total, 4kT*gamma*gm)", nz["gamma_total"], "", 1, "(information only; no published value)")
+        rep.info("flicker level at 1 Hz (input, V^2/Hz)", nz["sv_input_1Hz_V2"], "V2/Hz", 1,
+                 "(BSIM-CMG default noia/noib/noic, not extracted: gap)")
+
+    # The Liberty libraries' inverter leakage against the simulated cell.
+    print("\nLiberty: cell_leakage_power of gt2_6t_inv_x1 in the ten libraries (reference.py)\n")
+    leak = {}
+    for w in ref.WIDTHS:
+        for vt in ref.FLAVOURS:
+            v, (sha, published_uW) = data["inv_x1_%s_%s" % (w, vt)], ref.LIBERTY_LEAKAGE["%s_%s" % (w, vt)]
+            leak["%s_%s" % (w, vt)] = dict(library_sha256=sha, published_W=published_uW * 1e-6,
+                                           nmos_off_W=ref.VDD * v["ioff_n"], pmos_off_W=ref.VDD * v["ioff_p"])
+    data["liberty_leakage"] = leak
+    ratios = [x["published_W"] / x["nmos_off_W"] for x in leak.values()]
+    span = lambda x: "%.3f to %.3f" % (min(x), max(x))  # noqa: E731
+    rep.known("inv_x1 cell_leakage_power = VDD x n-FET off-current, ten libraries",
+              max(abs(x - 1) for x in ratios), 0, ref.LIBERTY_TOL, "", 1,
+              "(Liberty over simulated %s. The characterization simulator's n-FET off-current differs "
+              "from the pinned card in ngspice, above it for w13 and below for w31; not traced. Of the "
+              "other quiescent currents the p-FET's is %s times the published value and the mean of the "
+              "two %s, so the n-FET's is the one the libraries report)"
+              % (span(ratios), span([x["pmos_off_W"] / x["published_W"] for x in leak.values()]),
+                 span([(x["nmos_off_W"] + x["pmos_off_W"]) / 2 / x["published_W"] for x in leak.values()])))
+
+    print("\nGaps (not estimated):")
+    for gap in ref.GAPS:
+        print("  - " + gap)
     return rep.summary(), data, rep.rows
