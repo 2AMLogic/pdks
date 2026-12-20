@@ -54,7 +54,7 @@ jobs:
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
 
-      - name: Load GT2N from a prefix containing a space
+      - name: Run GT2N with spaces in the install and temporary paths
         if: matrix.pdk == 'gt2n'
         shell: bash
         run: |
@@ -63,6 +63,9 @@ jobs:
           mkdir "$spaced"
           ln -s "$PREFIX/tools" "$spaced/tools"
           ./bootstrap.sh --pdk gt2n --prefix "$spaced"
+          mkdir "$RUNNER_TEMP/gt2n temp"
+          TMPDIR="$RUNNER_TEMP/gt2n temp" python3 sanity/run.py --pdk gt2n --prefix "$spaced" \
+            --json "$spaced/gt2n/sanity-results.json"
 
           # Load the same example through the installed spiceinit, as a user deck would.
           cd "$spaced"
@@ -79,22 +82,57 @@ jobs:
           path: ~/pdks-ci/${{ matrix.pdk }}/sanity-results.json
           if-no-files-found: ignore
 
-      - name: GT2N sanity results hold passing derived checks
+      - name: GT2N sanity results hold passing checks and their documented deviations
         if: matrix.pdk == 'gt2n'
         run: |
+          python3 -m unittest sanity.gt2n.test_card_scan
           python3 - <<'PY'
-          import json, os
-          with open(os.path.expanduser("~/pdks-ci/gt2n/sanity-results.json")) as f:
-              d = json.load(f)
-          checks = d["checks"]
+          import json, math, os
+          from sanity.gt2n.reference import NYQUIST, NYQUIST_MODEL_RATIO
+
+          def invalid_number(token):
+              raise ValueError("invalid JSON number: " + token)
+
+          with open(os.path.join(os.environ["PREFIX"], "gt2n", "sanity-results.json")) as f:
+              d = json.load(f, parse_constant=invalid_number)
+          checks, results = d["checks"], d["results"]
           assert d["pdk"] == "gt2n" and checks, "no checks recorded"
-          bad = [c["check"] for c in checks if not c["ok"]]
+          # A known deviation is reported with its reason, not failed.
+          bad = [c["check"] for c in checks if c["kind"] != "known-deviation" and not c["ok"]]
           assert not bad, "failed: %s" % bad
+          known = [c for c in checks if c["kind"] == "known-deviation"]
+          assert len(known) == 1 and known[0]["check"].startswith("Nyquist "), known
+          assert all(c.get("reason") for c in known), "known deviation without a reason"
           kinds = sorted({c["kind"] for c in checks})
-          assert kinds == ["derived"], kinds
-          devices = [k for k in d["results"] if k.startswith("gt2_")]
+          assert kinds == ["derived", "known-deviation"], kinds
+          devices = [k for k in results if k.startswith("gt2_")]
           assert len(devices) == 20, len(devices)
-          print("%d checks, all ok and %s; %d devices recorded" % (len(checks), ", ".join(kinds), len(devices)))
+          assert all(set(results[k]) == {"ids_on", "ids_off", "vth"} for k in devices), "device record fields"
+          cells = [k for k in results if k.startswith("inv_x1_")]
+          assert len(cells) == 10, len(cells)
+          scan = results["card_scan"]
+          assert scan["files"] == 10 and scan["models"] == 20, scan
+          assert scan["statistical"] == 0, scan
+          assert scan["with_noise_params"] == 0 and scan["with_noise_params_111"] == 0, scan
+          ring = results["ring11"]
+          assert len(ring["periods"]) == 5 and ring["period"] > 0, ring
+          noise = results["noise"]
+          assert {"nyquist_ratio", "flicker_slope", "normalized_total_1MHz"} <= set(noise), noise
+          ratio = noise["nyquist_ratio"]
+          assert type(ratio) in (int, float) and math.isfinite(ratio), noise
+          lo, hi = NYQUIST
+          assert lo * NYQUIST_MODEL_RATIO <= ratio <= hi * NYQUIST_MODEL_RATIO, noise
+          assert known[0]["value"] == ratio, known
+          leak = results["liberty_leakage"]
+          assert len(leak) == 10, len(leak)
+          fields = {"library_sha256", "published_W", "nmos_off_W", "pmos_off_W"}
+          assert all(set(v) == fields and len(v["library_sha256"]) == 64 for v in leak.values()), leak
+          gaps = results["gaps"]
+          assert any("Liberty leakage" in g for g in gaps), gaps
+          assert any("mismatch" in g for g in gaps) and any("interconnect" in g for g in gaps), gaps
+          print("%d checks: %d derived rows ok, %d known deviation(s); %d devices, %d inverters, ring, "
+                "noise, card scan, Liberty leakage and %d gaps recorded"
+                % (len(checks), len(checks) - len(known), len(known), len(devices), len(cells), len(gaps)))
           PY
 
   bsimcmg111:

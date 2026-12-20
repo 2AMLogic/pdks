@@ -5,11 +5,13 @@
 
 Each PDK's decks, reference values (with sources) and checks live in
 sanity/<pdk>/. Exit status 0 when every check passes, 1 otherwise.
+In JSON, a null limit is unbounded and a null measurement is unavailable.
 """
 
 import argparse
 import importlib.util
 import json
+import math
 import os
 import sys
 
@@ -28,6 +30,17 @@ def load(pdk):
     return mod
 
 
+def json_numbers(value):
+    """Represent unbounded limits and unavailable numeric results as JSON null."""
+    if isinstance(value, dict):
+        return {k: json_numbers(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_numbers(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pdk", required=True)
@@ -41,7 +54,8 @@ def main():
     status, data, rows = load(a.pdk).run(prefix, ngspice)
     if a.json:
         with open(a.json, "w") as f:
-            json.dump(dict(pdk=a.pdk, results=data, checks=rows), f, indent=1)
+            payload = dict(pdk=a.pdk, results=data, checks=rows)
+            json.dump(json_numbers(payload), f, indent=1, allow_nan=False)
     return status
 
 

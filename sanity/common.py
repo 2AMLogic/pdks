@@ -131,7 +131,7 @@ class Report:
         print("%-4s %-38s %-9s %10s %-6s  %s" % ("--", name, "info", "%.4g" % (value * scale), unit, note))
 
     def check(self, name, kind, value, lo, hi, unit, scale, note=""):
-        ok = lo <= value <= hi
+        ok = math.isfinite(value) and lo <= value <= hi
         self.failed += not ok
         self.rows.append(dict(check=name, kind=kind, value=value, lo=lo, hi=hi, unit=unit, ok=ok))
         fmt = lambda x: "%.4g" % (x * scale)  # noqa: E731
