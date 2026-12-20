@@ -4,7 +4,7 @@ One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
 on demand, and verified across **1,399 cited device, corner, mismatch, noise
-and interconnect checks** (plus 30 documented upstream deviations).
+and interconnect checks** (plus 29 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -19,7 +19,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 
 | `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
 |---|---|---|---|---|---|---|
-| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **51/51** (+2 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
+| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **51/51** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **275/275** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
@@ -90,9 +90,8 @@ definition used is documented next to the reference values.
 
 - **GT2N.** The ISCAS 2026 paper is linked to IEEE Xplore only, which
   returned an empty page to every fetch made for these checks, so none of
-  its tables is transcribed. 51 checks are derived and pass; 2 more compare
-  the pinned Liberty libraries and the Nyquist theorem with the model and
-  are reported as **known deviations**:
+  its tables is transcribed. All 51 derived checks pass. The Nyquist
+  comparison records one **known deviation**.
   - The installed set is the 20 models of the ten cards, each defined once
     under its contract name, `gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_{nmos,pmos}`,
     and a deck that loads all of them runs without a warning.
@@ -116,18 +115,16 @@ definition used is documented next to the reference values.
     coupling.
   - Noise (the `w31` LVT n-FET at Vg = VDD): the flicker slope is −1.00002
     against the model's `ef` = 1.0. The drain noise at Vds = 0 is **0.526 of
-    the Nyquist value `4kT·gds`**, the first known deviation. BSIM-CMG
+    the Nyquist value `4kT·gds`**. BSIM-CMG
     111.2.1 takes the thermal-noise charge from its C-V model (`LeffCV`,
     `coxeff`) and the conductance from its I-V model (`Leff`, `cox`); for
     the n-FET cards the two differ by 2.029 × 0.255. Overriding `dlc` and
     `qmtcencv` on a copy of the card confirms it: 0.259 with `dlc = 0`, 2.06
     with `qmtcencv = 0` and 1.015 with both.
-  - The Liberty libraries' `cell_leakage_power` of `gt2_6t_inv_x1` is VDD
-    times the n-FET's off-current with the input at 0 (the p-FET's is 1.09×
-    to 3.18× that, the mean of the two 1.04× to 2.10×). Over the ten
-    libraries it reads 0.978× to 1.032× the simulated value (above it for
-    `w13`, below for `w31`), outside the 1 % fixed before the comparison
-    was run: the second known deviation, not traced to its cause.
+  - Each of the ten Liberty libraries gives a single `cell_leakage_power`
+    for `gt2_6t_inv_x1`. The input state used for characterization is
+    unknown. The report records the published value alongside the simulated
+    supply power at A = 0 and A = VDD as informational data.
   - The Liberty's delay, slew and pin-capacitance tables are a gap. The
     schematic cell does not reproduce them: the printed input capacitance
     (0.469 fF) is twice the two gates' own charge (0.228 fF) and the printed

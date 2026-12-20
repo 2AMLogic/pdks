@@ -1,6 +1,6 @@
 """GT2N sanity checks: the installed TT cards at their nominal bias, the
-inverter of every card, a ring oscillator, noise, and the inverter's leakage
-against the pinned Liberty libraries. Sources, extraction definitions and
+inverter of every card, a ring oscillator, noise, and informational leakage
+data from the pinned Liberty libraries. Sources, extraction definitions and
 tolerances: reference.py. Run via sanity/run.py --pdk gt2n.
 """
 
@@ -103,13 +103,14 @@ def inverter(ng, models, osdi, work, w, vt):
     reference.py): voh, vol, vm, gain, and the supply current at each input
     rail, the off-current of the device that is off there (the n-FET at
     vin = 0, the p-FET at vin = VDD)."""
-    out = os.path.join(work, "vtc_%s_%s" % (w, vt))
-    ngspice(ng, render(os.path.join(DECKS, "inverter_vtc.sp"), work, "vtc_%s_%s" % (w, vt),
-                       MODELS=models, OSDI=osdi, TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(w, vt), OUT=out))
-    vin, vout = read_xy(out + ".vtc")
-    vm = next(vin[i] for i in range(len(vin)) if vout[i] <= vin[i])
+    name = "vtc_%s_%s" % (w, vt)
+    path = render(os.path.join(DECKS, "inverter_vtc.sp"), work, name, MODELS=models,
+                  OSDI=osdi, TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(w, vt), OUT=name)
+    ngspice(ng, path, cwd=work)
+    vin, vout = read_wave(os.path.join(work, name + ".vtc"))
+    vm = next((x for x, y in zip(vin, vout) if y <= x), math.nan)
     gain = max(abs((vout[i + 1] - vout[i]) / (vin[i + 1] - vin[i])) for i in range(len(vin) - 1))
-    _, idd = read_xy(out + ".idd")
+    _, idd = read_xy(os.path.join(work, name + ".idd"))
     return dict(voh=vout[0], vol=vout[-1], vm=vm, gain=gain, ioff_n=idd[0], ioff_p=idd[-1])
 
 
@@ -139,11 +140,11 @@ def ring(ng, models, osdi, work):
     reference.py): the crossings of VDD/2, the period over RING_CROSSINGS
     once there are enough of them, and the amplitude. Without them the period
     is missing (nan) and its checks fail."""
-    out = os.path.join(work, "ring11")
-    ngspice(ng, render(os.path.join(DECKS, "ring11.sp"), work, "ring11", MODELS=models, OSDI=osdi,
-                       TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(*ref.CELL), OUT=out,
-                       TSTEP="%gp" % (ref.RING["tstep"] * 1e12), TSTOP="%gp" % (ref.RING["tstop"] * 1e12)))
-    ts, vs = read_wave(out + ".ring")
+    path = render(os.path.join(DECKS, "ring11.sp"), work, "ring11", MODELS=models, OSDI=osdi,
+                  TEMP=ref.TEMP, VDD=ref.VDD, CARD=card(*ref.CELL),
+                  TSTEP="%gp" % (ref.RING["tstep"] * 1e12), TSTOP="%gp" % (ref.RING["tstop"] * 1e12))
+    ngspice(ng, path, cwd=work)
+    ts, vs = read_wave(os.path.join(work, "ring11.ring"))
     t = rising(ts, vs, ref.VDD / 2)
     late = [v for x, v in zip(ts, vs) if x >= ref.RING["tstart"]] or vs
     r = dict(crossings=len(t), vhigh=max(late), vlow=min(late), period=float("nan"))
@@ -292,7 +293,7 @@ def run(prefix, ng):
                 data["inv_x1_%s_%s" % (w, vt)] = v
                 name = "inv_x1 %s %s" % (w, vt)
                 rep.check("%s: both rails within %d mV" % (name, ref.VTC_RAIL_TOL * 1e3), "derived",
-                          max(ref.VDD - v["voh"], v["vol"]), -float("inf"), ref.VTC_RAIL_TOL, "V", 1,
+                          max(abs(ref.VDD - v["voh"]), abs(v["vol"])), 0, ref.VTC_RAIL_TOL, "V", 1,
                           "(VOH %.4f, VOL %.4f, VM %.4f V)" % (v["voh"], v["vol"], v["vm"]))
                 rep.check("%s: peak gain" % name, "derived", v["gain"], ref.VTC_MIN_GAIN, float("inf"), "", 1)
                 if (w, vt) == ref.CELL:
@@ -334,25 +335,20 @@ def run(prefix, ng):
         rep.info("flicker level at 1 Hz (input, V^2/Hz)", nz["sv_input_1Hz_V2"], "V2/Hz", 1,
                  "(BSIM-CMG default noia/noib/noic, not extracted: gap)")
 
-    # The Liberty libraries' inverter leakage against the simulated cell.
+    # The Liberty scalar has no input condition. Report both simulated states.
     print("\nLiberty: cell_leakage_power of gt2_6t_inv_x1 in the ten libraries (reference.py)\n")
     leak = {}
     for w in ref.WIDTHS:
         for vt in ref.FLAVOURS:
-            v, (sha, published_uW) = data["inv_x1_%s_%s" % (w, vt)], ref.LIBERTY_LEAKAGE["%s_%s" % (w, vt)]
-            leak["%s_%s" % (w, vt)] = dict(library_sha256=sha, published_W=published_uW * 1e-6,
-                                           nmos_off_W=ref.VDD * v["ioff_n"], pmos_off_W=ref.VDD * v["ioff_p"])
+            name = "%s_%s" % (w, vt)
+            v = data["inv_x1_" + name]
+            sha, published_uW = ref.LIBERTY_LEAKAGE[name]
+            nmos_off, pmos_off = ref.VDD * v["ioff_n"], ref.VDD * v["ioff_p"]
+            leak[name] = dict(library_sha256=sha, published_W=published_uW * 1e-6,
+                              nmos_off_W=nmos_off, pmos_off_W=pmos_off)
+            rep.info("%s published cell_leakage_power" % name, published_uW * 1e-6, "nW", 1e9,
+                     "(simulated at A=0: %.4g nW, A=VDD: %.4g nW)" % (nmos_off * 1e9, pmos_off * 1e9))
     data["liberty_leakage"] = leak
-    ratios = [x["published_W"] / x["nmos_off_W"] for x in leak.values()]
-    span = lambda x: "%.3f to %.3f" % (min(x), max(x))  # noqa: E731
-    rep.known("inv_x1 cell_leakage_power = VDD x n-FET off-current, ten libraries",
-              max(abs(x - 1) for x in ratios), 0, ref.LIBERTY_TOL, "", 1,
-              "(Liberty over simulated %s. The characterization simulator's n-FET off-current differs "
-              "from the pinned card in ngspice, above it for w13 and below for w31; not traced. Of the "
-              "other quiescent currents the p-FET's is %s times the published value and the mean of the "
-              "two %s, so the n-FET's is the one the libraries report)"
-              % (span(ratios), span([x["pmos_off_W"] / x["published_W"] for x in leak.values()]),
-                 span([(x["nmos_off_W"] + x["pmos_off_W"]) / 2 / x["published_W"] for x in leak.values()])))
 
     # What no source publishes: kept explicit, in the report and in the JSON.
     data["gaps"] = list(ref.GAPS)

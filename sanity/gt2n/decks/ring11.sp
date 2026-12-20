@@ -28,6 +28,6 @@ X11 n11 n1  vdd inv
 .control
 pre_osdi '@OSDI@'
 tran @TSTEP@ @TSTOP@ @TSTEP@ uic
-wrdata @OUT@.ring v(n1)
+wrdata ring11.ring v(n1)
 .endc
 .end

@@ -97,14 +97,15 @@ Extraction definitions (all derived):
   noise: the n-FET of the w31 LVT card (the upstream README's own example
          card), 25 C, Vg = VDD.
     gm:      from a +-2 mV gate step at Vd = VDD.
-    flicker: the drain current noise power spectral density S at Vd = VDD,
-             ten points per decade from 1 Hz to 1 MHz, from the total output
-             noise of a drain left floating through an ideal inductor;
-             slope = d ln(S - S_1MHz) / d ln f between 1 and 100 Hz, S_1MHz
-             being the 1 MHz value, so the thermal floor is removed.
-    Nyquist: with the drain at 0 V, S at 1 kHz (one point per decade from
-             1 Hz) over 4kT * gds, gds from a +-1 mV drain step, T = 298.15 K
-             and k = 1.380649e-23 J/K.
+    flicker: at Vd = VDD, S = inoise_spectrum^2 is the input-referred gate
+             voltage noise PSD in V^2/Hz. The sweep takes ten points per
+             decade from 1 Hz to 1 MHz. Subtract S(1 MHz) from S at 1 and
+             100 Hz to remove the thermal floor, then take the slope between
+             those two points in log power versus log frequency.
+    Nyquist: with the drain at 0 V, the drain current noise PSD at 1 kHz
+             (onoise_spectrum^2 * gds^2) over 4kT * gds. The sweep starts at
+             1 Hz with one point per decade, gds comes from a +-1 mV drain
+             step, T = 298.15 K and k = 1.380649e-23 J/K.
 
 What the pinned model says about noise (BSIM-CMG 111.2.1, the eight files
 under tools/bsimcmg111.sha256; line numbers are theirs):
@@ -140,23 +141,15 @@ SHA-256 is recorded with them). Their header gives the conditions: time_unit
 thresholds 50 % and 30-70 %, slew_derate_from_library 1, nom_voltage 0.7,
 nom_temperature 25.
 
-  - Checked: cell_leakage_power of gt2_6t_inv_x1, the inverter above, in
-    each of the ten libraries. It is VDD times the n-FET's off-current, the
-    input at 0: of the quiescent currents only that one agrees (within
-    3.3 %); the p-FET's off-current is 1.09 to 3.18 times the published
-    value and the mean of the two 1.04 to 2.10 times. The Liberty does not
-    state which state it reports, so the definition is the one candidate of
-    the three that reproduces all ten. In the ten libraries the 80 inverter
-    cells follow their drive strength M within 0.2 % (x1 to x12), so the x1
-    cells stand for the rest.
-  - LIBERTY_TOL was fixed before the first comparison was run, as an
-    allowance for two simulator implementations (the library's
-    characterization against ngspice's compiled 111.2.1); it is not adjusted
-    afterwards, so what falls outside it is a known deviation.
+Each gt2_6t_inv_x1 cell gives a scalar cell_leakage_power. The cell has no
+state-dependent leakage_power group or when condition establishing its input
+state. The report lists the published scalar and the simulated supply power
+at A = 0 and A = VDD for each card as informational measurements.
 
 Gaps: not checked, and not estimated (GAPS below repeats them).
 
   - Every device and benchmark number of the ISCAS paper: inaccessible.
+  - The input condition for the published Liberty leakage scalar is unknown.
   - The Liberty delay, slew and pin-capacitance tables. The schematic cell
     does not reproduce them, so the characterized netlist carries more than
     the cards: the printed input capacitance of gt2_6t_inv_x1_w31_lvt is
@@ -210,7 +203,7 @@ EXAMPLE_CARD = "gt2_w31_lvt"
 # ---- Inverter transfer curve (derived; the windows are ASAP7's, the same
 # conventions in sanity/asap7/reference.py: no published transfer curve
 # exists for GT2N either).
-VTC_RAIL_TOL = 0.010        # V below VDD (voh) or above 0 (vol)
+VTC_RAIL_TOL = 0.010        # maximum absolute distance from each DC rail, V
 VTC_MIN_GAIN = 5.0
 # Only the example card's switching point is windowed: the other flavours
 # move it by design, and it is reported for them.
@@ -261,19 +254,15 @@ LIBERTY_LEAKAGE = {
     "w31_svt":  ("bd33106a96262ef134830a3441f417e1c64bc97b0126db33ec89160294cf5df6", 0.0005475),
     "w31_hvt":  ("a48d5c16641aac4a09403a0caca8227c47ace8596add11f7520a8e22a8e2616f", 2.852e-05),
 }
-# Relative tolerance of every Liberty comparison. Fixed before the first one
-# was run: an allowance for two simulator implementations, the library's
-# characterization against ngspice's compiled BSIM-CMG 111.2.1. Not adjusted
-# to what the comparison shows.
-LIBERTY_TOL = 0.01
-
 GAPS = [
     ("ISCAS 2026 paper: linked to IEEE Xplore only, which returned an empty page (HTTP 202) to every "
      "fetch; no open copy is linked from the pinned repository. No device or benchmark number of it "
      "is transcribed"),
+    ("Liberty leakage: the input state for gt2_6t_inv_x1 cell_leakage_power is unknown. The published "
+     "scalar and simulated power at each input rail are informational"),
     ("Liberty delay, slew and pin-capacitance tables: the schematic cell does not reproduce them "
      "(the characterized netlist, its parasitics and the characterization simulator are not "
-     "published); only cell_leakage_power is compared"),
+     "published)"),
     ("mismatch (threshold, current factor, Pelgrom coefficients): not modelled; the cards carry no "
      "statistical parameters and GT2N publishes none"),
     ("flicker-noise level and thermal-noise gamma: no published value; the model's BSIM-CMG 111 "

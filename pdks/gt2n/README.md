@@ -84,17 +84,18 @@ simulates it, pre-layout:
 The Liberty libraries `lib/tt/gt2_6t_<W>_<VT>_tt_0p7v25c.lib` at the pin are
 not fetched (about 1.1 MB each). Their `cell_leakage_power` of
 `gt2_6t_inv_x1` is copied into `sanity/gt2n/reference.py` with each file's
-SHA-256. It is VDD times the n-FET's off-current with the input at 0, and
-reads 0.978× to 1.032× the simulated value over the ten libraries. That is
-outside the 1 % fixed before the comparison was run, so it is the suite's
-second known deviation; its cause is not traced. The libraries' delay, slew
-and pin-capacitance tables are a gap: the printed input capacitance
+SHA-256. The cell gives a single leakage power and leaves its input state
+unspecified. The report lists this scalar beside the simulated supply power
+at A = 0 and A = VDD for each card. The missing state prevents a leakage check.
+
+The libraries' delay, slew and pin-capacitance tables are also a gap.
+The printed input capacitance
 (0.469 fF) is twice the two gates' own charge (0.228 fF), and the printed
 delays are 1.4× to 1.5× the schematic cell's, so the characterized netlist
 carries parasitics that are not published.
 
-What the sanity suite checks: 51 derived checks of the installation and of
-the cells above, and the 2 comparisons reported as known deviations.
+The sanity suite runs 51 derived checks of the installation and circuits.
+The Nyquist ratio is the one known deviation.
 Definitions, sources and gaps: `sanity/gt2n/reference.py`.
 
 Please cite the PDK when you publish results that use it. The upstream

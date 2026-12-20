@@ -54,7 +54,7 @@ jobs:
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
 
-      - name: Load GT2N from a prefix containing a space
+      - name: Run GT2N with spaces in the install and temporary paths
         if: matrix.pdk == 'gt2n'
         shell: bash
         run: |
@@ -63,6 +63,9 @@ jobs:
           mkdir "$spaced"
           ln -s "$PREFIX/tools" "$spaced/tools"
           ./bootstrap.sh --pdk gt2n --prefix "$spaced"
+          mkdir "$RUNNER_TEMP/gt2n temp"
+          TMPDIR="$RUNNER_TEMP/gt2n temp" python3 sanity/run.py --pdk gt2n --prefix "$spaced" \
+            --json "$spaced/gt2n/sanity-results.json"
 
           # Load the same example through the installed spiceinit, as a user deck would.
           cd "$spaced"
@@ -84,12 +87,16 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
+          def invalid_number(token):
+              raise ValueError("invalid JSON number: " + token)
+
           with open(os.path.expanduser("~/pdks-ci/gt2n/sanity-results.json")) as f:
-              d = json.load(f)
+              d = json.load(f, parse_constant=invalid_number)
           checks, results = d["checks"], d["results"]
           assert d["pdk"] == "gt2n" and checks, "no checks recorded"
           # A known deviation is reported with its reason, not failed.
           known = [c for c in checks if c["kind"] == "known-deviation"]
+          assert len(known) == 1 and known[0]["check"].startswith("Nyquist "), known
           assert all(c.get("reason") for c in known), "known deviation without a reason"
           bad = [c["check"] for c in checks if c["kind"] != "known-deviation" and not c["ok"]]
           assert not bad, "failed: %s" % bad
@@ -113,6 +120,7 @@ jobs:
           fields = {"library_sha256", "published_W", "nmos_off_W", "pmos_off_W"}
           assert all(set(v) == fields and len(v["library_sha256"]) == 64 for v in leak.values()), leak
           gaps = results["gaps"]
+          assert any("Liberty leakage" in g for g in gaps), gaps
           assert any("mismatch" in g for g in gaps) and any("interconnect" in g for g in gaps), gaps
           print("%d checks: %d derived rows ok, %d known deviation(s); %d devices, %d inverters, ring, "
                 "noise, card scan, Liberty leakage and %d gaps recorded"
