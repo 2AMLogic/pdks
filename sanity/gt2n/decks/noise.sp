@@ -20,8 +20,8 @@
 *
 * Results (RESULT lines):
 *  - gm_S, id_A: from a +-2 mV gate step at the bias point
-*  - gamma_total: the total drain current noise as 4kT*gamma*gm, read at
-*    1 MHz (flicker is negligible there)
+*  - normalized_total_1MHz: total input-referred PSD at 1 MHz times
+*    gm/(4kT), including flicker noise
 *  - sv_input_1Hz_V2, sv_input_1MHz_V2: input-referred noise, V^2/Hz
 *  - flicker_slope: d log (S - S_1MHz) / d log f between 1 and 100 Hz (the
 *    model's ef gives -ef)
@@ -47,16 +47,15 @@ noise v(d) vg dec 10 1 1e6 1
 setplot noise1
 let gm=$gms
 let s=inoise_spectrum^2
-let gam=s*gm/kt4
 let nf=length(frequency)-1
-let gam_k=gam[nf]
 let svf=s-s[nf]
 let slope=(ln(svf[20])-ln(svf[0]))/(ln(frequency[20])-ln(frequency[0]))
 let s1=s[0]
 let s6=s[nf]
+let normalized=s6*gm/kt4
 echo RESULT gm_S $gms
 echo RESULT id_A $ids
-echo RESULT gamma_total $&gam_k
+echo RESULT normalized_total_1MHz $&normalized
 echo RESULT sv_input_1Hz_V2 $&s1
 echo RESULT sv_input_1MHz_V2 $&s6
 echo RESULT flicker_slope $&slope

@@ -114,7 +114,9 @@ definition used is documented next to the reference values.
     reach both rails and overshoot them by 37 to 50 mV through gate-drain
     coupling.
   - Noise (the `w31` LVT n-FET at Vg = VDD): the flicker slope is −1.00002
-    against the model's `ef` = 1.0. The drain noise at Vds = 0 is **0.526 of
+    against the model's `ef` = 1.0. At Vds = VDD the 1 MHz sample includes
+    flicker noise, so the thermal coefficient remains undetermined. The
+    drain noise at Vds = 0 is **0.526 of
     the Nyquist value `4kT·gds`**. BSIM-CMG
     111.2.1 takes the thermal-noise charge from its C-V model (`LeffCV`,
     `coxeff`) and the conductance from its I-V model (`Leff`, `cox`); for

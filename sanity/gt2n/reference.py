@@ -100,8 +100,10 @@ Extraction definitions (all derived):
     flicker: at Vd = VDD, S = inoise_spectrum^2 is the input-referred gate
              voltage noise PSD in V^2/Hz. The sweep takes ten points per
              decade from 1 Hz to 1 MHz. Subtract S(1 MHz) from S at 1 and
-             100 Hz to remove the thermal floor, then take the slope between
-             those two points in log power versus log frequency.
+             100 Hz, then take the slope between those two differences in
+             log power versus log frequency. S(1 MHz) still includes flicker
+             noise. The reported dimensionless total at 1 MHz is
+             S(1 MHz) * gm / (4kT).
     Nyquist: with the drain at 0 V, the drain current noise PSD at 1 kHz
              (onoise_spectrum^2 * gds^2) over 4kT * gds. The sweep starts at
              1 Hz with one point per decade, gds comes from a +-1 mV drain
@@ -161,8 +163,8 @@ Gaps: not checked, and not estimated (GAPS below repeats them).
     at 0.3916 pF they are 1029 and 1105 ps against 702 and 753. The
     characterized netlist, its parasitics and the characterization simulator
     are not published, so none of it is a comparison.
-  - The flicker-noise level: no published value; the model's defaults are
-    printed as information only.
+  - GT2N publishes neither a flicker-noise level nor a thermal-noise
+    coefficient. The finite-bias sweep measures their combined noise.
   - Mismatch: no statistical parameter, so nothing to sweep.
   - Interconnect: no RC table is transcribed into this install (upstream's
     qrc/GT2.ict has geometry and resistivity, no capacitance).
@@ -227,10 +229,12 @@ FLICKER_SLOPE_TOL = 0.01    # the model term is exactly f**-ef; allowance is num
 # be met by this card, so the comparison is reported as a known deviation
 # against that window.
 NYQUIST = (0.98, 1.02)
+# For the documented deviation, apply the same relative window to the
+# pinned card's equilibrium prediction, (LeffCV / Leff) * (coxeff / cox).
+NYQUIST_MODEL_RATIO = (28.4 / 14) * 0.255
 NYQUIST_KNOWN = ("BSIM-CMG 111.2.1 takes the thermal-noise charge from the C-V model "
-                 "(LeffCV, coxeff) and the conductance from the I-V model (Leff, cox): "
-                 "%s of 4kT*gds is the model's own value for an n-FET card with dlc = -7.2 nm "
-                 "and qmtcencv = 1.54, not an error of the install (reference.py)")
+                 "(LeffCV, coxeff) and the conductance from the I-V model (Leff, cox). "
+                 "For this n-FET card the model predicts about 0.52 of 4kT*gds (reference.py)")
 CARD_MODELS = 20
 # Noise parameters that BSIM-CMG 111 has and 107 has not; the shared scan in
 # sanity/predictive.py covers the 107 names (noia, noib, noic, ntnoi, ef, em,
@@ -265,8 +269,8 @@ GAPS = [
      "published)"),
     ("mismatch (threshold, current factor, Pelgrom coefficients): not modelled; the cards carry no "
      "statistical parameters and GT2N publishes none"),
-    ("flicker-noise level and thermal-noise gamma: no published value; the model's BSIM-CMG 111 "
-     "defaults are printed as information only"),
+    ("GT2N publishes neither a flicker-noise level nor a thermal-noise coefficient. The simulated "
+     "total at 1 MHz includes flicker, so the thermal coefficient remains undetermined"),
     ("interconnect: no RC table is transcribed into this install (upstream's qrc/GT2.ict has "
      "geometry and resistivity, no capacitance), so there is no wire model"),
 ]

@@ -326,13 +326,18 @@ def run(prefix, ng):
         nz = noise(ng, lib, osdi, work)
         data["noise"] = nz
         lo, hi = ref.NYQUIST
-        rep.known("Nyquist S_id/(4kT*gds) at Vds=0", nz["nyquist_ratio"], lo, hi, "", 1,
-                  ref.NYQUIST_KNOWN % "%.3f" % nz["nyquist_ratio"])
+        name = "Nyquist S_id/(4kT*gds) at Vds=0"
+        ratio = nz.setdefault("nyquist_ratio", math.nan)
+        if lo * ref.NYQUIST_MODEL_RATIO <= ratio <= hi * ref.NYQUIST_MODEL_RATIO:
+            rep.known(name, ratio, lo, hi, "", 1, ref.NYQUIST_KNOWN)
+        else:
+            rep.check(name, "derived", ratio, lo, hi, "", 1)
         rep.check("flicker slope 1..100 Hz = -ef", "derived", nz["flicker_slope"],
                   -ref.EF - ref.FLICKER_SLOPE_TOL, -ref.EF + ref.FLICKER_SLOPE_TOL, "", 1,
                   "(BSIM-CMG default ef %.1f; cards set none)" % ref.EF)
-        rep.info("thermal gamma (total, 4kT*gamma*gm)", nz["gamma_total"], "", 1, "(information only; no published value)")
-        rep.info("flicker level at 1 Hz (input, V^2/Hz)", nz["sv_input_1Hz_V2"], "V2/Hz", 1,
+        rep.info("total normalized noise at 1 MHz", nz["normalized_total_1MHz"], "", 1,
+                 "(input PSD * gm / (4kT), includes flicker)")
+        rep.info("total input noise PSD at 1 Hz", nz["sv_input_1Hz_V2"], "V2/Hz", 1,
                  "(BSIM-CMG default noia/noib/noic, not extracted: gap)")
 
     # The Liberty scalar has no input condition. Report both simulated states.
