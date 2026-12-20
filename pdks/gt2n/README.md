@@ -26,15 +26,19 @@ Bootstrap installs the adapted cards in `<prefix>/gt2n/ngspice/models/`, and
 - without geometry parameters it is the card's own device: `l = 14 nm` and
   `nfin = 3`, a stack of three 5 nm sheets.
 
-Read off the ten cards at the pin:
+The ten pinned cards differ by width, threshold flavour and polarity.
 
-- the two widths differ in `hfin` only, the sheet width: 13 nm and 31 nm;
-- the five threshold flavours differ in `delvtrand` only. BSIM-CMG 111
-  subtracts it from the threshold, so `elvt` has the lowest |Vth| and `hvt`
+- At fixed polarity and threshold flavour, only the sheet width `hfin`
+  changes between `w13` (13 nm) and `w31` (31 nm).
+- At fixed polarity and width, only `delvtrand` changes across the five
+  threshold flavours. BSIM-CMG 111 subtracts it from the threshold,
+  so `elvt` has the lowest |Vth| and `hvt`
   the highest, the order the upstream README gives ("HVT > SVT > LVT >
-  ULVT > ELVT");
-- every other parameter is shared, and the p-FET card sets `chargewf = 0`,
-  the model's default, besides.
+  ULVT > ELVT").
+- Only the p-FET card sets `chargewf = 0`, the model's default. Both cards
+  use the same names for the remaining parameters. Values can differ by
+  polarity. For example, the `w31` LVT card sets `vsat` to 278640 for the
+  n-FET and 62793.4 for the p-FET.
 
 VDD is 0.7 V and the nominal temperature 25 °C: both are in the names of
 the Liberty libraries (`lib/tt/*_0p7v25c.lib`), which state

@@ -111,7 +111,7 @@ def run(prefix, ng):
     data["definitions"] = found
 
     with tempfile.TemporaryDirectory(prefix="gt2n-sanity-") as work:
-        path = deck(work, '.lib "%s" tt' % os.path.join(models, "gt2n.lib"), "pre_osdi " + osdi)
+        path = deck(work, '.lib "%s" tt' % os.path.join(models, "gt2n.lib"), "pre_osdi '%s'" % osdi)
         log = ngspice(ng, path, cwd=work)
     clean = not re.search(r"Warning|Error|unrecognized", log)
     rep.check("no warning or error in the ngspice log", "derived", float(clean), 1, 1, "", 1)

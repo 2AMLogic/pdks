@@ -52,6 +52,23 @@ jobs:
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
 
+      - name: Load GT2N from a prefix containing a space
+        if: matrix.pdk == 'gt2n'
+        shell: bash
+        run: |
+          set -euo pipefail
+          spaced="$RUNNER_TEMP/gt2n prefix"
+          mkdir "$spaced"
+          ln -s "$PREFIX/tools" "$spaced/tools"
+          ./bootstrap.sh --pdk gt2n --prefix "$spaced"
+
+          # Load the same example through the installed spiceinit, as a user deck would.
+          cd "$spaced"
+          ln -s gt2n/ngspice/spiceinit .spiceinit
+          sed '/^pre_osdi /d' gt2n/ngspice/example.sp > user.sp
+          tools/ngspice/bin/ngspice -b user.sp | tee user.log
+          test "$(grep -Ec '^RESULT [[:alnum:]_]+ -?[0-9]' user.log)" -eq 5
+
       - name: Upload sanity results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -140,7 +157,7 @@ jobs:
             exit 1
           fi
           grep -qx "osdi $PREFIX/tools/bsimcmg107/bsimcmg107.osdi" "$PREFIX/asap5/ngspice/spiceinit"
-          grep -qx "osdi $PREFIX/tools/bsimcmg111/bsimcmg111.osdi" "$PREFIX/gt2n/ngspice/spiceinit"
+          grep -Fqx "osdi '$PREFIX/tools/bsimcmg111/bsimcmg111.osdi'" "$PREFIX/gt2n/ngspice/spiceinit"
 
       - name: Re-run is a no-op
         shell: bash

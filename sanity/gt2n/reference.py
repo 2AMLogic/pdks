@@ -11,10 +11,12 @@ What the pinned cards say (azadnaeemi/GT2N at fe179cb, device/tt, checked
 against pdks/gt2n/models.sha256). Ten files gt2_w{13,31}_{elvt,ulvt,lvt,
 svt,hvt}_tt.sp, each one n-FET and one p-FET card: 20 models.
 
-  - The two widths differ in hfin only, 13 nm and 31 nm. That is the sheet
-    width in BSIM-CMG's quadruple-gate geometry (geomod = 2); tfin is 5 nm,
-    nfin = 3 sheets and fpitch 30 nm in every card, and l = 14 nm.
-  - The five threshold flavours differ in delvtrand only. BSIM-CMG 111 has
+  - At fixed polarity and flavour, only hfin changes between w13 and w31.
+    It gives the sheet width (13 nm or 31 nm) in BSIM-CMG's quadruple-gate
+    geometry (geomod = 2). Every card sets tfin = 5 nm, nfin = 3 sheets,
+    fpitch = 30 nm and l = 14 nm.
+  - At fixed polarity and width, the five threshold flavours differ in
+    delvtrand only. BSIM-CMG 111 has
     VTH = VFB + devsign * (... - DELVTRAND) (bsimcmg_body.include of the
     pinned 111.2.1 release), so the larger delvtrand, the lower |Vth|:
 
@@ -25,8 +27,10 @@ svt,hvt}_tt.sp, each one n-FET and one p-FET card: 20 models.
 
     in volts. It is the order the upstream README gives, "HVT > SVT > LVT >
     ULVT > ELVT".
-  - The p-FET card carries chargewf = 0, the model's default, besides; every
-    other parameter is shared by the two polarities.
+  - Only the p-FET card sets chargewf = 0, the model's default. The other
+    parameter names appear in both cards. Their values can differ by
+    polarity. In w31 LVT, for example, vsat is 278640 for the n-FET and
+    62793.4 for the p-FET.
   - 0 noise parameters and 0 statistical constructs (sanity/predictive.py
     scan_cards, run on the ten pinned files). delvtrand is a fixed threshold
     shift, the knob the five flavours are made with, not a random draw.
