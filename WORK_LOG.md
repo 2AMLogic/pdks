@@ -11,6 +11,11 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-20
+
+- **PR #172**: feat(bootstrap): pin and build the BSIM-CMG 111.2.1 OSDI model
+- **Issue #168** (closed): GT2N prerequisite: pin and build BSIM-CMG 111 OSDI
+
 ### 2026-12-19
 
 - **PR #165**: feat(ihp): make SG13G2 mismatch checks run at IHP-Open-PDK v.0.4.0
