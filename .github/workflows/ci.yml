@@ -85,6 +85,7 @@ jobs:
       - name: GT2N sanity results hold passing checks and their documented deviations
         if: matrix.pdk == 'gt2n'
         run: |
+          python3 -m unittest sanity.gt2n.test_card_scan
           python3 - <<'PY'
           import json, math, os
           from sanity.gt2n.reference import NYQUIST, NYQUIST_MODEL_RATIO

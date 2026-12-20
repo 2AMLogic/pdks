@@ -392,11 +392,11 @@ each check is depends on what was published:
   flicker exponent equals the default `ef` = 1. Details: `pdks/<pdk>/README.md`.
 - **GT2N mismatch and noise (predictive: no measured statistics).** The
   README and the cards give no variability, mismatch or noise data, so the
-  mismatch column reads "not modelled" and no value is estimated. The checks
-  scan the ten pinned cards (20 models: 0 statistical constructs, 0 noise
-  parameters, also none of the 111-only ones `fnmod`, `rnoi*`, `tnoi*`) and
-  run `.noise` on the `w31` LVT n-FET at Vg = VDD: the flicker exponent
-  equals the default `ef` = 1. The drain noise at Vds = 0 is 0.526 of the
+  mismatch column reads "not modelled" and no value is estimated. The scan
+  found 0 statistical constructs across the ten pinned cards. None of the
+  20 models set a flicker or thermal noise parameter. On the `w31` LVT n-FET
+  at Vg = VDD, the flicker exponent from `.noise` equals the default `ef` = 1.
+  The drain noise at Vds = 0 is 0.526 of the
   Nyquist value `4kT·gds`, a **known deviation** of BSIM-CMG 111.2.1's
   formulation: its charge-based thermal term uses the C-V charge (`LeffCV`,
   `coxeff`) against the I-V conductance (`Leff`, `cox`), which differ by

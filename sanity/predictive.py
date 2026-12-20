@@ -5,7 +5,6 @@ and the gap list; see sanity/asap7/reference.py and sanity/asap5/reference.py.
 Python 3.8+, stdlib only.
 """
 
-import glob
 import os
 import re
 
@@ -17,19 +16,25 @@ STATISTICAL = r"\b(agauss|gauss|aunif|unif|mc_\w+|mismatch\w*|monte\w*|sigma\w*|
 NOISE_PARAMS = ("noia", "noib", "noic", "ntnoi", "ef", "em", "kf", "af", "lintnoi", "tnoimod")
 
 
-def scan_cards(files):
-    """(models, models with a noise parameter set, statistical hits) over the
-    pinned upstream cards. Comment lines (leading '*') are ignored."""
-    models = noisy = stat = 0
-    for f in files:
-        with open(f, errors="replace") as fh:
-            text = "\n".join(l for l in fh.read().splitlines() if not l.lstrip().startswith("*"))
-        blocks = re.split(r"(?im)^\s*\.model\s+", text)[1:]
-        models += len(blocks)
-        for b in blocks:
-            noisy += any(re.search(r"(?i)\b%s\s*=" % k, b) for k in NOISE_PARAMS)
+def card_parameters(files):
+    """Return the assigned names for each .MODEL and the file-wide statistical hit count."""
+    models = []
+    stat = 0
+    for path in files:
+        with open(path, errors="replace") as fh:
+            lines = (re.split(r"\$|;|//", line, maxsplit=1)[0].strip() for line in fh)
+            text = "\n".join(line for line in lines if line and not line.startswith(("*", "/*")))
         stat += len(re.findall("(?i)" + STATISTICAL, text))
-    return models, noisy, stat
+        # Join '+' continuations to their statement before selecting .MODEL lines.
+        for block in re.findall(r"(?im)^\.model[ \t]+.*", text.replace("\n+", " ")):
+            models.append(set(re.findall(r"\b(\w+)[ \t]*=", block.lower())))
+    return models, stat
+
+
+def scan_cards(files):
+    """(models, models with a noise parameter set, statistical hits) for BSIM-CMG 107."""
+    models, stat = card_parameters(files)
+    return len(models), sum(not params.isdisjoint(NOISE_PARAMS) for params in models), stat
 
 
 NOISE_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ngspice", "bsimcmg107", "noise.sp.in")

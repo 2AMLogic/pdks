@@ -65,9 +65,9 @@ The cards are a calibrated academic model with no variability data:
 | | |
 |---|---|
 | Authors' recommendation | None stated in the README, which documents a Custom Compiler setup only. |
-| Mismatch | Not modelled. `sanity/predictive.py scan_cards` finds no statistical construct in the ten cards (20 models). `delvtrand` is a fixed threshold shift, the knob the five flavours are made with, not a random draw. No coefficient is estimated. |
+| Mismatch | Not modelled. The GT2N card scan finds no statistical construct in the ten cards (20 models). `delvtrand` is a fixed threshold shift, the knob the five flavours are made with, not a random draw. No coefficient is estimated. |
 | Noise parameters | None set, so BSIM-CMG 111.2.1's defaults apply: `tnoimod = 0` and `ntnoi = 1.0` for thermal noise, and the release's `ef`, `em`, `noia`, `noib` and `noic` for flicker noise. They are the model's generic values, not extracted for GT2N. |
-| Checks | The card scan: 0 statistical constructs and 0 noise parameters in the ten pinned files, also none of the 111-only ones (`fnmod`, `rnoi*`, `tnoi*`). `.noise` on the `w31` LVT n-FET at Vg = VDD: the flicker slope is −1.00002 against `ef` = 1. At Vds = 0 the drain noise is 0.526 of `4kT·gds`, a known deviation: BSIM-CMG 111.2.1's thermal term takes its charge from the C-V model (`LeffCV`, `coxeff`) while the conductance comes from the I-V model (`Leff`, `cox`), which differ by 2.029 × 0.255 for the n-FET cards (`dlc` = −7.2 nm, `qmtcencv` = 1.54). The level of neither noise is published. |
+| Checks | The ten pinned cards contain 0 statistical constructs. Of their 20 models, 0 set a noise parameter, including the BSIM-CMG 111 flicker and thermal parameters. `.noise` on the `w31` LVT n-FET at Vg = VDD: the flicker slope is −1.00002 against `ef` = 1. At Vds = 0 the drain noise is 0.526 of `4kT·gds`, a known deviation: BSIM-CMG 111.2.1's thermal term takes its charge from the C-V model (`LeffCV`, `coxeff`) while the conductance comes from the I-V model (`Leff`, `cox`), which differ by 2.029 × 0.255 for the n-FET cards (`dlc` = −7.2 nm, `qmtcencv` = 1.54). The level of neither noise is published. |
 
 ## Standard cells and the Liberty libraries
 

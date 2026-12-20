@@ -176,16 +176,13 @@ def noise(ng, models, osdi, work):
     return results(ngspice(ng, path, cwd=work))
 
 
-def noise_111(files):
-    """How many of the noise parameters BSIM-CMG 111 has and 107 has not are
-    set in the cards, over comment-free card text as predictive.scan_cards."""
-    pattern = r"(?i)\b(%s)\s*=" % "|".join(ref.NOISE_PARAMS_111)
-    hits = 0
-    for f in files:
-        with open(f, errors="replace") as fh:
-            text = "\n".join(line for line in fh.read().splitlines() if not line.lstrip().startswith("*"))
-        hits += len(re.findall(pattern, text))
-    return hits
+def card_scan(files):
+    """Count models with any noise assignment and the subset with 111-specific names."""
+    models, stat = predictive.card_parameters(files)
+    noise_params = predictive.NOISE_PARAMS + ref.NOISE_PARAMS_111
+    return dict(files=len(files), models=len(models), statistical=stat,
+                with_noise_params=sum(not params.isdisjoint(noise_params) for params in models),
+                with_noise_params_111=sum(not params.isdisjoint(ref.NOISE_PARAMS_111) for params in models))
 
 
 def run(prefix, ng):
@@ -281,17 +278,14 @@ def run(prefix, ng):
 
     # The pinned cards as upstream wrote them: no variability, no noise parameter.
     print("\nMismatch and noise: the ten pinned cards (reference.py)\n")
-    count, noisy, stat = predictive.scan_cards(cards)
-    extra = noise_111(cards)
-    data["card_scan"] = dict(files=len(cards), models=count, with_noise_params=noisy, statistical=stat,
-                             with_noise_params_111=extra)
-    rep.check("cards: statistical/mismatch parameters", "derived", stat, 0, 0, "", 1,
-              "(%d models in %d files; none, so no Monte Carlo deck)" % (count, len(cards)))
-    rep.check("cards: models setting a noise parameter", "derived", noisy, 0, 0, "", 1,
+    scan = data["card_scan"] = card_scan(cards)
+    rep.check("cards: statistical/mismatch parameters", "derived", scan["statistical"], 0, 0, "", 1,
+              "(%d models in %d files; none, so no Monte Carlo deck)" % (scan["models"], len(cards)))
+    rep.check("cards: models setting a noise parameter", "derived", scan["with_noise_params"], 0, 0, "", 1,
               "(%s default to BSIM-CMG 111.2.1's own values)" % "/".join(predictive.NOISE_PARAMS[:6]))
-    rep.check("cards: models setting a BSIM-CMG 111 noise parameter", "derived", extra, 0, 0, "", 1,
-              "(%s and 111's others; 107 has none of them)" % "/".join(ref.NOISE_PARAMS_111[:5]))
-    rep.check("cards: model count", "derived", count, ref.CARD_MODELS, ref.CARD_MODELS, "", 1)
+    rep.check("cards: models setting a BSIM-CMG 111 noise parameter", "derived",
+              scan["with_noise_params_111"], 0, 0, "", 1, "(additional flicker and thermal noise parameters)")
+    rep.check("cards: model count", "derived", scan["models"], ref.CARD_MODELS, ref.CARD_MODELS, "", 1)
 
     # Every card's inverter, then the example card's ring oscillator and
     # n-FET noise.

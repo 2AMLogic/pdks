@@ -38,10 +38,11 @@ svt,hvt}_tt.sp, each one n-FET and one p-FET card: 20 models.
     (bulkmod = 0). The two polarities differ in more than hfin: the n-FET
     cards have dlc = -7.20077 nm and qmtcencv = 1.54323, the p-FET cards
     dlc = -3.96294 nm and qmtcencv = 1.2799.
-  - 0 noise parameters and 0 statistical constructs (the scan of
-    sanity/predictive.py, run on the ten pinned files). delvtrand is a fixed
-    threshold shift, the knob the five flavours are made with, not a random
-    draw.
+  - The ten pinned files contain 0 statistical constructs. Of their 20 models,
+    0 set a noise parameter. with_noise_params counts models setting any
+    noise parameter. with_noise_params_111 counts the subset setting at least
+    one of the additional names in NOISE_PARAMS_111. delvtrand is a fixed
+    threshold shift, the knob the five flavours are made with, not a random draw.
 
 Bias. VDD = 0.7 V and T = 25 C are the nominal conditions of the Liberty
 libraries at the pin (lib/tt/*_0p7v25c.lib: nom_voltage 0.7,
@@ -236,11 +237,16 @@ NYQUIST_KNOWN = ("BSIM-CMG 111.2.1 takes the thermal-noise charge from the C-V m
                  "(LeffCV, coxeff) and the conductance from the I-V model (Leff, cox). "
                  "For this n-FET card the model predicts about 0.52 of 4kT*gds (reference.py)")
 CARD_MODELS = 20
-# Noise parameters that BSIM-CMG 111 has and 107 has not; the shared scan in
-# sanity/predictive.py covers the 107 names (noia, noib, noic, ntnoi, ef, em,
-# kf, af, lintnoi, tnoimod).
-NOISE_PARAMS_111 = ("fnmod", "noia2", "rnoia", "rnoib", "rnoic", "rnoik",
-                    "tnoia", "tnoib", "tnoic", "tnoik", "tnoik2")
+# Additional names in BSIM-CMG 111.2.1, bsimcmg_parameters.include:104
+# (flicker selector) and :1895-1937 (flicker and thermal noise parameters).
+# NOIA2, MPOWER and QSREF each have five geometry-dependent coefficients.
+NOISE_PARAMS_111 = (
+    "fnmod", "smooth",
+    "noia2", "lnoia2", "nnoia2", "pnoia2", "wnoia2", "p2noia2",
+    "mpower", "lmpower", "nmpower", "pmpower", "wmpower", "p2mpower",
+    "qsref", "lqsref", "nqsref", "pqsref", "wqsref", "p2qsref",
+    "rnoia", "rnoib", "rnoic", "rnoik", "tnoia", "tnoib", "tnoic", "tnoik", "tnoik2",
+)
 
 # ---- Liberty [LIB]: cell_leakage_power of gt2_6t_inv_x1_<W>_<VT>, in uW as
 # printed in the pinned library lib/tt/gt2_6t_<W>_<VT>_tt_0p7v25c.lib, with
