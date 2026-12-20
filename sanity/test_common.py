@@ -29,8 +29,8 @@ class WireLadderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
-        # <prefix>/<pdk>/ngspice/ as bootstrap.sh installs it, under a prefix with a space.
-        self.ngdir = os.path.join(tmp, "prefix with space", "pdk", "ngspice")
+        # ngspice echoes this path in circuit titles and missing-include errors.
+        self.ngdir = os.path.join(tmp, "w_not_given prefix", "pdk", "ngspice")
         self.work = os.path.join(tmp, "work")
         os.makedirs(self.ngdir)
         os.makedirs(self.work)

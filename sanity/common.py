@@ -234,13 +234,13 @@ def require_wire_w(ng, wire_inc, work):
         f.write(".include %s\nvin in 0 1\nX1 in 0 wire l=100u rsh=1 cpl=1e-10\n.op\n.end\n" % include_path(wire_inc))
     p = subprocess.run([ng, "-b", "-n", deck], capture_output=True, text=True, cwd=work)
     log = p.stdout + p.stderr
-    if re.search(r"w_not_given", log):
+    missing_width = "Undefined parameter [w_not_given]"
+    if p.returncode != 0 and missing_width in log.splitlines():
         return
     if p.returncode == 0 and not re.search(r"^\s*Error", log, re.M):
         raise SystemExit("wire.inc accepted a ladder with no w; it must be a required parameter")
     sys.stderr.write(log)
-    raise SystemExit("the ladder with no w stopped ngspice without naming w_not_given, "
-                     "so the guard did not reach the width check (see the ngspice log above)")
+    raise SystemExit("expected ngspice to fail with '%s' for a ladder with no w (see the log above)" % missing_width)
 
 
 def elmore(ng, wire_inc, work, nseg, e, rsh, L, W, cpl, rs, cl):
