@@ -13,6 +13,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-20
 
+- **PR #177**: fix: read the loader cache whole in the libLLVM prerequisite check
+- **Issue #176** (closed): bootstrap.sh reports libLLVM-18 missing on a host that has it (SIGPIPE race in the prerequisite check)
+- **PR #174**: feat: install GT2N 2 nm nanosheet cards with an ngspice smoke deck
+- **Issue #169** (closed): Install pinned GT2N TT model cards and provide an ngspice smoke deck
 - **PR #172**: feat(bootstrap): pin and build the BSIM-CMG 111.2.1 OSDI model
 - **Issue #168** (closed): GT2N prerequisite: pin and build BSIM-CMG 111 OSDI
 
