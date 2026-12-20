@@ -1,6 +1,6 @@
 * BSIM-CMG 111 OSDI smoke test: L and NFIN at the instance level (template;
 * scripts/check-bsimcmg111.sh fills in the OSDI path).
-*   @NGSPICE@ -b -n smoke.sp
+*   "@NGSPICE@" -b -n smoke.sp
 *
 * One synthetic n-type card with the model's own default parameters; no PDK
 * card is involved. Three devices share it and differ only in their instance
@@ -21,7 +21,7 @@ Nref d g 0 0 n111 l=20n nfin=1
 Nfin d g 0 0 n111 l=20n nfin=2
 Nlen d g 0 0 n111 l=40n nfin=1
 .control
-pre_osdi @OSDI@
+pre_osdi '@OSDI@'
 op
 let l_ref = @nref[l]
 let nfin_ref = @nref[nfin]

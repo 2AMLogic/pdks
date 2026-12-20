@@ -80,11 +80,12 @@ jobs:
       - name: Build the BSIM-CMG 111 OSDI and load it in ngspice
         run: scripts/check-bsimcmg111.sh --prefix "$PREFIX"
 
-      - name: Re-run reuses the built artifacts
+      - name: Re-run reuses the built artifacts through a prefix containing a space
         shell: bash
         run: |
           set -o pipefail
-          scripts/check-bsimcmg111.sh --prefix "$PREFIX" | tee rerun.log
+          ln -s "$PREFIX" "$RUNNER_TEMP/prefix space"
+          scripts/check-bsimcmg111.sh --prefix "$RUNNER_TEMP/prefix space" | tee rerun.log
           ! grep -E 'fetching and building|fetching \(|compiling to OSDI' rerun.log
 
   site:
