@@ -167,8 +167,67 @@ Gaps: not checked, and not estimated (GAPS below repeats them).
   - GT2N publishes neither a flicker-noise level nor a thermal-noise
     coefficient. The finite-bias sweep measures their combined noise.
   - Mismatch: no statistical parameter, so nothing to sweep.
-  - Interconnect: no RC table is transcribed into this install (upstream's
-    qrc/GT2.ict has geometry and resistivity, no capacitance).
+  - Interconnect capacitance per length and the sheet-resistance temperature
+    coefficient: not published as a table (the QRC techfile and the nxtgrd
+    file are extractor inputs). The geometry, sheet resistance and via
+    values that the ICT, the ITF and the tech LEF do publish are
+    transcribed and checked.
+  - The unit of the ICT resistivity field, and which of the ICT and the ITF
+    is right about the resistance of V4, V12 and V13: both are transcribed
+    as printed and neither is preferred.
+
+The interconnect sources [ICT], [ITF] and [LEF] (azadnaeemi/GT2N at
+fe179cb). The three files are not installed: their numbers were transcribed
+by script into pdks/gt2n/interconnect.csv and are repeated below, and each
+file's SHA-256 at the pin is recorded with its constants.
+
+  [ICT] qrc/GT2.ict, the QRC techfile. A block per conductor (GATE, M0-M13,
+        RDL) with min_width, min_spacing, height, thickness and
+        resistivity; a block per via (V0-V13) with min_width, min_spacing
+        and the two numbers of area_resistance.
+  [ITF] nxtgrd/GT2.itf, the text ITF. A CONDUCTOR line per conductor with
+        THICKNESS, WMIN, SMIN and RPSQ; a VIA line per via with AREA and
+        RPV.
+  [LEF] techlib/gt2_tech.lef. WIDTH, SPACING and PITCH per routing layer
+        (M0-M13, RDL) and WIDTH and SPACING per cut layer (V0-V13). GATE is
+        a masterslice and has none.
+
+Lengths are printed in um in all three files and are transcribed in nm
+(0.012 um is 12 nm; RDL's 1.6 um is 1600 nm). The ICT height is a place in
+the stack rather than a size: it is the level of the conductor's bottom,
+each conductor's being the one below's plus the thickness of the dielectric
+between them (M1's 0.146 is M0's 0.098 plus M0_diel's 0.048, up to RDL's
+1.978). It is transcribed as the ICT prints it and used for nothing.
+
+How the three agree, and where they do not:
+
+  - Geometry. The ITF WMIN, SMIN and THICKNESS equal the ICT min_width,
+    min_spacing and thickness for all 16 conductors. The LEF WIDTH and
+    SPACING equal the ICT's for the 15 routing layers and the 14 cut
+    layers, and the LEF PITCH is their sum. GATE has no LEF geometry.
+  - Sheet resistance. The ITF prints RPSQ for all 16 conductors, and every
+    one equals the ICT's resistivity number (M0: 7.461 at ICT line 67 and
+    ITF line 79; M12 and M13: 0.230 and 0.23). The ICT states no unit for
+    its field. rsheet is the ITF's RPSQ taken at its name, resistance per
+    square in ohm/sq, and the ICT number is kept beside it as printed:
+    nothing is divided by a thickness.
+  - Vias. The ICT pair is in the ITF's order, (RPV, AREA), and equals it
+    for 11 of the 14 vias. They differ on three:
+
+        via    ICT area_resistance     ITF RPV and AREA
+        V4     40.52   0.000441        27.8    0.000441
+        V12    6.08    0.003136        0.95    0.02016
+        V13    6.08    0.003136        0.15    0.1296
+
+    r_via is the ITF's RPV in ohm at its AREA in um2, and both ICT numbers
+    are kept in rows of their own. Nothing in the pinned tree says which
+    file is right, and no via area is inferred from a minimum width.
+
+No capacitance per length is published as a table: the QRC techfile and the
+nxtgrd file are extractor inputs. Neither the ICT nor the ITF gives a
+temperature coefficient. Those are gaps. The wire ladder check takes the M1
+sheet resistance and width from the table; its capacitance per length and
+its load are test inputs (ELMORE below).
 """
 
 TEMP = 25
@@ -264,6 +323,158 @@ LIBERTY_LEAKAGE = {
     "w31_svt":  ("bd33106a96262ef134830a3441f417e1c64bc97b0126db33ec89160294cf5df6", 0.0005475),
     "w31_hvt":  ("a48d5c16641aac4a09403a0caca8227c47ace8596add11f7520a8e22a8e2616f", 2.852e-05),
 }
+
+# ---------------------------------------------------------------------------
+# Interconnect (pdks/gt2n/interconnect.csv, installed as
+# <prefix>/gt2n/ngspice/interconnect.csv with wire.inc and interconnect.inc).
+# Transcribed by script from three files of azadnaeemi/GT2N at fe179cb that
+# are not installed (the module docstring says what each publishes and how
+# they agree); their SHA-256 at the pin:
+ICT_SHA256 = "4f0204ef2c298230f65e0c5c2d02ae730f28a872d5eb57a387ac94d9f8732bf6"  # qrc/GT2.ict
+ITF_SHA256 = "df6115e5f9d8de171d00a48f98c0c7dbe1d9ab7411e97b6637e6f9351120e69b"  # nxtgrd/GT2.itf
+LEF_SHA256 = "b92496071aa09cd07c5ae9a0b7e126202700fe6a50e1ec6096c578107ec4b0ea"  # techlib/gt2_tech.lef
+
+# [ICT] conductors in file order: (min_width, min_spacing, height,
+# thickness) in nm, and resistivity as the file prints it (no unit stated).
+ICT = {
+    "GATE": ((15, 27, 10, 65), 6.9565),
+    "M0": ((12, 12, 98, 24), 7.461),
+    "M1": ((14, 14, 146, 28), 6.125),
+    "M2": ((12, 12, 202, 24), 7.461),
+    "M3": ((14, 14, 250, 28), 6.125),
+    "M4": ((21, 21, 306, 42), 3.506),
+    "M5": ((21, 21, 390, 42), 3.506),
+    "M6": ((38, 38, 474, 76), 1.009),
+    "M7": ((38, 38, 626, 76), 1.009),
+    "M8": ((38, 38, 778, 76), 1.009),
+    "M9": ((38, 38, 930, 76), 1.009),
+    "M10": ((56, 56, 1082, 112), 0.419),
+    "M11": ((56, 56, 1306, 112), 0.419),
+    "M12": ((360, 360, 1530, 112), 0.230),
+    "M13": ((360, 360, 1754, 112), 0.230),
+    "RDL": ((1600, 1600, 1978, 500), 0.01),
+}
+# [ITF] conductors: (WMIN, SMIN, THICKNESS) in nm, and RPSQ.
+ITF = {
+    "GATE": ((15, 27, 65), 6.9565),
+    "M0": ((12, 12, 24), 7.461),
+    "M1": ((14, 14, 28), 6.125),
+    "M2": ((12, 12, 24), 7.461),
+    "M3": ((14, 14, 28), 6.125),
+    "M4": ((21, 21, 42), 3.506),
+    "M5": ((21, 21, 42), 3.506),
+    "M6": ((38, 38, 76), 1.009),
+    "M7": ((38, 38, 76), 1.009),
+    "M8": ((38, 38, 76), 1.009),
+    "M9": ((38, 38, 76), 1.009),
+    "M10": ((56, 56, 112), 0.419),
+    "M11": ((56, 56, 112), 0.419),
+    "M12": ((360, 360, 112), 0.23),
+    "M13": ((360, 360, 112), 0.23),
+    "RDL": ((1600, 1600, 500), 0.01),
+}
+# [LEF] routing layers: (WIDTH, SPACING, PITCH) in nm; GATE is a masterslice.
+LEF = {
+    "GATE": None,
+    "M0": (12, 12, 24),
+    "M1": (14, 14, 28),
+    "M2": (12, 12, 24),
+    "M3": (14, 14, 28),
+    "M4": (21, 21, 42),
+    "M5": (21, 21, 42),
+    "M6": (38, 38, 76),
+    "M7": (38, 38, 76),
+    "M8": (38, 38, 76),
+    "M9": (38, 38, 76),
+    "M10": (56, 56, 112),
+    "M11": (56, 56, 112),
+    "M12": (360, 360, 720),
+    "M13": (360, 360, 720),
+    "RDL": (1600, 1600, 3200),
+}
+# [ICT] vias, bottom up: (min_width, min_spacing) in nm, and the two numbers
+# of area_resistance: the first in the position the ITF names RPV, the
+# second in the position it names AREA.
+ICT_VIAS = {
+    "V0": ((12, 12), (54.99, 0.000168)),
+    "V1": ((12, 12), (54.99, 0.000168)),
+    "V2": ((12, 12), (54.99, 0.000168)),
+    "V3": ((14, 14), (45.78, 0.000294)),
+    "V4": ((21, 21), (40.52, 0.000441)),
+    "V5": ((21, 21), (14.89, 0.000798)),
+    "V6": ((38, 38), (13.26, 0.001444)),
+    "V7": ((38, 38), (13.26, 0.001444)),
+    "V8": ((38, 38), (13.26, 0.001444)),
+    "V9": ((38, 38), (7.65, 0.002128)),
+    "V10": ((56, 56), (6.08, 0.003136)),
+    "V11": ((56, 56), (6.08, 0.003136)),
+    "V12": ((56, 56), (6.08, 0.003136)),
+    "V13": ((56, 56), (6.08, 0.003136)),
+}
+# [ITF] vias: (RPV in ohm, AREA in um2).
+ITF_VIAS = {
+    "V0": (54.99, 0.000168),
+    "V1": (54.99, 0.000168),
+    "V2": (54.99, 0.000168),
+    "V3": (45.78, 0.000294),
+    "V4": (27.8, 0.000441),
+    "V5": (14.89, 0.000798),
+    "V6": (13.26, 0.001444),
+    "V7": (13.26, 0.001444),
+    "V8": (13.26, 0.001444),
+    "V9": (7.65, 0.002128),
+    "V10": (6.08, 0.003136),
+    "V11": (6.08, 0.003136),
+    "V12": (0.95, 0.02016),
+    "V13": (0.15, 0.1296),
+}
+# [LEF] cut layers: (WIDTH, SPACING) in nm.
+LEF_VIAS = {
+    "V0": (12, 12),
+    "V1": (12, 12),
+    "V2": (12, 12),
+    "V3": (14, 14),
+    "V4": (21, 21),
+    "V5": (21, 21),
+    "V6": (38, 38),
+    "V7": (38, 38),
+    "V8": (38, 38),
+    "V9": (38, 38),
+    "V10": (56, 56),
+    "V11": (56, 56),
+    "V12": (56, 56),
+    "V13": (56, 56),
+}
+# The vias whose ICT pair differs from the ITF's (the module docstring).
+VIA_DIFFERENCES = ("V4", "V12", "V13")
+# The table's rows per conductor and per via, and those that are gaps.
+CONDUCTOR_QUANTITIES = ("width_min", "spacing_min", "pitch", "height", "thickness", "rsheet", "resistivity_ict",
+                        "rsheet_tcr", "c_iso_per_um", "c_pitch_per_um")
+VIA_QUANTITIES = ("width_min", "spacing_min", "r_via", "via_area", "r_via_ict", "via_area_ict")
+CAP_GAP_QUANTITIES = ("c_iso_per_um", "c_pitch_per_um")
+GAP_QUANTITIES = ("rsheet_tcr",) + CAP_GAP_QUANTITIES
+
+# Wire-ladder check (derived: it tests our include against the closed form,
+# not a published number). The deck drives an ideal step through RS into a
+# wire of N pi segments loaded by CL. The simulated value is the first
+# moment of the step response, integral of (vin - vout) dt, and the closed
+# form is the Elmore delay
+#     RS (C + CL) + R (C / 2 + CL),  R = RSH L / W,  C = CPL L.
+# RSH and W are the M1 sheet resistance and minimum width from the table
+# (published). CPL, RS and CL are TEST INPUTS chosen so the wire dominates;
+# GT2N publishes no capacitance per length as a table (a gap above). With
+# rsh 6.125 ohm/sq over 14 nm, a 100 um wire is 43.75 kohm against RS 1 kohm
+# and 20 fF against CL 1 fF.
+ELMORE = dict(l="100u", cpl="0.2n", rs="1k", cl="1f", tstop="10n")
+ELMORE_L, ELMORE_CPL = 100e-6, 0.2e-9
+ELMORE_RS, ELMORE_CL = 1e3, 1e-15
+ELMORE_LAYER = "M1"
+ELMORE_SEGMENTS = (1, 4, 64)
+# Tolerance: trapezoidal integral on a 2 ps step over 10 ns, about 20 time
+# constants of the line; 1e-3 leaves margin for a different ngspice build
+# (measured error below 1e-15 with the bootstrap ngspice 47).
+ELMORE_TOL = 1e-3
+
 GAPS = [
     ("ISCAS 2026 paper: linked to IEEE Xplore only, which returned an empty page (HTTP 202) to every "
      "fetch; no open copy is linked from the pinned repository. No device or benchmark number of it "
@@ -277,6 +488,9 @@ GAPS = [
      "statistical parameters and GT2N publishes none"),
     ("GT2N publishes neither a flicker-noise level nor a thermal-noise coefficient. The simulated "
      "total at 1 MHz includes flicker, so the thermal coefficient remains undetermined"),
-    ("interconnect: no RC table is transcribed into this install (upstream's qrc/GT2.ict has "
-     "geometry and resistivity, no capacitance), so there is no wire model"),
+    ("interconnect capacitance per length (isolated and at minimum pitch) and the sheet-resistance temperature "
+     "coefficient: not published as a table; the QRC techfile and the nxtgrd file are extractor inputs. The "
+     "geometry, sheet resistance and via values of the ICT, the ITF and the tech LEF are transcribed and checked"),
+    ("the ICT states no unit for its resistivity field, and its via resistances disagree with the ITF's RPV on "
+     "V4, V12 and V13: both are transcribed as printed and neither is preferred"),
 ]

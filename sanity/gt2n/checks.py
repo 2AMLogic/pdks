@@ -1,7 +1,8 @@
 """GT2N sanity checks: the installed TT cards at their nominal bias, the
-inverter of every card, a ring oscillator, noise, and informational leakage
-data from the pinned Liberty libraries. Sources, extraction definitions and
-tolerances: reference.py. Run via sanity/run.py --pdk gt2n.
+inverter of every card, a ring oscillator, noise, the interconnect layer
+table with the wire ladder, and informational leakage data from the pinned
+Liberty libraries. Sources, extraction definitions and tolerances:
+reference.py. Run via sanity/run.py --pdk gt2n.
 """
 
 import glob
@@ -12,11 +13,15 @@ import tempfile
 
 import predictive
 import reference as ref
-from common import Report, ngspice, render, results
+from common import (Report, elmore_ladder, gap_check, load_interconnect, ngspice, render,
+                    results)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 MODEL = re.compile(r"(?im)^\.model\s+(\S+)\s+bsimcmg_va")
 TERM = re.compile(r"([+-]?)(\d+(?:\.\d*)?(?:\*\*[+-]?\d+(?:\.\d*)?)?)")
+# A source of the interconnect table: one of the three pinned files and a
+# line in it.
+CITATION = re.compile(r"\[ICT\] qrc/GT2\.ict:\d+|\[ITF\] nxtgrd/GT2\.itf:\d+|\[LEF\] techlib/gt2_tech\.lef:\d+")
 # The ten pinned cards as upstream wrote them, under the install prefix.
 CARDS = ("gt2n", "GT2N", "device", "tt", "*.sp")
 
@@ -185,6 +190,108 @@ def card_scan(files):
                 with_noise_params_111=sum(not params.isdisjoint(ref.NOISE_PARAMS_111) for params in models))
 
 
+def interconnect(rep, ngdir, ng, work, data):
+    """The installed layer table against the pinned [ICT], [ITF] and [LEF]
+    (definitions: reference.py): its shape and citations, each published row
+    against its reference constant, each derived pitch, the agreements the
+    three files make with one another, the gaps, and the wire ladder on M1
+    with synthetic capacitance and load."""
+    rows, val, _, wire_inc = load_interconnect(ngdir, "gt2n")
+
+    def value(lay, quantity):
+        """A row's number, or nan for a gap or for anything that does not
+        parse: the row then fails its check instead of stopping the run."""
+        try:
+            return float(val[lay, quantity]["value"])
+        except ValueError:
+            return math.nan
+
+    print("\nInterconnect: layer table vs [ICT], [ITF] and [LEF] (reference.py)\n")
+    want = ({(c, q) for c in ref.ICT for q in ref.CONDUCTOR_QUANTITIES}
+            | {(v, q) for v in ref.ICT_VIAS for q in ref.VIA_QUANTITIES})
+    rep.check("table: unique (layer, quantity) keys", "derived", float(len(val) == len(rows)), 1, 1, "", 1,
+              "(%d rows)" % len(rows))
+    have = set(val)
+    rep.check("table: all expected (layer, quantity) rows", "derived", float(have == want), 1, 1, "", 1,
+              "(missing %s; unexpected %s)"
+              % (" ".join("%s.%s" % k for k in sorted(want - have)) or "none",
+                 " ".join("%s.%s" % k for k in sorted(have - want)) or "none"))
+    uncited = ["%s.%s" % (r["layer"], r["quantity"]) for r in rows if not r["unit"] or not (
+        (r["status"] == "published" and CITATION.search(r["source"]))
+        or (r["status"] == "derived" and "width_min + spacing_min" in r["source"])
+        or (r["status"] == "gap" and r["source"].startswith("not published")))]
+    rep.check("table: every row has a unit and a citation", "derived", float(not uncited), 1, 1, "", 1,
+              "(a published row cites a pinned file and line, a derived one its formula, a gap its reason; %s)"
+              % (" ".join(uncited) or "all %d" % len(rows)))
+
+    # What the three files say of one another (reference.py, module
+    # docstring): compared on the reference constants, so the agreements the
+    # table's citations claim stay true of them.
+    same = float(all(ref.ITF[c][0] == (ref.ICT[c][0][0], ref.ICT[c][0][1], ref.ICT[c][0][3]) for c in ref.ICT))
+    rep.check("ITF geometry equals the ICT (16 conductors)", "derived", same, 1, 1, "", 1)
+    same = float(all(ref.ITF[c][1] == ref.ICT[c][1] for c in ref.ICT))
+    rep.check("ITF RPSQ equals the ICT resistivity (16 conductors)", "derived", same, 1, 1, "", 1,
+              "(why rsheet is the ITF field and the ICT number sits beside it)")
+    same = float(all(ref.LEF[c] == (ref.ICT[c][0][0], ref.ICT[c][0][1], ref.ICT[c][0][0] + ref.ICT[c][0][1])
+                     for c in ref.LEF if ref.LEF[c] is not None))
+    rep.check("LEF geometry equals the ICT (15 routing layers)", "derived", same, 1, 1, "", 1,
+              "(GATE is a masterslice with no LEF geometry)")
+    same = float(all(ref.LEF_VIAS[v] == ref.ICT_VIAS[v][0] for v in ref.ICT_VIAS))
+    rep.check("LEF via geometry equals the ICT (14 cut layers)", "derived", same, 1, 1, "", 1)
+    differ = sorted(v for v in ref.ICT_VIAS if ref.ICT_VIAS[v][1] != ref.ITF_VIAS[v])
+    rep.check("ICT and ITF via pairs differ on V4, V12 and V13 only", "derived",
+              float(differ == sorted(ref.VIA_DIFFERENCES)), 1, 1, "", 1, "(%s)" % " ".join(differ))
+
+    # The table as installed, for the report: a gap, or a value that does
+    # not parse, is null.
+    data["interconnect"] = {}
+    for r in rows:
+        v = value(r["layer"], r["quantity"])
+        data["interconnect"].setdefault(r["layer"], {})[r["quantity"]] = None if math.isnan(v) else v
+    gap_check(rep, data, val, {(c, q) for c in ref.ICT for q in ref.GAP_QUANTITIES})
+    if have != want:
+        # A row is missing or unexpected: the two checks above name it. An
+        # absent key cannot be read, so the rows present are not compared.
+        return
+    print()
+
+    # Each published row against its constant, each derived pitch against
+    # its inputs.
+    for lay, (geom, resistivity) in ref.ICT.items():
+        w, s, h, t = geom
+        rep.check("%s width" % lay, "published", value(lay, "width_min"), w, w, "nm", 1)
+        rep.check("%s spacing" % lay, "published", value(lay, "spacing_min"), s, s, "nm", 1)
+        rep.check("%s pitch = width + spacing" % lay, "derived", value(lay, "pitch"), w + s, w + s, "nm", 1)
+        rep.check("%s height" % lay, "published", value(lay, "height"), h, h, "nm", 1)
+        rep.check("%s thickness" % lay, "published", value(lay, "thickness"), t, t, "nm", 1)
+        rep.check("%s sheet resistance" % lay, "published", value(lay, "rsheet"), ref.ITF[lay][1], ref.ITF[lay][1],
+                  "ohm/sq", 1, "[ITF] RPSQ")
+        rep.check("%s ICT resistivity (as printed)" % lay, "published", value(lay, "resistivity_ict"), resistivity,
+                  resistivity, "", 1)
+    for lay, ((w, s), (r, a)) in ref.ICT_VIAS.items():
+        rpv, area = ref.ITF_VIAS[lay]
+        rep.check("%s width" % lay, "published", value(lay, "width_min"), w, w, "nm", 1)
+        rep.check("%s spacing" % lay, "published", value(lay, "spacing_min"), s, s, "nm", 1)
+        rep.check("%s via resistance" % lay, "published", value(lay, "r_via"), rpv, rpv, "ohm", 1, "[ITF] RPV")
+        rep.check("%s via area" % lay, "published", value(lay, "via_area"), area, area, "um2", 1, "[ITF] AREA")
+        rep.check("%s ICT via resistance" % lay, "published", value(lay, "r_via_ict"), r, r, "ohm", 1,
+                  "[ICT] area_resistance")
+        rep.check("%s ICT via area" % lay, "published", value(lay, "via_area_ict"), a, a, "um2", 1,
+                  "[ICT] area_resistance")
+    print()
+
+    # The M1 sheet resistance and width from the table; the capacitance per
+    # length and the load are the test inputs of reference.ELMORE. Without
+    # both numbers there is no ladder to run: their rows have failed above.
+    # The include path is quoted: CI runs GT2N from a prefix with a space in it.
+    lay = ref.ELMORE_LAYER
+    rsh, w = value(lay, "rsheet"), value(lay, "width_min")
+    if math.isfinite(rsh) and math.isfinite(w):
+        w *= 1e-9
+        elmore_ladder(rep, data, ng, '"%s"' % wire_inc, work, ref.ELMORE_SEGMENTS, dict(ref.ELMORE, w=w), rsh,
+                      ref.ELMORE_L, w, ref.ELMORE_CPL, ref.ELMORE_RS, ref.ELMORE_CL, ref.ELMORE_TOL)
+    print()
+
 def run(prefix, ng):
     ngdir = os.path.join(prefix, "gt2n", "ngspice")
     models = os.path.join(ngdir, "models")
@@ -350,6 +457,9 @@ def run(prefix, ng):
                  "(input PSD * gm / (4kT), includes flicker)")
         rep.info("total input noise PSD at 1 Hz", nz["sv_input_1Hz_V2"], "V2/Hz", 1,
                  "(BSIM-CMG default noia/noib/noic, not extracted: gap)")
+
+    with tempfile.TemporaryDirectory(prefix="gt2n-sanity-") as work:
+        interconnect(rep, ngdir, ng, work, data)
 
     # The Liberty scalar has no input condition. Report both simulated states.
     print("\nLiberty: cell_leakage_power of gt2_6t_inv_x1 in the ten libraries (reference.py)\n")

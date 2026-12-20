@@ -3,7 +3,7 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,399 cited device, corner, mismatch, noise
+on demand, and verified across **1,607 cited device, corner, mismatch, noise
 and interconnect checks** (plus 29 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
@@ -19,7 +19,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 
 | `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
 |---|---|---|---|---|---|---|
-| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **51/51** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
+| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **275/275** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
@@ -90,8 +90,8 @@ definition used is documented next to the reference values.
 
 - **GT2N.** The ISCAS 2026 paper is linked to IEEE Xplore only, which
   returned an empty page to every fetch made for these checks, so none of
-  its tables is transcribed. All 51 derived checks pass. The Nyquist
-  comparison records one **known deviation**.
+  its tables is transcribed. All 259 checks pass: 180 published values and
+  79 derived ones. The Nyquist comparison records one **known deviation**.
   - The installed set is the 20 models of the ten cards, each defined once
     under its contract name, `gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_{nmos,pmos}`,
     and a deck that loads all of them runs without a warning.
@@ -132,11 +132,21 @@ definition used is documented next to the reference values.
     (0.469 fF) is twice the two gates' own charge (0.228 fF) and the printed
     delays are 1.4× to 1.5× the schematic's, so the characterized netlist
     carries parasitics that are not published.
-  - Mismatch and interconnect are gaps: no card sets a statistical or a
-    noise parameter, so BSIM-CMG 111's generic defaults apply and nothing is
-    estimated; upstream's ICT has geometry and resistivity, but no table is
-    transcribed. Sources, definitions and gaps:
-    `sanity/gt2n/reference.py`; details: `pdks/gt2n/README.md`.
+  - Mismatch is a gap: no card sets a statistical or a noise parameter, so
+    BSIM-CMG 111's generic defaults apply and nothing is estimated.
+  - Interconnect: the layer table (`interconnect.csv`) is transcribed from
+    the pinned `qrc/GT2.ict`, `nxtgrd/GT2.itf` and `techlib/gt2_tech.lef`,
+    a file and line per row, and checked against them: the geometry of
+    GATE, M0-M13, RDL and V0-V13, on which all three files agree; the sheet
+    resistance, the ITF's `RPSQ` (the same number as the ICT's
+    `resistivity`, kept beside it as printed); and the via resistances,
+    where the ICT and the ITF disagree on V4, V12 and V13 and both are
+    kept. Pitch is derived (width + spacing). The `wire.inc` ladder runs on
+    M1 against the closed-form Elmore delay, with a synthetic capacitance
+    and load. Capacitance per length and the sheet-resistance temperature
+    coefficient are not published, so they are explicit gaps, not estimates.
+    Sources, definitions and gaps: `sanity/gt2n/reference.py`; details:
+    `pdks/gt2n/README.md`.
 - **ASAP7.** Compared with Clark et al. 2016, Tables 3–4, for all eight
   devices:
   - Idsat and Ieff within 0.04 %, Vt within 5 mV, SS within 0.4 mV/dec.
