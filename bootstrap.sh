@@ -218,13 +218,19 @@ done
 
 prereqs() {
   log "Checking prerequisites"
-  local missing=() c
+  local missing=() c ldcache
   for c in curl git make tar python3 bison flex; do command -v "$c" >/dev/null 2>&1 || missing+=("$c"); done
   command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || missing+=("cc")
   if [ "$NEED_ZSTD" = 1 ] && ! command -v zstd >/dev/null 2>&1; then missing+=("zstd"); fi
-  if [ "$NEED_OPENVAF" = 1 ] && [ "$OS" = Linux ] \
-     && ! ldconfig -p 2>/dev/null | grep -q 'libLLVM.so.18.1\|libLLVM-18.so'; then
-    missing+=("libLLVM-18")
+  if [ "$NEED_OPENVAF" = 1 ] && [ "$OS" = Linux ]; then
+    # The cache is read whole and matched here, not piped to grep -q: grep -q
+    # exits at the first match, and an ldconfig still writing then dies of
+    # SIGPIPE, which pipefail reports as a failed pipeline, so an installed
+    # library reads as missing, at random, on a host whose cache runs on past
+    # the match (#176). The || true is for a host without ldconfig: an empty
+    # cache is a miss, and under set -e the failed command would end the run.
+    ldcache=$(ldconfig -p 2>/dev/null || true)
+    case "$ldcache" in *libLLVM.so.18.1*|*libLLVM-18.so*) ;; *) missing+=("libLLVM-18") ;; esac
   fi
   [ ${#missing[@]} -eq 0 ] && return
 
