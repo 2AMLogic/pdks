@@ -54,6 +54,42 @@ jobs:
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
 
+      - name: Run the ASAP5 and ASAP7 decks from a prefix containing a space
+        if: matrix.pdk == 'asap7' || matrix.pdk == 'asap5'
+        shell: bash
+        env:
+          ASAP_PDK: ${{ matrix.pdk }}
+        run: |
+          set -euo pipefail
+          pdk="$ASAP_PDK"
+          spaced="$RUNNER_TEMP/$pdk prefix"
+          mkdir "$spaced"
+          ln -s "$PREFIX/tools" "$spaced/tools"
+          ./bootstrap.sh --pdk "$pdk" --prefix "$spaced" --skip-sanity
+
+          # The installed noise deck as bootstrap.sh generated it, then the example
+          # and noise decks without their pre_osdi line: a user deck loads the models
+          # through the installed spiceinit instead. From the ordinary prefix first,
+          # then from the one with the space.
+          n=0
+          for root in "$PREFIX" "$spaced"; do
+            n=$((n + 1))
+            ng="$root/$pdk/ngspice"
+            user="$RUNNER_TEMP/$pdk user $n"
+            mkdir "$user"
+            (cd "$ng" && "$root/tools/ngspice/bin/ngspice" -b -n noise.sp) | tee "$user/noise-generated.log"
+            ln -s "$ng/spiceinit" "$user/.spiceinit"
+            sed '/^pre_osdi /d' "$ng/example.sp" > "$user/example.sp"
+            sed '/^pre_osdi /d' "$ng/noise.sp" > "$user/noise.sp"
+            (cd "$user" && "$root/tools/ngspice/bin/ngspice" -b example.sp) | tee "$user/example.log"
+            (cd "$user" && "$root/tools/ngspice/bin/ngspice" -b noise.sp) | tee "$user/noise.log"
+            results() { grep -Ec '^RESULT [[:alnum:]_]+ -?[0-9]' "$1"; }
+            test "$(results "$user/example.log")" -eq 1
+            test "$(results "$user/noise-generated.log")" -eq 7
+            test "$(results "$user/noise.log")" -eq 7
+            if grep -E '^[[:space:]]*Error' "$user"/*.log; then exit 1; fi
+          done
+
       - name: Run GT2N with spaces in the install and temporary paths
         if: matrix.pdk == 'gt2n'
         shell: bash
@@ -196,7 +232,7 @@ jobs:
             echo "the 107 and the 111 .osdi are the same file"
             exit 1
           fi
-          grep -qx "osdi $PREFIX/tools/bsimcmg107/bsimcmg107.osdi" "$PREFIX/asap5/ngspice/spiceinit"
+          grep -Fqx "osdi '$PREFIX/tools/bsimcmg107/bsimcmg107.osdi'" "$PREFIX/asap5/ngspice/spiceinit"
           grep -Fqx "osdi '$PREFIX/tools/bsimcmg111/bsimcmg111.osdi'" "$PREFIX/gt2n/ngspice/spiceinit"
 
       - name: Re-run is a no-op

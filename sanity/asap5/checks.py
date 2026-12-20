@@ -30,7 +30,7 @@ def run(prefix, ng):
         for dev, p in ref.DEVICES.items():
             pol = -1 if dev.startswith("p") else 1
             sw = mos_sweeps(ng, work, dev, header, "N1 d g s 0 %s nfin=2" % dev, pol, ref.VDD,
-                            0.05, 0.05, ref.VDD, ref.TEMP, pre="pre_osdi " + osdi)
+                            0.05, 0.05, ref.VDD, ref.TEMP, pre="pre_osdi '%s'" % osdi)
             vtl, vts = vt_cc(*sw["vg_lin"], ref.ICC), vt_cc(*sw["vg_sat"], ref.ICC)
             m = dict(
                 idsat=at(*sw["vg_sat"], ref.VDD) * 1e6,
@@ -68,7 +68,7 @@ def run(prefix, ng):
                     continue
                 sw = mos_sweeps(ng, work, "%s_%s" % (dev, c), '.lib "%s" %s' % (models, c),
                                 "N1 d g s 0 %s nfin=2" % dev, pol, ref.VDD, 0.05, 0.05, ref.VDD, ref.TEMP,
-                                pre="pre_osdi " + osdi)
+                                pre="pre_osdi '%s'" % osdi)
                 ids[c] = at(*sw["vg_sat"], ref.VDD) * 1e6
             data[dev + "_corners_idsat_uA"] = ids
             fast, slow = ("fs", "sf") if pol > 0 else ("sf", "fs")
