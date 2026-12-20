@@ -13,6 +13,8 @@ repository. Their terms are summarised in README.md, "Licences".
                           https://github.com/The-OpenROAD-Project/asap7_pdk_r1p7
   ASAP5 PDK r0p4          BSD-3-Clause            pdks/asap5/LICENSE
                           https://github.com/The-OpenROAD-Project/asap5
+  GT2N                     BSD-3-Clause            pdks/gt2n/LICENSE
+                          https://github.com/azadnaeemi/GT2N
   SKY130 (sky130_fd_pr,   Apache-2.0              pdks/sky130/LICENSE
     open_pdks build)      https://github.com/google/skywater-pdk-libs-sky130_fd_pr
   GF180MCU (fd_pr)        Apache-2.0              pdks/gf180mcu/LICENSE, AUTHORS
@@ -37,11 +39,50 @@ repository. Their terms are summarised in README.md, "Licences".
 
 Acknowledgements: BSIM-CMG was developed by the BSIM Group, University of
 California, Berkeley. ASAP7 was developed by Arizona State University and
-Arm Research; ASAP5 by Arizona State University. PSP and JUNCAP were developed by NXP Semiconductors, Delft
+Arm Research; ASAP5 by Arizona State University; GT2N by the Georgia
+Institute of Technology. PSP and JUNCAP were developed by NXP Semiconductors, Delft
 University of Technology and CEA (CEA-Leti), with earlier contributions
 from Arizona State University. This project is not affiliated with or
 endorsed by any of them, SkyWater, GlobalFoundries, IHP, Tokai Rika or
 OpenSUSI.
+
+GT2N model-card notices, as they appear in each of the ten device/tt cards
+---------------------------------------------------------------------------
+
+Lines 1-30 of every card (the header is the same in all ten). The adapted
+copies bootstrap installs keep these lines, with ngspice's comment marker
+`*` in place of `/*`:
+
+/******************************************************************************/
+/* BSD 3-Clause License
+/*
+/* Copyright 2025 Dongwon Jang, Nahid Shazon, Azad Naeemi, or Georgia Institute of Technology
+/*
+/* Redistribution and use in source and binary forms, with or without 
+/* modification, are permitted provided that the following conditions are met:
+/*
+/* 1. Redistributions of source code must retain the above copyright notice, 
+/* this list of conditions and the following disclaimer.
+/*
+/* 2. Redistributions in binary form must reproduce the above copyright notice, 
+/* this list of conditions and the following disclaimer in the documentation 
+/* and/or other materials provided with the distribution.
+/*
+/* 3. Neither the name of the copyright holder nor the names of its contributors 
+/* may be used to endorse or promote products derived from this software without 
+/* specific prior written permission.
+/*
+/* THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” 
+/* AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, 
+/* THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE 
+/* ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE 
+/* FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES 
+/* (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; 
+/* LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND 
+/* ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT 
+/* (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS 
+/* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+/******************************************************************************/
 
 BSIM-CMG 107.0.0 copyright notice, as it appears in the Verilog-A source
 ------------------------------------------------------------------------

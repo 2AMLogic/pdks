@@ -1,0 +1,7 @@
+# GT2N (Georgia Tech 2 nm nanosheet PDK), pinned upstream. Sourced by bootstrap.sh.
+# A sparse, blob-filtered fetch of exactly this commit: LICENSE and the ten
+# TT transistor cards under device/tt (about 53 KB). The files used are also
+# checked against pdks/gt2n/models.sha256.
+GT2N_URL=https://github.com/azadnaeemi/GT2N.git
+GT2N_COMMIT=fe179cb2aa424f93a2199a78bbbbed26c738f79c
+GT2N_CARDS=device/tt
