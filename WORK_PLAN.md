@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-20T21:59:02Z (snapshot; compare against live labels)_
+_Generated: 2026-12-20T23:58:18Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -49,12 +49,16 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#181**: gt2n: transcribe the pinned per-layer interconnect data into interconnect.csv and enable the wire RC checks
+- **#185**: bootstrap: asap7 and asap5 write an unquoted osdi path, so a prefix with a space fails the example deck
+- **#187**: ROADMAP.md: refresh the 2026-11-13 snapshot (eight PDKs incl. gt2n, completed SKY130 timing item, stale #24)
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#184**: feat(gt2n): transcribe the pinned interconnect data and check the wire RC ladder
+- **#188**: fix: quote ASAP5 and ASAP7 deck paths for prefixes with spaces
+- **#189**: docs: refresh the ROADMAP snapshot to eight PDKs
 
 ## Approved (Awaiting Merge)
 
@@ -67,6 +71,8 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#181**: gt2n: transcribe the pinned per-layer interconnect data into interconnect.csv and enable the wire RC checks *(curated)*
+- **#185**: bootstrap: asap7 and asap5 write an unquoted osdi path, so a prefix with a space fails the example deck *(curated)*
+- **#187**: ROADMAP.md: refresh the 2026-11-13 snapshot (eight PDKs incl. gt2n, completed SKY130 timing item, stale #24) *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -84,11 +90,11 @@ _None._
 | Very important | 0 |
 | Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 3 |
 | Held, no other bucket | 1 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 3 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 1 |
+| Curated | 3 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
