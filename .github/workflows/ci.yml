@@ -1,11 +1,13 @@
 name: ci
 
 # Run the one-command setup from scratch and each PDK's sanity checks on
-# Linux and macOS. The ngspice build and the compiled BSIM-CMG .osdi are
+# Linux and macOS. The ngspice build and the compiled BSIM-CMG 107 .osdi are
 # cached, keyed on the lock files and scripts that produce them. On a cache
 # hit, bootstrap.sh sees a matching .bootstrap-stamp and skips the build.
 # The BSIM-CMG 111 .osdi has its own job: uncached, so every run compiles
-# it and loads it into ngspice on both platforms.
+# it and loads it into ngspice on both platforms. It is compiled afresh for
+# the gt2n job too, where the installed GT2N cards are what load it. The
+# selection job puts a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK in one prefix.
 
 on:
   push:
@@ -23,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        pdk: [asap7, asap5, sky130, gf180mcu, ihp-sg13g2, ihp-sg13cmos5l, tr1um]
+        pdk: [gt2n, asap7, asap5, sky130, gf180mcu, ihp-sg13g2, ihp-sg13cmos5l, tr1um]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,6 +60,24 @@ jobs:
           path: ~/pdks-ci/${{ matrix.pdk }}/sanity-results.json
           if-no-files-found: ignore
 
+      - name: GT2N sanity results hold passing derived checks
+        if: matrix.pdk == 'gt2n'
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open(os.path.expanduser("~/pdks-ci/gt2n/sanity-results.json")) as f:
+              d = json.load(f)
+          checks = d["checks"]
+          assert d["pdk"] == "gt2n" and checks, "no checks recorded"
+          bad = [c["check"] for c in checks if not c["ok"]]
+          assert not bad, "failed: %s" % bad
+          kinds = sorted({c["kind"] for c in checks})
+          assert kinds == ["derived"], kinds
+          devices = [k for k in d["results"] if k.startswith("gt2_")]
+          assert len(devices) == 20, len(devices)
+          print("%d checks, all ok and %s; %d devices recorded" % (len(checks), ", ".join(kinds), len(devices)))
+          PY
+
   bsimcmg111:
     name: BSIM-CMG 111 OSDI (${{ matrix.os }})
     strategy:
@@ -87,6 +107,52 @@ jobs:
           ln -s "$PREFIX" "$RUNNER_TEMP/prefix space"
           scripts/check-bsimcmg111.sh --prefix "$RUNNER_TEMP/prefix space" | tee rerun.log
           ! grep -E 'fetching and building|fetching \(|compiling to OSDI' rerun.log
+
+  selection:
+    name: Mixed and all PDK selection (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Choose install prefix
+        run: echo "PREFIX=$HOME/pdks-ci-selection" >> "$GITHUB_ENV"
+
+      - name: Cache ngspice build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/pdks-ci-selection/tools/ngspice-47
+          key: ngspice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'bootstrap.sh') }}
+
+      - name: Bootstrap a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK into one prefix
+        run: ./bootstrap.sh --pdk asap5,gt2n --prefix "$PREFIX" --skip-sanity
+
+      - name: Each PDK loads its own OSDI
+        run: |
+          set -eu
+          test -s "$PREFIX/tools/bsimcmg107/bsimcmg107.osdi"
+          test -s "$PREFIX/tools/bsimcmg111/bsimcmg111.osdi"
+          if cmp -s "$PREFIX/tools/bsimcmg107/bsimcmg107.osdi" "$PREFIX/tools/bsimcmg111/bsimcmg111.osdi"; then
+            echo "the 107 and the 111 .osdi are the same file"
+            exit 1
+          fi
+          grep -qx "osdi $PREFIX/tools/bsimcmg107/bsimcmg107.osdi" "$PREFIX/asap5/ngspice/spiceinit"
+          grep -qx "osdi $PREFIX/tools/bsimcmg111/bsimcmg111.osdi" "$PREFIX/gt2n/ngspice/spiceinit"
+
+      - name: Re-run is a no-op
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./bootstrap.sh --pdk asap5,gt2n --prefix "$PREFIX" --skip-sanity | tee rerun.log
+          ! grep -E 'fetching|adapting' rerun.log
+
+      - name: all selects gt2n
+        run: |
+          all=$( . ./bootstrap.sh; echo "$ALL_PDKS" )
+          case " $all " in *" gt2n "*) echo "ALL_PDKS: $all" ;; *) echo "gt2n missing from ALL_PDKS: $all"; exit 1 ;; esac
 
   site:
     name: site

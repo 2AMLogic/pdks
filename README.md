@@ -1,9 +1,9 @@
 # Open PDKs for ngspice
 
-One command to set up seven open process design kits (5 nm – 1 µm) for analog
+One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,348 cited device, corner, mismatch, noise
+on demand, and verified across **1,362 cited device, corner, mismatch, noise
 and interconnect checks** (plus 28 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
@@ -11,7 +11,7 @@ and interconnect checks** (plus 28 documented upstream deviations).
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
-./bootstrap.sh --pdk sky130                          # or asap5,asap7,gf180mcu,ihp-sg13g2,ihp-sg13cmos5l,tr1um,all
+./bootstrap.sh --pdk sky130                          # or gt2n,asap5,asap7,gf180mcu,ihp-sg13g2,ihp-sg13cmos5l,tr1um,all
 . ~/pdks/env.sh && ngspice -b ~/pdks/sky130/ngspice/example.sp
 ```
 
@@ -19,6 +19,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 
 | `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
 |---|---|---|---|---|---|---|
+| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **14/14** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **275/275** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
@@ -47,6 +48,7 @@ PDK needs ngspice settings, a `spiceinit`. Copy that file to
 
 | PDK | Load models with | Devices | spiceinit |
 |---|---|---|---|
+| gt2n | `.lib ".../gt2n/ngspice/models/gt2n.lib" tt` | `Nn1 d g s 0 0 gt2_w31_lvt_nmos` (l = 14 nm, 3 sheets) | loads the BSIM-CMG 111 OSDI |
 | asap7 | `.lib ".../asap7/ngspice/models/asap7.lib" tt` | `Nn1 d g s b nmos_rvt l=20n nfin=3` | loads the BSIM-CMG OSDI |
 | asap5 | `.lib ".../asap5/ngspice/models/asap5.lib" tt` | `Nn1 d g s b nmos_rvt nfin=2` (one "fin" = 2 nanowires) | loads the BSIM-CMG OSDI |
 | sky130 | `.lib ".../sky130/sky130A/libs.tech/ngspice/sky130.lib.spice" tt` | `X1 d g s b sky130_fd_pr__nfet_01v8 w=1 l=0.15` (µm) | `ngbehavior=hsa`, `ng_nomodcheck` |
@@ -64,14 +66,14 @@ PDK needs ngspice settings, a `spiceinit`. Copy that file to
    | ngspice | 47, source release | SHA-256 (`tools/versions.lock`) |
    | OpenVAF-reloaded | v24.0.2mob release binary | SHA-256 per platform |
    | BSIM-CMG Verilog-A (ASAP7, ASAP5) | 107.0.0, CedarEDA/CMC.jl @ `548cc7a` | SHA-256 per file |
-   | BSIM-CMG Verilog-A 111 | 111.2.1, the BSIM Group's release archive | SHA-256 of the archive and per file |
+   | BSIM-CMG Verilog-A 111 (GT2N) | 111.2.1, the BSIM Group's release archive | SHA-256 of the archive and per file |
    | each PDK | commit or release asset, see `pdks/<pdk>/README.md` | git commit id or SHA-256 |
 
 3. Builds ngspice with OSDI support and compiles the Verilog-A models the
    PDK needs.
 4. Applies the minimum adaptations. Every one is listed, with its reason, in
-   [`ngspice/ADAPTATIONS.md`](ngspice/ADAPTATIONS.md). ASAP7 and ASAP5
-   need a few, none of which changes a result; the others need none to
+   [`ngspice/ADAPTATIONS.md`](ngspice/ADAPTATIONS.md). ASAP7, ASAP5 and
+   GT2N need a few, none of which changes a result; the others need none to
    PDK files.
 5. Runs a smoke test and the sanity checks.
 
@@ -86,6 +88,26 @@ window), **bound** (a published limit) or **derived** (no published value;
 a physics check). Where a source doesn't state its extraction method, the
 definition used is documented next to the reference values.
 
+- **GT2N.** No published device number is compared yet: no table of the
+  ISCAS 2026 paper has been transcribed. All 14 checks are derived, and they
+  test the installation itself:
+  - The installed set is the 20 models of the ten cards, each defined once
+    under its contract name, `gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_{nmos,pmos}`,
+    and a deck that loads all of them runs without a warning.
+  - GT2N's cards are HSPICE: four parameters per polarity come as quoted
+    expressions (`VSAT1="10**4.41992"`), which ngspice would cut to their
+    leading number. The adaptation evaluates them, and the checks read them
+    back from the simulator and compare with the expression's value.
+  - At VDD 0.7 V, 25 °C, every card at its own 14 nm gate and 3-sheet stack:
+    the threshold magnitude rises from `elvt` to `hvt` for each width and
+    polarity (the flavours differ only in a fixed threshold shift), the
+    31 nm sheet conducts more than the 13 nm one (2.05× to 2.10×), the
+    on-current sign follows the polarity and the off-current stays below it.
+  - Mismatch and noise are gaps: no card sets a statistical or a noise
+    parameter, so BSIM-CMG 111's generic defaults apply and nothing is
+    estimated. Interconnect is a gap in this install: upstream's ICT has
+    geometry and resistivity, but no table is transcribed. Details:
+    `pdks/gt2n/README.md`.
 - **ASAP7.** Compared with Clark et al. 2016, Tables 3–4, for all eight
   devices:
   - Idsat and Ieff within 0.04 %, Vt within 5 mV, SS within 0.4 mV/dec.
@@ -416,6 +438,8 @@ each check is depends on what was published:
   the check is the ordering: SS < TT < FF (and the mixed corners in
   between) for every device.
 - **TR-1um.** No public corners.
+- **GT2N.** TT only. The upstream README announces three corners "under
+  development"; at the pin the tree holds `tt` alone.
 
 ### Temperature
 
@@ -465,7 +489,7 @@ IHP's measured silicon.
   - This is one die, so it shows where the model's temperature
     behaviour departs from silicon, not a production spread.
 - **Not checked.**
-  - SKY130, ASAP7 and ASAP5 publish no temperature data.
+  - SKY130, ASAP7, ASAP5 and GT2N publish no temperature data.
   - TR-1um publishes R(T) and C(T) only as plots. Its models follow its
     plotted simulation, which differs from its plotted measurements.
 
@@ -552,16 +576,17 @@ Nothing else upstream is committed here: bootstrap downloads it. Notices:
 | ↳ R3_CMC | `ECL-2.0` | Verilog-A, `.osdi` | `LICENSE.txt` and `NOTICE.txt` kept in `pdks/ihp-*/`. |
 | ↳ MOSVAR | none (ASU / Si2 terms) | Verilog-A, `.osdi` | Terms in the file header; same four conditions as PSP 103.8.2. |
 | ASAP5 r0p4 | `BSD-3-Clause` | the asap5 repository | As ASAP7. Only `LICENSE` and the model cards are fetched; its `docs/` also ship the journal paper. |
+| GT2N | `BSD-3-Clause` | the GT2N repository and its model cards | Permitted with the copyright notice and disclaimer; the copyright holders' and contributors' names may not be used to endorse derived products. The cards carry their own notice, which the adapted copies keep; it is reproduced in [NOTICE](NOTICE). |
 | TR-1um | `Apache-2.0` | model files, docs | Permitted with the licence and notices kept; `LICENSE` and `IP62-LICENSE.txt` are kept verbatim. Corner models are not public, and aren't shipped. |
 | BSIM-CMG 107.0.0 (ASAP7, ASAP5) | none (`LicenseRef-BSIM-CMG`) | Verilog-A and `.osdi` | UC Berkeley grants the right to modify, copy and redistribute, on four conditions: no charge for the UC code itself; acknowledge UC Berkeley; obey US export rules; keep the copyright notice. The header is titled "NONDISCLOSURE STATEMENT", but its text grants these rights. We commit none of it; `prepare.sh` carries only the edits. |
-| BSIM-CMG 111.2.1 | `ECL-2.0` | Verilog-A and `.osdi` | Permitted under ECL-2.0: pass the licence on, mark any file you change, keep the copyright and notice attributions. We commit none of it and `bootstrap.sh` changes nothing in it; the licence and notices are reproduced in [NOTICE](NOTICE). |
+| BSIM-CMG 111.2.1 (GT2N) | `ECL-2.0` | Verilog-A and `.osdi` | Permitted under ECL-2.0: pass the licence on, mark any file you change, keep the copyright and notice attributions. We commit none of it and `bootstrap.sh` changes nothing in it; the licence and notices are reproduced in [NOTICE](NOTICE). |
 | OpenVAF-reloaded v24.0.2mob | `GPL-3.0-only` | the compiler binary | Redistributing the binary requires offering the source. We don't redistribute it, and we don't publish compiled `.osdi` files. |
 | ngspice 47 | `BSD-3-Clause` (core) plus `LGPL-2.0-or-later`, `MPL-2.0` (`src/osdi`), `GPL-2.0-or-later` (one XSPICE model) and public-domain parts | the simulator | Built locally from the pinned source; not redistributed. |
 
 ## Limitations
 
-- **ASAP7 and ASAP5 are predictive, not foundry-accurate.** They are
-  academic models of plausible 7 nm and 5 nm processes; no fab
+- **ASAP7, ASAP5 and GT2N are predictive, not foundry-accurate.** They are
+  academic models of plausible 7 nm, 5 nm and 2 nm processes; no fab
   manufactures them. The other five are
   real processes, but their open models are what the foundries published,
   not a substitute for a foundry's sign-off flow.
@@ -575,7 +600,7 @@ Nothing else upstream is committed here: bootstrap downloads it. Notices:
 - Platforms: tested on macOS arm64 and Linux x86_64 (Ubuntu 24.04).
   macOS x86_64 should work, since OpenVAF-reloaded publishes a build, but
   it is untested. There is no Linux arm64 build of OpenVAF-reloaded, which
-  the OSDI-based PDKs (`asap7`, `asap5`, `ihp-*`) need, and `bootstrap.sh`
+  the OSDI-based PDKs (`gt2n`, `asap7`, `asap5`, `ihp-*`) need, and `bootstrap.sh`
   stops on that platform for every PDK.
 
 ## Considered and not included
@@ -605,7 +630,7 @@ sanity/                   run.py, shared helpers and decks; sanity/<pdk>/ per PD
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
 scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
 site/                     static web instrument (https://pdks.2amlogic.com)
-.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check and site validation
+.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later
@@ -625,6 +650,10 @@ If you publish results that use ASAP7, cite: L. T. Clark et al., "ASAP: A
 53 (2016) 105–115, doi:10.1016/j.mejo.2016.04.006. For ASAP5: V.
 Vashishtha and L. T. Clark, "ASAP5: A predictive PDK for the 5 nm node,"
 *Microelectronics Journal* 126 (2022) 105481,
-doi:10.1016/j.mejo.2022.105481. BSIM-CMG is by the BSIM
+doi:10.1016/j.mejo.2022.105481. For GT2N, as its README asks: D. Jang,
+P. Kumar, M. N. H. Shazon, S. J. Ram, A. Svizhenko, V. Moroz, A. Ceyhan,
+N. A. Radhakrishn and A. Naeemi, "GT2N: An Open-Source 2nm Nanosheet PDK
+Enabling Multi-Width/VT Benchmarking," *IEEE International Symposium on
+Circuits and Systems (ISCAS)*, 2026. BSIM-CMG is by the BSIM
 Group, UC Berkeley. PSP and JUNCAP are by NXP Semiconductors, TU Delft and
 CEA-Leti.

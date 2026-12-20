@@ -63,6 +63,33 @@ ASAP5 interconnect (`pdks/asap5/interconnect.csv`, `ngspice/wire.inc`) adapts
 no upstream file: the table is transcribed from the paper's Table 5, and
 `interconnect.inc` is generated from it by `setup.sh`. Nothing to hash.
 
+## GT2N model cards (`gt2n/adapt-models.sh`)
+
+Input: the ten cards `device/tt/gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_tt.sp`
+of azadnaeemi/GT2N at the pinned commit. Each is an HSPICE library file
+with two sections, `nfet_typ` and `pfet_typ`, each a BSIM-CMG 111 card
+(`level = 72`, `VERSION = 111`). Output: one file per input in
+`gt2n/ngspice/models/`, holding `gt2_<W>_<VT>_nmos` and `gt2_<W>_<VT>_pmos`,
+20 models in all. Hashes: `gt2n/adapted.sha256`. They run on the BSIM-CMG
+111 OSDI of the next section. Of each file's 319 lines, 262 are kept byte
+for byte.
+
+| # | Change | Lines | Reason |
+|---|---|---|---|
+| G1 | A header line `/* …` → `* …` | the 30 lines of the licence header | ngspice takes a comment only from a leading `*`. A line starting `/*` is a device it does not know ("unknown device type - error"). The notice's text is unchanged, byte for byte: BSD-3-Clause under "Copyright 2025 Dongwon Jang, Nahid Shazon, Azad Naeemi, or Georgia Institute of Technology". The script stops unless the header is upstream's after the marker. |
+| G2 | `.LIB nfet_typ`, `.LIB pfet_typ` and their `.ENDL` removed | 4 per file | An HSPICE `.LIB` call picks one polarity from the file. ngspice has no `.lib <section>` outside its compatibility modes ("unimplemented dot command '.lib'"), so both cards go into one file, each under a name of its own. |
+| G3 | `.MODEL nmos NMOS l=1.4e-08` → `.model gt2_<W>_<VT>_nmos bsimcmg_va l=1.4e-08`, and likewise `pmos` | 2 per file | `NMOS level = 72` selects HSPICE's built-in BSIM-CMG. In ngspice an OSDI model is selected by its module name, which for BSIM-CMG 111 is `bsimcmg_va` (107: `bsimcmg`). Upstream's `nmos` and `pmos` would be the same name in all ten files, so each takes its width and flavour. `l` stays on the model line as upstream wrote it and is the default gate length of an instance. |
+| G4 | `+DEVTYPE=1` → `+TYPE=1`, `+DEVTYPE=0` → `+TYPE=-1` | 2 per file | BSIM-CMG 111.2.1 has no `DEVTYPE`. Its polarity parameter is `TYPE`, 1 for n-type and −1 for p-type (`bsimcmg_parameters.include` of the pinned release). |
+| G5 | `+VSAT1="10**4.41992"` → `+VSAT1=26297.835232484656`, and likewise `PDIBL2`, `MEXP` (`"2+10**-0.24068"`) and `PTWG` | 8 per file | HSPICE evaluates a quoted expression. ngspice 47 reads the leading number and drops the rest: `VSAT1` would be 10 m/s instead of 26.3 km/s, `PDIBL2` 10 instead of 4.8e-11, `MEXP` 2 instead of 2.57 and `PTWG` 10 instead of 2.01, which changes every result. Each is evaluated in decimal arithmetic with 50 significant digits and written as the nearest double, so the bytes do not depend on the host's `pow()`. A quoted value that is not a number, `+ - * / **` or parentheses stops the run. The eight expressions and their values are listed in `sanity/gt2n/reference.py`, and the sanity checks read them back from the simulator. |
+| G6 | `+level=72`, `+VERSION=111`, `+CAPMOD=1`, `+COREMOD=0`, `+FECH=1`, `+PRWG=0` removed | 12 per file | None is a parameter of BSIM-CMG 111.2.1: its `bsimcmg_parameters.include` defines none of the six names, so none can enter an equation of the compiled model. `level` and `VERSION` are HSPICE's model selectors. `CAPMOD`, `COREMOD` and `FECH` are BSIM-CMG 107's capacitance, core and end-channel selectors. `PRWG` is in neither release (it is BSIM4's name; BSIM-CMG's is `PRWGS`, which the cards set). ngspice silently takes `level` and reports the other five as "unrecognized parameter … - ignored"; without this edit every deck would print five warnings per model. |
+
+Every other parameter line is upstream's. Devices are OSDI instances with
+five nodes, `Nn1 d g s e t model`: the substrate `e` and the thermal node
+`t` are both at ground in a normal deck. Without geometry parameters an
+instance is the card's own device, `l = 14 nm` and `nfin = 3`, a 3-sheet
+stack. The ten cards differ only in `hfin` (13 nm for `w13`, 31 nm for `w31`)
+and in `delvtrand`, the threshold shift that makes the five flavours.
+
 ## BSIM-CMG 111.2.1 Verilog-A (no changes)
 
 Input: the 8 Verilog-A and include files of the BSIM Group's standard release
