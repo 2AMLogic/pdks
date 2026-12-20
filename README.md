@@ -134,14 +134,15 @@ definition used is documented next to the reference values.
     carries parasitics that are not published.
   - Mismatch is a gap: no card sets a statistical or a noise parameter, so
     BSIM-CMG 111's generic defaults apply and nothing is estimated.
-  - Interconnect: the layer table (`interconnect.csv`) is transcribed from
-    the pinned `qrc/GT2.ict`, `nxtgrd/GT2.itf` and `techlib/gt2_tech.lef`,
-    a file and line per row, and checked against them: the geometry of
-    GATE, M0-M13, RDL and V0-V13, on which all three files agree; the sheet
-    resistance, the ITF's `RPSQ` (the same number as the ICT's
-    `resistivity`, kept beside it as printed); and the via resistances,
-    where the ICT and the ITF disagree on V4, V12 and V13 and both are
-    kept. Pitch is derived (width + spacing). The `wire.inc` ladder runs on
+  - The interconnect table (`interconnect.csv`) cites a file and line for
+    each published value from `qrc/GT2.ict`, `nxtgrd/GT2.itf` or
+    `techlib/gt2_tech.lef` in the pinned tree.
+    The ICT gives widths and spacings for GATE, M0-M13, RDL and V0-V13.
+    The LEF confirms them for the routing and via layers and lists GATE
+    only as a masterslice. The ITF gives sheet resistance as `RPSQ`, which
+    matches the ICT's `resistivity` number. The table preserves both via
+    resistance values where the ICT and ITF disagree (V4, V12 and V13).
+    Pitch is derived (width + spacing). The `wire.inc` ladder runs on
     M1 against the closed-form Elmore delay, with a synthetic capacitance
     and load. Capacitance per length and the sheet-resistance temperature
     coefficient are not published, so they are explicit gaps, not estimates.

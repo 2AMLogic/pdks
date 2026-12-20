@@ -57,7 +57,7 @@ transcribed from three files of the pinned tree, none of which is fetched:
 
 | | |
 |---|---|
-| Conductors | GATE, M0-M13 and RDL: minimum width and spacing (ICT, which the ITF and the LEF repeat), pitch (width + spacing, the LEF's `PITCH`), height and thickness (ICT; the ITF repeats the thickness), sheet resistance (the ITF's `RPSQ`, ohm/sq) and the ICT's own `resistivity` number. |
+| Conductors | The ICT gives minimum width, spacing, height, thickness and its own `resistivity` number for GATE, M0-M13 and RDL. The ITF repeats width, spacing and thickness and gives sheet resistance as `RPSQ` in ohm/sq. Pitch is width + spacing. For M0-M13 and RDL, the LEF confirms width, spacing and pitch. Its GATE entry declares only `TYPE MASTERSLICE`. |
 | Vias | V0-V13: minimum width and spacing (ICT, which the LEF repeats), resistance per via and the area it is given for (the ITF's `RPV` and `AREA`), and the two numbers of the ICT's `area_resistance`. |
 | Gaps | Capacitance per length, isolated and at minimum pitch, and the temperature coefficient of the sheet resistance: published nowhere as a table. The QRC techfile and the nxtgrd file are extractor inputs, and none of it is transcribed or estimated. |
 

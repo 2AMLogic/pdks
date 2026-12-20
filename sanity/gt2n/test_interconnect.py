@@ -24,6 +24,11 @@ class InterconnectTest(unittest.TestCase):
             cls.fields = reader.fieldnames
             cls.rows = list(reader)
 
+    def setUp(self):
+        ladder = patch.object(self.checks, "elmore_ladder")
+        self.ladder = ladder.start()
+        self.addCleanup(ladder.stop)
+
     def check_table(self, layer=None, quantity=None, **changes):
         with tempfile.TemporaryDirectory() as directory:
             ngdir = Path(directory)
@@ -38,7 +43,7 @@ class InterconnectTest(unittest.TestCase):
 
             rep, data, output = self.checks.Report(), {}, io.StringIO()
             # Exercise the installed CSV reader and checks without a simulator.
-            with patch.object(self.checks, "elmore_ladder"), redirect_stdout(output):
+            with redirect_stdout(output):
                 self.checks.interconnect(rep, ngdir, None, directory, data)
             return rep, output.getvalue()
 
@@ -51,6 +56,15 @@ class InterconnectTest(unittest.TestCase):
     def test_pinned_table_passes(self):
         rep, output = self.check_table()
         self.assertEqual(rep.failed, 0, output)
+        self.ladder.assert_called_once()
+
+    def test_nonpositive_ladder_inputs_report_table_failure(self):
+        for quantity, check in (("width_min", "M1 width"), ("rsheet", "M1 sheet resistance")):
+            for value in ("0", "-1"):
+                with self.subTest(quantity=quantity, value=value):
+                    rep, _ = self.check_table("M1", quantity, value=value)
+                    self.assertIn(check, [row["check"] for row in rep.rows if not row["ok"]])
+                    self.ladder.assert_not_called()
 
     def test_wrong_unit(self):
         for layer, quantity, unit in (

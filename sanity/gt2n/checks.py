@@ -207,8 +207,8 @@ def interconnect(rep, ngdir, ng, work, data):
             return math.nan
 
     print("\nInterconnect: layer table vs [ICT], [ITF] and [LEF] (reference.py)\n")
-    expected = ({(c, q): spec for c in ref.ICT for q, spec in ref.CONDUCTOR_QUANTITIES.items()}
-                | {(v, q): spec for v in ref.ICT_VIAS for q, spec in ref.VIA_QUANTITIES.items()})
+    expected = {(c, q): spec for c in ref.ICT for q, spec in ref.CONDUCTOR_QUANTITIES.items()}
+    expected.update({(v, q): spec for v in ref.ICT_VIAS for q, spec in ref.VIA_QUANTITIES.items()})
     want = set(expected)
     rep.check("table: unique (layer, quantity) keys", "derived", float(len(val) == len(rows)), 1, 1, "", 1,
               "(%d rows)" % len(rows))
@@ -297,13 +297,13 @@ def interconnect(rep, ngdir, ng, work, data):
     print()
 
     # The M1 sheet resistance and width from the table; the capacitance per
-    # length and the load are the test inputs of reference.ELMORE. Without
-    # both numbers there is no ladder to run: their rows have failed above.
+    # length and the load are the test inputs of reference.ELMORE.
+    # The table checks above report any invalid resistance or width.
     # The include path is quoted: CI runs GT2N from a prefix with a space in it.
     lay = ref.ELMORE_LAYER
-    rsh, w = value(lay, "rsheet"), value(lay, "width_min")
-    if math.isfinite(rsh) and math.isfinite(w):
-        w *= 1e-9
+    rsh = value(lay, "rsheet")
+    w = value(lay, "width_min") * 1e-9
+    if 0 < rsh < math.inf and 0 < w < math.inf:
         elmore_ladder(rep, data, ng, '"%s"' % wire_inc, work, ref.ELMORE_SEGMENTS, dict(ref.ELMORE, w=w), rsh,
                       ref.ELMORE_L, w, ref.ELMORE_CPL, ref.ELMORE_RS, ref.ELMORE_CL, ref.ELMORE_TOL)
     print()
