@@ -354,6 +354,8 @@ def run(prefix, ng):
               % (span(ratios), span([x["pmos_off_W"] / x["published_W"] for x in leak.values()]),
                  span([(x["nmos_off_W"] + x["pmos_off_W"]) / 2 / x["published_W"] for x in leak.values()])))
 
+    # What no source publishes: kept explicit, in the report and in the JSON.
+    data["gaps"] = list(ref.GAPS)
     print("\nGaps (not estimated):")
     for gap in ref.GAPS:
         print("  - " + gap)

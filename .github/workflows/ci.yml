@@ -110,9 +110,11 @@ jobs:
           assert len(leak) == 10, len(leak)
           fields = {"library_sha256", "published_W", "nmos_off_W", "pmos_off_W"}
           assert all(set(v) == fields and len(v["library_sha256"]) == 64 for v in leak.values()), leak
+          gaps = results["gaps"]
+          assert any("mismatch" in g for g in gaps) and any("interconnect" in g for g in gaps), gaps
           print("%d checks: %d derived rows ok, %d known deviation(s); %d devices, %d inverters, ring, "
-                "noise, card scan and Liberty leakage recorded"
-                % (len(checks), len(checks) - len(known), len(known), len(devices), len(cells)))
+                "noise, card scan, Liberty leakage and %d gaps recorded"
+                % (len(checks), len(checks) - len(known), len(known), len(devices), len(cells), len(gaps)))
           PY
 
   bsimcmg111:
