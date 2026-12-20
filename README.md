@@ -629,8 +629,9 @@ ngspice/                  model-loading glue and ADAPTATIONS.md
 sanity/                   run.py, shared helpers and decks; sanity/<pdk>/ per PDK
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
 scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
+scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
 site/                     static web instrument (https://pdks.2amlogic.com)
-.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation
+.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check on Linux
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later

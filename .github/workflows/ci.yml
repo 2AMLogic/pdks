@@ -8,6 +8,8 @@ name: ci
 # it and loads it into ngspice on both platforms. It is compiled afresh for
 # the gt2n job too, where the installed GT2N cards are what load it. The
 # selection job puts a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK in one prefix.
+# The prereqs job checks the Linux libLLVM lookup in bootstrap.sh's
+# prerequisite check on its own, against a stubbed loader cache.
 
 on:
   push:
@@ -170,6 +172,15 @@ jobs:
         run: |
           all=$( . ./bootstrap.sh; echo "$ALL_PDKS" )
           case " $all " in *" gt2n "*) echo "ALL_PDKS: $all" ;; *) echo "gt2n missing from ALL_PDKS: $all"; exit 1 ;; esac
+
+  prereqs:
+    name: Prerequisite check (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the libLLVM lookup against a stubbed loader cache
+        run: scripts/check-prereqs.sh
 
   site:
     name: site
