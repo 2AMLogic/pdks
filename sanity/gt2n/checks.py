@@ -192,10 +192,10 @@ def card_scan(files):
 
 def interconnect(rep, ngdir, ng, work, data):
     """The installed layer table against the pinned [ICT], [ITF] and [LEF]
-    (definitions: reference.py): its shape and citations, each published row
-    against its reference constant, each derived pitch, the agreements the
-    three files make with one another, the gaps, and the wire ladder on M1
-    with synthetic capacitance and load."""
+    (definitions: reference.py): its shape, units, statuses and citations,
+    each published row against its reference constant, each derived pitch,
+    the agreements the three files make with one another, the gaps, and the
+    wire ladder on M1 with synthetic capacitance and load."""
     rows, val, _, wire_inc = load_interconnect(ngdir, "gt2n")
 
     def value(lay, quantity):
@@ -203,12 +203,13 @@ def interconnect(rep, ngdir, ng, work, data):
         parse: the row then fails its check instead of stopping the run."""
         try:
             return float(val[lay, quantity]["value"])
-        except ValueError:
+        except (TypeError, ValueError):
             return math.nan
 
     print("\nInterconnect: layer table vs [ICT], [ITF] and [LEF] (reference.py)\n")
-    want = ({(c, q) for c in ref.ICT for q in ref.CONDUCTOR_QUANTITIES}
-            | {(v, q) for v in ref.ICT_VIAS for q in ref.VIA_QUANTITIES})
+    expected = ({(c, q): spec for c in ref.ICT for q, spec in ref.CONDUCTOR_QUANTITIES.items()}
+                | {(v, q): spec for v in ref.ICT_VIAS for q, spec in ref.VIA_QUANTITIES.items()})
+    want = set(expected)
     rep.check("table: unique (layer, quantity) keys", "derived", float(len(val) == len(rows)), 1, 1, "", 1,
               "(%d rows)" % len(rows))
     have = set(val)
@@ -216,13 +217,28 @@ def interconnect(rep, ngdir, ng, work, data):
               "(missing %s; unexpected %s)"
               % (" ".join("%s.%s" % k for k in sorted(want - have)) or "none",
                  " ".join("%s.%s" % k for k in sorted(have - want)) or "none"))
-    uncited = ["%s.%s" % (r["layer"], r["quantity"]) for r in rows if not r["unit"] or not (
-        (r["status"] == "published" and CITATION.search(r["source"]))
-        or (r["status"] == "derived" and "width_min + spacing_min" in r["source"])
-        or (r["status"] == "gap" and r["source"].startswith("not published")))]
-    rep.check("table: every row has a unit and a citation", "derived", float(not uncited), 1, 1, "", 1,
-              "(a published row cites a pinned file and line, a derived one its formula, a gap its reason; %s)"
-              % (" ".join(uncited) or "all %d" % len(rows)))
+    problems = []
+    for r in rows:
+        key = (r["layer"], r["quantity"])
+        if key not in expected:
+            continue  # The shape check already identifies unexpected rows.
+        label = "%s.%s" % key
+        unit, status = expected[key]
+        if r["unit"] != unit:
+            problems.append("%s unit %r (expected %r)" % (label, r["unit"], unit))
+        if r["status"] != status:
+            problems.append("%s status %r (expected %r)" % (label, r["status"], status))
+        source = r["source"] or ""
+        if not ((status == "published" and CITATION.search(source))
+                or (status == "derived" and "width_min + spacing_min" in source)
+                or (status == "gap" and source.startswith("not published"))):
+            problems.append("%s missing %s citation" % (label, status))
+        # Test the raw field: both a nonfinite number and an arbitrary
+        # nonnumeric string could otherwise be serialized as JSON null.
+        if status == "gap" and r["value"] != "gap":
+            problems.append("%s value %r (expected 'gap')" % (label, r["value"]))
+    rep.check("table: units, statuses, citations and gap values", "derived", float(not problems), 1, 1, "", 1,
+              "(%s)" % ("; ".join(problems) or "all %d rows" % len(rows)))
 
     # What the three files say of one another (reference.py, module
     # docstring): compared on the reference constants, so the agreements the

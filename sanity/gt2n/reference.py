@@ -447,10 +447,28 @@ LEF_VIAS = {
 }
 # The vias whose ICT pair differs from the ITF's (the module docstring).
 VIA_DIFFERENCES = ("V4", "V12", "V13")
-# The table's rows per conductor and per via, and those that are gaps.
-CONDUCTOR_QUANTITIES = ("width_min", "spacing_min", "pitch", "height", "thickness", "rsheet", "resistivity_ict",
-                        "rsheet_tcr", "c_iso_per_um", "c_pitch_per_um")
-VIA_QUANTITIES = ("width_min", "spacing_min", "r_via", "via_area", "r_via_ict", "via_area_ict")
+# The table's rows per conductor and per via, with the required (unit, status).
+# The ICT does not specify a unit for resistivity.
+CONDUCTOR_QUANTITIES = {
+    "width_min": ("nm", "published"),
+    "spacing_min": ("nm", "published"),
+    "pitch": ("nm", "derived"),
+    "height": ("nm", "published"),
+    "thickness": ("nm", "published"),
+    "rsheet": ("ohm/sq", "published"),
+    "resistivity_ict": ("unspecified", "published"),
+    "rsheet_tcr": ("1/K", "gap"),
+    "c_iso_per_um": ("aF/um", "gap"),
+    "c_pitch_per_um": ("aF/um", "gap"),
+}
+VIA_QUANTITIES = {
+    "width_min": ("nm", "published"),
+    "spacing_min": ("nm", "published"),
+    "r_via": ("ohm", "published"),
+    "via_area": ("um^2", "published"),
+    "r_via_ict": ("ohm", "published"),
+    "via_area_ict": ("um^2", "published"),
+}
 CAP_GAP_QUANTITIES = ("c_iso_per_um", "c_pitch_per_um")
 GAP_QUANTITIES = ("rsheet_tcr",) + CAP_GAP_QUANTITIES
 

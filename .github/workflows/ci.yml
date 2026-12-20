@@ -85,7 +85,7 @@ jobs:
       - name: GT2N sanity results hold passing checks and their documented deviations
         if: matrix.pdk == 'gt2n'
         run: |
-          python3 -m unittest sanity.gt2n.test_card_scan
+          python3 -m unittest sanity.gt2n.test_card_scan sanity.gt2n.test_interconnect
           python3 - <<'PY'
           import json, math, os
           from sanity.gt2n.reference import (CAP_GAP_QUANTITIES, ELMORE_SEGMENTS, ELMORE_TOL, GAP_QUANTITIES, ICT,
@@ -112,6 +112,7 @@ jobs:
           published = [c for c in checks if c["kind"] == "published"]
           assert len(published) == 6 * (len(ICT) + len(ICT_VIAS)) and all(c["ok"] for c in published), len(published)
           names = {c["check"] for c in checks}
+          assert "table: units, statuses, citations and gap values" in names, "CSV metadata and raw gap check missing"
           for lay in list(ICT) + list(ICT_VIAS):
               assert {"%s width" % lay, "%s spacing" % lay} <= names, lay
           for lay in ICT:
