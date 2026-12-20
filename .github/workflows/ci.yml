@@ -74,6 +74,25 @@ jobs:
           tools/ngspice/bin/ngspice -b user.sp | tee user.log
           test "$(grep -Ec '^RESULT [[:alnum:]_]+ -?[0-9]' user.log)" -eq 5
 
+      - name: Run TR-1um with spaces in the install path
+        if: matrix.pdk == 'tr1um'
+        shell: bash
+        run: |
+          set -euo pipefail
+          spaced="$RUNNER_TEMP/tr1um prefix"
+          mkdir "$spaced"
+          ln -s "$PREFIX/tools" "$spaced/tools"
+          ./bootstrap.sh --pdk tr1um --prefix "$spaced"
+
+          # The shared wire ladder (sanity/common.py) ran against that install.
+          python3 - "$spaced/tr1um/sanity-results.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              results = json.load(f)["results"]
+          assert any(k.startswith("wire_elmore_") for k in results), "no wire ladder result recorded"
+          PY
+          NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
+
       - name: Upload sanity results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
