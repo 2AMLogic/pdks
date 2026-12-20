@@ -13,6 +13,9 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-20
 
+- **PR #179**: feat: add GT2N inverter, ring, noise and Liberty leakage checks
+- **Issue #167** (closed): Add GT2N 2 nm nanosheet PDK setup for ngspice (BSIM-CMG 111 OSDI, example deck, and sanity checks)
+- **Issue #170** (closed): Complete GT2N device, circuit, noise and reference sanity checks
 - **PR #177**: fix: read the loader cache whole in the libLLVM prerequisite check
 - **Issue #176** (closed): bootstrap.sh reports libLLVM-18 missing on a host that has it (SIGPIPE race in the prerequisite check)
 - **PR #174**: feat: install GT2N 2 nm nanosheet cards with an ngspice smoke deck
