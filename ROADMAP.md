@@ -24,8 +24,10 @@ the README table is the live source and grows as new checks land.
 
 What landed to get here, all merged:
 
-- **Device, corner and temperature checks** for every PDK, each labelled
-  published, bound or derived (`sanity/<pdk>/reference.py`,
+- **Device checks** for every PDK, and corner and temperature checks for
+  the PDKs that publish them (not GT2N: its suite runs the TT cards at 25 °C,
+  and its corners and temperature data are under "Blocked and waiting"). Each
+  check is labelled published, bound or derived (`sanity/<pdk>/reference.py`,
   `sanity/ihp_spec.py`). SKY130's LVT and HVT 1.8 V FETs were added in #31.
 - **Interconnect** for seven of the eight: a per-layer `interconnect.csv`
   with each quantity marked published, derived or gap, a shared
@@ -67,9 +69,9 @@ What landed to get here, all merged:
 - **Deduplication** of the helpers those efforts copied (#53, #54, #57, #60,
   #63).
 - **Where the SKY130 sanity time goes**, measured (#145, #155, #157; PRs
-  #149, #156, #158). A device or corner deck costs about 10.4 s to launch
-  whether it runs one sweep or five, nearly all of it loading the binned
-  library, so the 30 of them take about 300 s of a 1,324 s run and fewer
+  #149, #156, #158). A binned device or corner deck costs about 10.4 s to
+  launch whether it runs one sweep or five, nearly all of it loading the
+  binned library (the continuous-library deck took about 2.85 s), so the 30 of them take about 300 s of a 1,324 s run and fewer
   sweeps would not shorten them. Most of the rest is the mismatch loop, where
   each of the 2,781 Monte Carlo samples reloads the library: PR #158 timed it
   at about 930 s on another host. The unread sweeps were removed anyway, 150
@@ -106,7 +108,8 @@ this file does not track that.
   duplicate it.
 
 No other GT2N check the README lists as missing is ready: its remaining
-gaps wait on upstream ("Blocked and waiting").
+gaps wait on access to the ISCAS paper or on upstream ("Blocked and
+waiting").
 
 ## Later
 
@@ -132,14 +135,19 @@ gaps wait on upstream ("Blocked and waiting").
 
 ## Blocked and waiting
 
+- **Access to GT2N's ISCAS 2026 paper.** The document exists, but the
+  pinned repository links only IEEE Xplore, which returned an empty page
+  (HTTP 202) to every fetch, and no open copy is linked
+  (`sanity/gt2n/reference.py`, `GAPS`). An accessible copy would let a
+  contributor inspect its tables for reference values; none is transcribed
+  now.
 - **#66** is an automated digest of merge-risk holds, not a work item.
 - **Gaps that only an upstream publication can close**: capacitance per
   length on every PDK (GT2N publishes no capacitance table at all), sheet
   and via resistance for ASAP7, ASAP5 and TR-1um, noise levels and Pelgrom
-  coefficients everywhere, and, for GT2N, the ISCAS 2026 paper's tables
-  (linked to IEEE Xplore only), the characterized netlist and input state
-  behind its Liberty tables, and its three process corners and its
-  temperature data, which upstream has yet to publish. They stay marked
+  coefficients everywhere, and, for GT2N, the characterized netlist and
+  input state behind its Liberty tables, and its three process corners and
+  its temperature data, which upstream has yet to publish. They stay marked
   `gap` in `interconnect.csv` and the reference files until a source prints
   a value.
 
