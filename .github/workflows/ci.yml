@@ -139,6 +139,7 @@ jobs:
           test "$(grep -c ' identical (661 points)' pdkdiff.txt)" -eq 4
           test "$(tail -1 pdkdiff.txt)" = "4 comparisons: 4 identical, 0 changed"
           NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
+          python3 -m unittest sanity.gf180mcu.test_model_versions
 
       - name: Upload sanity results
         if: always()

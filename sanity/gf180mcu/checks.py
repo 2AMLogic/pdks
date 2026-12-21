@@ -21,6 +21,33 @@ BSIM46_DECK = os.path.join(LOCAL_DECKS, "bsim46.sp")
 NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 
+def model_declarations(rep, data, models, library, versions):
+    """Check the MOS families and declarations in one library. Keep the cards
+    themselves for the forced-version sweep."""
+    with open(os.path.join(models, library)) as f:
+        cards = mos_cards(f.read())
+    families = {}
+    for card in cards:
+        family = card[0].split(".", 1)[0]
+        families.setdefault(family, []).append(card)
+
+    unexpected = sorted(card[0] for fam in families.keys() - versions.keys() for card in families[fam])
+    inventory = library + " unexpected MOS cards"
+    data[inventory] = unexpected
+    rep.check(inventory, "derived", len(unexpected), 0, 0, "cards", 1, ", ".join(unexpected))
+
+    for fam, (ver, n, _) in versions.items():
+        mine = families.get(fam, [])
+        found = sorted({(c[2], c[3]) for c in mine}, key=str)
+        declared = sorted({c[3] for c in mine}, key=str)
+        data["model version " + fam] = dict(cards=len(mine), declared=declared[0] if len(declared) == 1 else declared)
+        ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
+        note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
+                "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
+        rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
+    return cards
+
+
 def model_versions(rep, data, ng, work, models, header):
     """The BSIM4 code version of the pinned MOS cards, as the cards declare
     it and as ngspice runs them (reference.MOS_VERSIONS and MOS_ASYM_VERSIONS):
@@ -29,17 +56,9 @@ def model_versions(rep, data, ng, work, models, header):
     files and simulator; a re-pin that changes a version fails here. Returns
     the sm141064.spice cards, for bsim46_shift."""
     print("Model cards: declared BSIM4 version and the implementation ngspice selects (showmod)\n")
-    cards = mos_cards(open(os.path.join(models, "sm141064.spice")).read())
-    asym_cards = mos_cards(open(os.path.join(models, "smbb000149.spice")).read())
     asym_versions = {subckt + "_core": spec for subckt, spec in ref.MOS_ASYM_VERSIONS.items()}
-    for library_cards, versions in ((cards, ref.MOS_VERSIONS), (asym_cards, asym_versions)):
-        for fam, (ver, n, _) in versions.items():
-            mine = [c for c in library_cards if c[0].split(".")[0] == fam]
-            found = sorted({(c[2], c[3]) for c in mine}, key=str)
-            ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
-            note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
-                    "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
-            rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
+    cards = model_declarations(rep, data, models, "sm141064.spice", ref.MOS_VERSIONS)
+    model_declarations(rep, data, models, "smbb000149.spice", asym_versions)
     inst = [("M%d" % k, "M%d d g 0 0 %s w=%gu l=%gu" % (k, fam, ref.DEVICES[fam]["w"], ref.DEVICES[fam]["l"]))
             for k, fam in enumerate(ref.MOS_VERSIONS, 1)]
     seen = showmod(ng, work, "versions", header, inst, 6.0)
@@ -48,13 +67,13 @@ def model_versions(rep, data, ng, work, models, header):
     asym_header = '.include "%s/design.spice"\n.lib "%s/smbb000149.spice" typical' % (models, models)
     seen.update(showmod(ng, work, "versions_asym", asym_header, asym_inst, 0.0))
     versions = {**ref.MOS_VERSIONS, **asym_versions}
-    for (name, _), (fam, (ver, n, dev)) in zip(inst + asym_inst, versions.items()):
+    for (name, _), (fam, (ver, _, dev)) in zip(inst + asym_inst, versions.items()):
         card, ran, held = seen[name] or (None, None, None)
         try:
             ok = ran == dev and float(held) == ver
         except (TypeError, ValueError):
             ok = False
-        data["model version " + fam] = dict(declared=ver, cards=n, implementation=ran, version_held=held, card=card)
+        data["model version " + fam].update(implementation=ran, version_held=held, card=card)
         rep.check("%s runs as %s (showmod)" % (fam, dev), "derived", float(ok), 1, 1, "", 1,
                   "(card %s, version %s)" % (card, held) if ok else "(showmod: card %s, %s, version %s)" % (card, ran, held))
     print()
@@ -89,7 +108,7 @@ def bsim46_shift(rep, data, ng, work, models, header, cards):
               "(the pinned card %s runs as %s, version %s)" % seen["M1"])
     out = os.path.join(work, "bsim46")
     deck = render(BSIM46_DECK, work, "bsim46", MODELS=models, FORCED=forced, TEMP=ref.TEMP, VDS=b["vds"], VSTEP=b["vstep"],
-                  PINNED="M1 d1 g1 0 0 " + stock, COPY="M2 d2 g2 0 0 " + forced_dev, OUT=out)
+                  PINNED="M1 d1 g1 0 0 " + stock, COPY="M2 d2 g2 0 0 " + forced_dev, OUT=os.path.basename(out))
     ngspice(ng, deck, cwd=work)
     vg45, i45 = read_xy(out + ".45")
     vg46, i46 = read_xy(out + ".46")

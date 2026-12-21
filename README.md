@@ -25,7 +25,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **285/285** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **281/281** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **283/283** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -224,7 +224,10 @@ definition used is documented next to the reference values.
   electrical-spec limits.
   - BSIM4 code version: all 198 MOS cards in `sm141064.spice` and both 10 V
     asymmetric core cards in `smbb000149.spice` are read for `level` and
-    `version`. One device per family is asked with `showmod` which
+    `version`. Each library's inventory check names cards from unexpected
+    families. The JSON results give the observed card count and declared
+    version for each expected family, listing distinct versions if bins
+    disagree. One device per family is asked with `showmod` which
     implementation ngspice 47 picked, including the two 10 V subcircuits
     under their `typical` library section. The `nfet_03v3`, `pfet_03v3` and
     `nfet_06v0` cards declare 4.5 and run as BSIM4v5. `pfet_06v0`,
