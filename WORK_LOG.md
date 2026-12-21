@@ -13,6 +13,8 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-21
 
+- **PR #195**: feat: add pdkdiff to compare two GF180MCU pins sweep by sweep
+- **Issue #193** (closed): Re-pin evidence: diff simulator outputs between two pins of a PDK, not only the sanity windows
 - **PR #189**: docs: refresh the ROADMAP snapshot to eight PDKs
 - **PR #188**: fix: quote ASAP5 and ASAP7 deck paths for prefixes with spaces
 - **PR #184**: feat(gt2n): transcribe the pinned interconnect data and check the wire RC ladder
