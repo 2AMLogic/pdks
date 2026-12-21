@@ -130,6 +130,15 @@ jobs:
           PY
           NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
 
+      - name: GF180MCU re-pin comparison against itself, and its comparison cases
+        if: matrix.pdk == 'gf180mcu'
+        run: |
+          python3 sanity/pdkdiff.py --baseline "$PREFIX" --candidate "$PREFIX" \
+            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" | tee pdkdiff.txt
+          test "$(grep -c ' identical (661 points)' pdkdiff.txt)" -eq 4
+          test "$(tail -1 pdkdiff.txt)" = "4 comparisons: 4 identical, 0 changed"
+          NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
+
       - name: Upload sanity results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

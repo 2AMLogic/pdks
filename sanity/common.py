@@ -177,13 +177,13 @@ MOS_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "mo
 MOS_SWEEPS = ("vg_lin", "vg_aux", "vg_sat", "vg_off", "vd_full")
 
 
-def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
-               temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None,
-               last=MOS_SWEEPS[-1]):
-    """Run decks/mos_iv.sp for one device through its sweep `last` (all five
-    by default) and without vg_aux when vaux is None. Voltages are given in
+def mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
+             temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", last=MOS_SWEEPS[-1]):
+    """Render decks/mos_iv.sp for one device through its sweep `last` (all
+    five by default) and without vg_aux when vaux is None, as
+    <work>/<name>.sp writing <work>/<name>.<sweep>. Voltages are given in
     device terms (positive = on for either polarity); pol = -1 for a pFET.
-    Returns {sweep: (V list in device terms, |I| list)} for the sweeps run."""
+    Returns (deck, output path prefix, the sweeps the deck runs)."""
     out = os.path.join(work, name)
     deck = render(MOS_DECK, work, name, HEADER=header, INSTANCE=instance, PRE=pre,
                   TEMP=temp, OUT=out, IMEAS=imeas, VDD=pol * vdd, VLIN=pol * vlin,
@@ -199,6 +199,18 @@ def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
             del lines[k - 2:k + 1]
         with open(deck, "w") as f:
             f.writelines(lines)
+    return deck, out, run
+
+
+def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
+               temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None,
+               last=MOS_SWEEPS[-1]):
+    """Run decks/mos_iv.sp for one device through its sweep `last` (all five
+    by default) and without vg_aux when vaux is None. Voltages are given in
+    device terms (positive = on for either polarity); pol = -1 for a pFET.
+    Returns {sweep: (V list in device terms, |I| list)} for the sweeps run."""
+    deck, out, run = mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
+                              temp, vstep, vgstart, imeas, pre, last)
     ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
     return {s: read_xy("%s.%s" % (out, s), pol) for s in run}
 
