@@ -3,17 +3,17 @@
 This repository sets up open process design kits for ngspice with one command
 and checks each one against its foundry's or authors' published values.
 
-Status as of 2026-12-20, `main` @ `ec2c04d`.
+Status as of 2026-12-21, `main` @ `2e49c95`.
 
 ## Where it stands
 
-Eight PDKs install and pass their sanity checks in CI on `ubuntu-24.04` and
-`macos-15` (`ci` is green on `ec2c04d`). The counts below are that snapshot;
-the README table is the live source and grows as new checks land.
+CI installs and runs sanity checks for all eight PDKs on `ubuntu-24.04` and
+`macos-15`. The counts below describe that snapshot. The README table is the
+live source and grows as new checks land.
 
 | PDK | Checks | Known deviations | Interconnect | Mismatch | Noise |
 |---|---|---|---|---|---|
-| `gt2n` | 51/51 | 1 | gap: no table transcribed | gap: not modelled (predictive) | BSIM-CMG 111 defaults (level: gap; Nyquist ratio: deviation) |
+| `gt2n` | 259/259 | 1 | checked, gaps marked (including capacitance per length) | gap: not modelled (predictive) | BSIM-CMG 111 defaults (level: gap; Nyquist ratio: deviation) |
 | `asap5` | 116/116 | 1 | checked, gaps marked | not modelled (predictive) | derived checks on BSIM-CMG defaults (level: gap) |
 | `asap7` | 134/134 | 0 | checked, gaps marked | not modelled (predictive) | derived checks on BSIM-CMG defaults (level: gap) |
 | `sky130` | 275/275 | 9 | checked, gaps marked | all nine `*_mm` FETs, 1.8 V to 5 V, derived | nFET `ef=0.84`, pFET `ef=1.0` (level: gap; nFET γ and both Nyquist ratios: deviations) |
@@ -29,11 +29,12 @@ What landed to get here, all merged:
   and its corners and temperature data are under "Blocked and waiting"). Each
   check is labelled published, bound or derived (`sanity/<pdk>/reference.py`,
   `sanity/ihp_spec.py`). SKY130's LVT and HVT 1.8 V FETs were added in #31.
-- **Interconnect** for seven of the eight: a per-layer `interconnect.csv`
+- **Interconnect** for all eight: a per-layer `interconnect.csv`
   with each quantity marked published, derived or gap, a shared
   `ngspice/wire.inc` RC ladder and Elmore-delay checks (#33, #34; PRs #36,
-  #46, #47, #48, #52). GT2N has none of it yet; that is the first item under
-  "Next".
+  #46, #47, #48, #52). GT2N's table and M1 ladder checks at 1, 4 and 64
+  segments landed in PR #184, closing #181. The ladder uses synthetic
+  capacitance and load, and capacitance per length remains a gap.
 - **Mismatch and noise** examples and checks for all eight, or a documented
   "not modelled" where the cards carry no statistics (#35, #37; PRs #38, #49,
   #50, #51). SKY130's `pfet_01v8` (#70), GF180MCU's `pfet_03v3` against GF's
@@ -53,15 +54,13 @@ What landed to get here, all merged:
   checks for changes to their per-instance statistical hooks.
 - **GT2N**, the eighth PDK (PRs #172, #174, #179): BSIM-CMG 111.2.1 pinned
   and built for the OSDI, Georgia Tech's ten TT nanosheet cards installed
-  with an ngspice smoke deck, and 51 derived checks: the installed card set
-  (each model defined once, the quoted HSPICE expressions evaluated), the
-  threshold-flavour and sheet-width order of every card at VDD 0.7 V and
-  25 °C, each card's inverter, an 11-stage ring at 53.4 GHz, noise on the
-  `w31` LVT n-FET, and the Liberty `cell_leakage_power` of `gt2_6t_inv_x1`
-  recorded as informational data. All 51 pass; the Nyquist ratio (0.526 of
-  `4kT·gds`) is the one known deviation. Nothing of the ISCAS 2026 paper is
-  transcribed, because IEEE Xplore served an empty page to every fetch, and
-  no interconnect table is either.
+  with an ngspice smoke deck. The initial 51 derived checks cover the
+  installed card set (each model defined once, the quoted HSPICE expressions
+  evaluated), the threshold-flavour and sheet-width order of every card at
+  VDD 0.7 V and 25 °C, each card's inverter, an 11-stage ring at 53.4 GHz,
+  and noise on the `w31` LVT n-FET. The Liberty `cell_leakage_power` of
+  `gt2_6t_inv_x1` is recorded as informational data. The Nyquist ratio (0.526
+  of `4kT·gds`) remains the one known deviation.
 - **ASAP7's DIBL normalisation** tested and turned into a checked quantity
   within 1.0 mV/V (#71). What the README used to call its "one untested guess"
   — a 0.9 V supply — gave way to a 0.85 V span, recovered device by device by
@@ -85,31 +84,11 @@ What landed to get here, all merged:
 - **Upstream reports** filed for three deviations, with the maintainers'
   replies recorded in the README ("Related work and explanations").
 
-The tracker carries the open issues and pull requests for the items below; see
-also "Blocked and waiting".
-
 ## Next
 
-Each item fits one pull request. Check the tracker before starting one: it is
-authoritative for whether an item is already filed, in review or merged, and
-this file does not track that.
-
-- **GT2N's interconnect table.** Upstream's `qrc/GT2.ict` gives, per
-  conductor (GATE, M0–M13, RDL), a minimum width and spacing, a height, a
-  thickness and a resistivity, and, per via (V0–V13), a minimum width and
-  spacing and an area resistance; `techlib/gt2_tech.lef` gives a width and
-  spacing per layer. None of it is transcribed, so the install has no
-  `interconnect.csv`, no `wire.inc` and no wire model. Done when the table is
-  in the shared column format and installed, the shared RC ladder runs its
-  Elmore check on a layer with a published sheet resistance, and capacitance
-  per length stays a `gap`, since no capacitance table is published. Source:
-  README, "Sanity checks" under "GT2N", and `pdks/gt2n/README.md`,
-  "Interconnect: a gap". Already filed as #181: reference only, do not
-  duplicate it.
-
-No other GT2N check the README lists as missing is ready: its remaining
-gaps wait on access to the ISCAS paper or on upstream ("Blocked and
-waiting").
+No item is ready for a pull request. The remaining GT2N checks depend on
+access to the ISCAS paper or on upstream data. See
+[Blocked and waiting](#blocked-and-waiting).
 
 ## Later
 
