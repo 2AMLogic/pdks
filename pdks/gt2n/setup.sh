@@ -12,7 +12,7 @@ GUARD_DIRS+=("$TOOLS/bsimcmg111" "$PREFIX/gt2n")
 setup_gt2n() {
   build_bsimcmg111
   local root="$PREFIX/gt2n" pdk="$PREFIX/gt2n/GT2N" ng="$PREFIX/gt2n/ngspice"
-  local id; id="gt2n $GT2N_COMMIT $(files_id "$REPO/pdks/gt2n/setup.sh" "$REPO/pdks/gt2n/models.sha256" "$REPO/ngspice/gt2n/adapt-models.sh" "$REPO/ngspice/gt2n/adapted.sha256" "$REPO"/ngspice/gt2n/*.in)"
+  local id; id="gt2n $GT2N_COMMIT $(files_id "$REPO/pdks/gt2n/setup.sh" "$REPO/pdks/gt2n/models.sha256" "$REPO/ngspice/gt2n/adapt-models.sh" "$REPO/ngspice/gt2n/adapted.sha256" "$REPO"/ngspice/gt2n/*.in "$REPO/ngspice/wire.inc" "$REPO/pdks/gt2n/interconnect.csv")"
   if stamp_ok "$root" "$id"; then
     log "GT2N: already set up"
     return
@@ -30,5 +30,7 @@ setup_gt2n() {
       "MODELS_DIR=$ng/models" "OSDI=$BSIMCMG111_OSDI" "NGSPICE=$NGSPICE"
   done
   mv "$ng/gt2n.lib" "$ng/models/gt2n.lib"
+  log "GT2N: installing interconnect table and wire include"
+  interconnect_inc gt2n
   stamp "$root" "$id"
 }

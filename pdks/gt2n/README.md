@@ -7,6 +7,7 @@
 | Pin | commit `fe179cb2` (`upstream.lock`). Sparse, blob-filtered fetch of `LICENSE` and the ten TT transistor cards, about 53 KB. Both are also checked against `models.sha256`. |
 | Licence | BSD-3-Clause. `LICENSE` here is upstream's, verbatim. Each card carries its own BSD-3-Clause header, "Copyright 2025 Dongwon Jang, Nahid Shazon, Azad Naeemi, or Georgia Institute of Technology"; the adapted copies keep it, and it is reproduced in the top-level `NOTICE`. Upstream ships no NOTICE file. |
 | Used here | `device/tt/gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_tt.sp`: BSIM-CMG 111 cards for two sheet widths and five threshold flavours, n-FET and p-FET, TT only. Adapted for ngspice as recorded in `ngspice/ADAPTATIONS.md`, without changing any result. |
+| Interconnect | Transcribed, not fetched: the per-layer numbers of `qrc/GT2.ict`, `nxtgrd/GT2.itf` and `techlib/gt2_tech.lef` at the pin, into `interconnect.csv` (below). The three files' SHA-256 at the pin is in `sanity/gt2n/reference.py`. |
 
 Not fetched: the standard cells (schematics, layouts, abstract views, LEF,
 GDS, CDL and Liberty), the technology files (tech LEF, ICT, QRC techfile,
@@ -46,17 +47,56 @@ the Liberty libraries (`lib/tt/*_0p7v25c.lib`), which state
 card. The README announces three process corners "under development"; at
 the pin, `device/tt/` and `lib/tt/` are the only ones in the tree.
 
-## Interconnect: a gap
+## Interconnect
 
-No interconnect table is installed, and `wire.inc` is not either. The
-pinned tree does carry interconnect data: `qrc/GT2.ict` gives, per conductor
-(GATE, M0-M13, RDL), a minimum width and spacing, a height, a thickness and
-a resistivity; per via (V0-V13) a minimum width and spacing and an area
-resistance; and a thickness and resistivity for the source/drain diffusion.
-`techlib/gt2_tech.lef` gives a width and spacing per layer. No capacitance
-table is published: the QRC techfile and the nxtgrd file are extractor
-inputs. None of it is transcribed or checked here, so this install has no
-wire model and no interconnect value.
+Bootstrap installs a per-layer table, `<prefix>/gt2n/ngspice/interconnect.csv`,
+with the shared `wire.inc` and a generated `interconnect.inc`. Its rows are
+transcribed from three files of the pinned tree, none of which is fetched:
+`qrc/GT2.ict` (the QRC techfile), `nxtgrd/GT2.itf` (the text ITF) and
+`techlib/gt2_tech.lef`. Each row cites its file and line.
+
+| | |
+|---|---|
+| Conductors | The ICT gives minimum width, spacing, height, thickness and its own `resistivity` number for GATE, M0-M13 and RDL. The ITF repeats width, spacing and thickness and gives sheet resistance as `RPSQ` in ohm/sq. Pitch is width + spacing. For M0-M13 and RDL, the LEF confirms width, spacing and pitch. Its GATE entry declares only `TYPE MASTERSLICE`. |
+| Vias | V0-V13: minimum width and spacing (ICT, which the LEF repeats), resistance per via and the area it is given for (the ITF's `RPV` and `AREA`), and the two numbers of the ICT's `area_resistance`. |
+| Gaps | Capacitance per length, isolated and at minimum pitch, and the temperature coefficient of the sheet resistance: published nowhere as a table. The QRC techfile and the nxtgrd file are extractor inputs, and none of it is transcribed or estimated. |
+
+Lengths are printed in um upstream and in nm in the table (RDL's 1.6 um is
+1600 nm). The ICT `height` is the level of a conductor's bottom in the ICT
+stack, not a size: each conductor's is the one below's plus the thickness of
+the dielectric between them.
+
+`interconnect.inc` gives `.param gt2n_<layer>_<w|s|p|h|t>` in metres and
+`gt2n_<layer>_rsh` in ohm/sq for every conductor, and
+`.param gt2n_v<n>_<w|s>` for every via. So a wire is
+
+    X1 a b wire16 l=100u w={gt2n_m1_w} rsh={gt2n_m1_rsh} cpl=<F/m>
+
+with `cpl` the caller's own: no capacitance per length is published, and
+`wire.inc` has no default for it.
+
+Two things a user of the resistance columns should know:
+
+- Sheet resistance. The ITF prints `RPSQ` for all 16 conductors, and each
+  equals the ICT's `resistivity` number, for which the ICT states no unit.
+  The table takes the ITF's field at its name, ohm/sq, and keeps the ICT
+  number in a row of its own (`resistivity_ict`): nothing is divided by a
+  thickness.
+- Via resistance. The ICT's pair is the ITF's (`RPV`, `AREA`) for 11 of the
+  14 vias. They differ on three, and the table keeps both:
+
+      via    ICT area_resistance    ITF RPV, AREA
+      V4     40.52  0.000441        27.8,  0.000441
+      V12    6.08   0.003136        0.95,  0.02016
+      V13    6.08   0.003136        0.15,  0.1296
+
+  `r_via` is the ITF's; `r_via_ict` and `via_area_ict` are the ICT's. Nothing
+  in the pinned tree says which is right.
+
+The sanity suite reads the installed table back: every published row against
+its constant in `sanity/gt2n/reference.py`, each pitch against its width and
+spacing, the gaps, and the `wire.inc` ladder on M1 against the closed-form
+Elmore delay at 1, 4 and 64 segments, with a synthetic capacitance and load.
 
 ## Mismatch and noise
 
@@ -94,9 +134,9 @@ The printed input capacitance
 delays are 1.4× to 1.5× the schematic cell's, so the characterized netlist
 carries parasitics that are not published.
 
-The sanity suite runs 51 derived checks of the installation and circuits.
-The Nyquist ratio is the one known deviation.
-Definitions, sources and gaps: `sanity/gt2n/reference.py`.
+The sanity suite runs 259 checks of the installation and circuits: 180
+published values and 79 derived ones. The Nyquist ratio is the one known
+deviation. Definitions, sources and gaps: `sanity/gt2n/reference.py`.
 
 Please cite the PDK when you publish results that use it. The upstream
 README asks for:
