@@ -46,7 +46,7 @@ def noise_deck(ng, work, prefix, spiceinit, name, dev, bias):
 
 
 def pm3_files(spice):
-    """The binned-model files noise_scan and model_versions read: every
+    """The binned-model files noise_scan reads: every
     *.pm3.spice of libs.ref/sky130_fd_pr/spice but the corner variants."""
     return [f for f in sorted(glob.glob(os.path.join(spice, "*.pm3.spice")))
             if not re.search(r"__(ff|fs|sf|ss|leak|tt_leak)\.pm3", f)]
@@ -91,29 +91,35 @@ def model_versions(rep, data, prefix, ng, work, spiceinit):
     showmod. Derived from the pinned files and the pinned simulator; a
     re-pin that changes a version fails here."""
     print("Model cards: declared BSIM version and the implementation ngspice selects (showmod)\n")
-    cards = {re.sub(r"^sky130_fd_pr__|\.pm3\.spice$", "", os.path.basename(f)): mos_cards(open(f).read())
-             for f in pm3_files(os.path.join(prefix, SPICE))}
+    cards = {os.path.basename(f): mos_cards(open(f).read())
+             for f in sorted(glob.glob(os.path.join(prefix, SPICE, "*.spice")))}
     groups = Counter((c[2], c[3]) for cs in cards.values() for c in cs)
     for (level, ver), (n, dev) in sorted(ref.MOS_VERSIONS.items()):
         found = groups.get((float(level), float(ver)), 0)
         rep.check("MOS cards at level %g, version %g" % (level, ver), "derived", float(found), n, n, "cards" if n != 1 else "card", 1,
                   "(%s in ngspice)" % dev if found == n else "(expected %d; %s in ngspice)" % (n, dev))
     usual = {(54, 4.5)}
-    wrong = sorted(dev for dev, cs in cards.items() if cs and {(c[2], c[3]) for c in cs} != ref.MOS_VERSION_DEVICES.get(dev, usual))
-    rep.check("MOS card level/version per device (%d with cards)" % sum(bool(cs) for cs in cards.values()), "derived",
+    wrong = sorted("%s: %s (%s/%s)" % (name, c[0], c[2], c[3]) for name, cs in cards.items()
+                   for c in cs if (c[2], c[3]) not in ref.MOS_VERSION_FILES.get(name, usual))
+    rep.check("MOS card level/version per file (%d with cards)" % sum(bool(cs) for cs in cards.values()), "derived",
               float(not wrong), 1, 1, "", 1,
-              "(every other device at level 54, version 4.5)" if not wrong else "(differ: %s)" % ", ".join(wrong))
-    cont = Counter((c[2], c[3]) for f in sorted(glob.glob(os.path.join(prefix, CONTINUOUS, "*.spice"))) for c in mos_cards(open(f).read()))
+              "(every other card at level 54, version 4.5)" if not wrong else "(differ: %s)" % ", ".join(wrong))
+    continuous = [c for f in sorted(glob.glob(os.path.join(prefix, CONTINUOUS, "*.spice")))
+                  for c in mos_cards(open(f).read())]
+    cont = Counter((c[2], c[3]) for c in continuous)
     want = {k: n for k, (n, _) in ref.MOS_VERSIONS_COMBINED.items()}
     found = ", ".join("%d at %s/%s" % (n, k[0], k[1]) for k, n in sorted(cont.items(), key=str))
-    rep.check("continuous MOS cards' level/version (%d cards)" % sum(cont.values()), "derived", float(dict(cont) == want), 1, 1, "", 1,
-              "(%s)" % found)
+    wrong = sorted("%s (%s/%s)" % (c[0], c[2], c[3]) for c in continuous
+                   if (c[2], c[3]) != ref.MOS_VERSION_COMBINED_CARDS.get(c[0], (54, 4.5)))
+    rep.check("continuous MOS cards' level/version (%d cards)" % len(continuous), "derived",
+              float(dict(cont) == want and not wrong), 1, 1, "", 1,
+              "(%s; differ: %s)" % (found, ", ".join(wrong)) if wrong else "(%s)" % found)
     libs = os.path.join(prefix, "sky130", "sky130A", "libs.tech")
     for name, lib in (("binned", os.path.join(libs, "ngspice", "sky130.lib.spice")),
                       ("combined", os.path.join(libs, "combined", "sky130.lib.spice"))):
         probe = ref.MOS_VERSION_PROBE[name]
-        inst = [("X%d" % k, "X%d d g 0 0 sky130_fd_pr__%s%s" % (k, dev, "" if wl is None else " w=%g l=%g" % wl))
-                for k, (dev, wl, _, _) in enumerate(probe, 1)]
+        inst = [("X%d" % k, "X%d d g 0 0 sky130_fd_pr__%s %s" % (k, dev, params))
+                for k, (dev, params, _, _) in enumerate(probe, 1)]
         seen = showmod(ng, work, "versions_" + name, '.lib "%s" tt' % lib, inst, ref.VDD, spiceinit)
         got, held_by = {}, {}
         for (x, _), (dev, _, want_dev, want_ver) in zip(inst, probe):

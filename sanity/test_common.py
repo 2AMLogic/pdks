@@ -131,6 +131,19 @@ class MosCardsTest(unittest.TestCase):
         self.assertEqual((level, version), (54.0, 4.5))
         self.assertIn("* level = 49", card)
 
+    def test_inline_comments_are_not_read_as_fields(self):
+        for comment in ("$", ";", "//"):
+            with self.subTest(comment=comment):
+                text = ".model m1 nmos\n+ level=54 %s version=4.5\n" % comment
+                (name, kind, level, version, card), = common.mos_cards(text)
+                self.assertEqual((level, version), (54.0, None))
+                self.assertEqual(card, text.rstrip())
+
+    def test_active_declaration_after_inline_comment(self):
+        text = ".model m1 nmos $ level=49\n+ level=54 $ version=4.5\n+ version=4.6 ; version=4.7\n"
+        (name, kind, level, version, card), = common.mos_cards(text)
+        self.assertEqual((level, version), (54.0, 4.6))
+
     def test_card_ends_at_the_next_statement(self):
         name, kind, level, version, card = common.mos_cards(".model m1 nmos\n+ level = 54\n\nx1 d g s b m1\n.model m2 nmos\n")[0]
         self.assertEqual(card, ".model m1 nmos\n+ level = 54")

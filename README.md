@@ -22,7 +22,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **284/284** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **285/285** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **277/277** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
@@ -209,9 +209,10 @@ definition used is documented next to the reference values.
     using the published met1 sheet resistance. Thickness, capacitance per
     length to the substrate and via resistance are not published, so
     they are explicit gaps, not estimates.
-  - BSIM4 code version: the 1308 binned and 373 continuous MOS cards are
-    read for `level` and `version`, and one device per implementation is
-    asked with `showmod`. 1301 binned and 372 continuous cards declare
+  - BSIM4 code version: the 6115 binned MOS cards (including all corner
+    variants and one MOS card in the VPP capacitor model) and 373 continuous
+    MOS cards are read for `level` and `version`, and one device per implementation is
+    asked with `showmod`. 6108 binned and 372 continuous cards declare
     level 54, version 4.5 and run as BSIM4v5 (the nine devices checked
     below, and the continuous `nfet_01v8`/`pfet_01v8`); the one `pfet_20v0`
     card of each set declares 4.62 and runs as BSIM4v6; the six latch and
@@ -227,13 +228,14 @@ definition used is documented next to the reference values.
     BSIM4v6. The nfet/pfet split is a **known deviation**, recorded from
     `mithro/gf180-tcad`: an engine with no BSIM4 before 4.6.1 (Xyce 7.10)
     reads 0.555–0.61 % more nfet subthreshold current. Reproduced without
-    Xyce: the `nfet_06v0` card copied with `version=4.6` (into the run's
-    scratch directory; `altermod` cannot change it) and swept beside the
+    Xyce: the `nfet_06v0` card copied with `version=4.6` into the run's
+    scratch directory (`altermod` cannot change it) and swept beside the
     pinned one at 10/0.6 µm, Vds = 5 V gives 0.587 % more current at
     Vg = 0.41 V, a gate shift of −0.229 / −0.237 / −0.254 mV at 1 nA /
     100 nA / 1 µA (upstream's Xyce: −0.229 / −0.237 / −0.254), fading to
     7·10⁻⁵ at Vgs = 5 V. The pinned card's own gate voltages match
     upstream's table to all six digits, so the card at our pin is theirs.
+    [ADAPTATIONS.md](ngspice/ADAPTATIONS.md) records the generated card's hash.
   - Interconnect: the layer table (`interconnect.csv`) is checked against
     GF's design rules (M1–M5 width and spacing, via size), the EP sheet
     resistance, its temperature coefficient and via resistance, and the

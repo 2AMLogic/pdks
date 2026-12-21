@@ -176,9 +176,10 @@ def mos_cards(text):
     """MOS .model cards of netlist text, in file order: (name, nmos or pmos,
     level, version, card). level and version are floats, or None where the
     card declares none; card is the .model line with its continuation lines.
-    A continuation may be interrupted by comment and blank lines (comment
-    lines are not read for the two fields), and a key = value pair may sit
-    anywhere on a line (sky130's combined models put several there)."""
+    A continuation may be interrupted by comment and blank lines. Only the
+    active part of each line is read for the two fields (excluding inline
+    comments), and a key = value pair may sit anywhere on a line (sky130's
+    combined models put several there)."""
     out = []
     for m in re.finditer(r"(?im)^\.model\s+(\S+)\s+(\S+)", text):
         lines = text[m.start():].split("\n")
@@ -192,7 +193,8 @@ def mos_cards(text):
         if "mos" not in m.group(2).lower():
             continue
         card = "\n".join(body).rstrip()
-        set_values = "\n".join(ln for ln in body if not ln.strip().startswith("*"))
+        set_values = "\n".join(re.split(r"\$|;|//", ln, maxsplit=1)[0]
+                               for ln in body if not ln.strip().startswith("*"))
         numbers = []
         for k in ("level", "version"):
             v = re.search(r"(?im)\b%s\s*=\s*(\S+)" % k, set_values)
