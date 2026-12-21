@@ -183,10 +183,11 @@ def mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
     five by default) and without vg_aux when vaux is None, as
     <work>/<name>.sp writing <work>/<name>.<sweep>. Voltages are given in
     device terms (positive = on for either polarity); pol = -1 for a pFET.
+    The deck uses scratch-relative output filenames and runs with cwd=work.
     Returns (deck, output path prefix, the sweeps the deck runs)."""
     out = os.path.join(work, name)
     deck = render(MOS_DECK, work, name, HEADER=header, INSTANCE=instance, PRE=pre,
-                  TEMP=temp, OUT=out, IMEAS=imeas, VDD=pol * vdd, VLIN=pol * vlin,
+                  TEMP=temp, OUT=name, IMEAS=imeas, VDD=pol * vdd, VLIN=pol * vlin,
                   VAUX="omitted" if vaux is None else pol * vaux, VOFF=pol * voff, VSTEP=pol * vstep,
                   VGSTART=pol * vgstart)
     run = [s for s in MOS_SWEEPS[:MOS_SWEEPS.index(last) + 1] if s != "vg_aux" or vaux is not None]
@@ -195,7 +196,7 @@ def mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
         with open(deck) as f:
             lines = f.readlines()
         for s in [s for s in MOS_SWEEPS if s not in run]:
-            k = lines.index("wrdata %s.%s %s\n" % (out, s, imeas))
+            k = lines.index("wrdata %s.%s %s\n" % (name, s, imeas))
             del lines[k - 2:k + 1]
         with open(deck, "w") as f:
             f.writelines(lines)

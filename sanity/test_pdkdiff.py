@@ -16,6 +16,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from sanity import pdkdiff
 
@@ -76,6 +77,28 @@ class CompareTest(unittest.TestCase):
             self.assertIn("bias grid", str(refused.exception))
 
 
+class GridTest(unittest.TestCase):
+    def test_complete_signed_grids_allow_ngspice_roundoff(self):
+        for dev in pdkdiff.DEVICES:
+            config = pdkdiff.conditions(dev)
+            bias = [0.0]
+            for _ in range(660):
+                bias.append(bias[-1] + config["pol"] * config["vstep"])
+            with self.subTest(device=dev):
+                pdkdiff.validate_grid(bias, "trace", config)
+
+    def test_full_length_grids_with_wrong_samples_are_refused(self):
+        for dev in pdkdiff.DEVICES:
+            config = pdkdiff.conditions(dev)
+            bias = [config["pol"] * i * config["vstep"] for i in range(661)]
+            for point in (0, 330, 660):
+                bad = list(bias)
+                bad[point] += 0.001
+                with self.subTest(device=dev, point=point), self.assertRaises(pdkdiff.Invalid) as refused:
+                    pdkdiff.validate_grid(bad, "trace", config)
+                self.assertIn("invalid bias grid in trace at point %d" % point, str(refused.exception))
+
+
 class TraceTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.mkdtemp()
@@ -108,6 +131,15 @@ class TraceTest(unittest.TestCase):
             else:
                 self.assertIn("line %d is" % line, message)
 
+    def test_a_non_utf8_trace_is_refused(self):
+        path = os.path.join(self.tmp, "invalid")
+        with open(path, "wb") as f:
+            f.write(b"0.0 1e-12\n\xff")
+        with self.assertRaises(pdkdiff.Invalid) as refused:
+            pdkdiff.read_trace(path)
+        self.assertIn("malformed trace", str(refused.exception))
+        self.assertIn(path, str(refused.exception))
+
     def test_a_non_finite_value_is_refused(self):
         for token in ("nan", "-nan", "inf", "-inf", "1e999"):
             with self.subTest(token=token), self.assertRaises(pdkdiff.Invalid) as refused:
@@ -139,10 +171,10 @@ class InstallTest(unittest.TestCase):
                   ".endl typical\n" % vth0)
         return root
 
-    def diff(self, baseline, candidate):
+    def diff(self, baseline, candidate, ngspice=NGSPICE):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = pdkdiff.main(["--baseline", baseline, "--candidate", candidate, "--ngspice", NGSPICE])
+            status = pdkdiff.main(["--baseline", baseline, "--candidate", candidate, "--ngspice", ngspice])
         return status, out.getvalue(), err.getvalue()
 
     def results(self, report):
@@ -158,6 +190,58 @@ class InstallTest(unittest.TestCase):
         self.assertIn("4 comparisons: 4 identical, 0 changed", report)
         for token in (OLD, NEW, "gf180mcu_fd_pr", ".ngspice", ".spice", "ngspice-", "sha256", "numdgt = 17", "25 C"):
             self.assertIn(token, report)
+
+    def test_matching_interrupted_sweeps_are_refused(self):
+        baseline = self.install("baseline", ".ngspice")
+        candidate = self.install("candidate", ".spice")
+        for prefix, layout in ((baseline, ".ngspice"), (candidate, ".spice")):
+            write(os.path.join(prefix, "gf180mcu", "gf180mcu_fd_pr", "models", "ngspice", "design" + layout),
+                  "* Interrupt the nFET sweeps at 1 V\n.control\nstop when v(g) > 1\n.endc\n")
+        status, report, err = self.diff(baseline, candidate)
+        self.assertEqual((status, report), (2, ""))
+        self.assertIn("baseline_nfet_03v3.vg_lin", err)
+        self.assertIn("201", err)
+        self.assertIn("661", err)
+
+    def test_scratch_directory_with_spaces(self):
+        baseline = self.install("baseline", ".ngspice")
+        candidate = self.install("candidate", ".spice")
+        scratch = os.path.join(self.tmp, "scratch space")
+        os.mkdir(scratch)
+        with mock.patch.object(tempfile, "tempdir", scratch):
+            status, report, err = self.diff(baseline, candidate)
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("4 comparisons: 4 identical, 0 changed", report)
+
+    def test_unlaunchable_simulator_fails_with_a_diagnostic(self):
+        invalid = write(os.path.join(self.tmp, "invalid-ngspice"), "not an executable format\n")
+        os.chmod(invalid, 0o755)
+        status, report, err = self.diff(self.install("baseline", ".ngspice"),
+                                       self.install("candidate", ".spice"), invalid)
+        self.assertEqual((status, report), (2, ""))
+        self.assertIn(invalid, err)
+
+    def test_undecodable_trace_fails_with_a_diagnostic(self):
+        def corrupt_trace(ng, deck, cwd):
+            path = os.path.splitext(deck)[0] + ".vg_lin"
+            with open(path, "wb") as f:
+                f.write(b"0.0 1e-12\n\xff")
+
+        with mock.patch.object(pdkdiff, "ngspice", side_effect=corrupt_trace):
+            status, report, err = self.diff(self.install("baseline", ".ngspice"),
+                                           self.install("candidate", ".spice"))
+        self.assertEqual((status, report), (2, ""))
+        self.assertIn("baseline_nfet_03v3.vg_lin", err)
+        self.assertIn("malformed trace", err)
+
+    def test_undecodable_stamp_fails_with_a_diagnostic(self):
+        baseline = self.install("baseline", ".ngspice")
+        stamp = os.path.join(baseline, "gf180mcu", ".bootstrap-stamp")
+        with open(stamp, "wb") as f:
+            f.write(b"\xff")
+        status, report, err = self.diff(baseline, self.install("candidate", ".spice"))
+        self.assertEqual((status, report), (2, ""))
+        self.assertIn(stamp, err)
 
     def test_a_moved_device_is_reported_with_its_largest_shift(self):
         status, report, err = self.diff(self.install("baseline", ".ngspice"),

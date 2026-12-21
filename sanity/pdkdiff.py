@@ -16,9 +16,9 @@ of the double, and compared sample by sample with no tolerance.
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
 comparison could not be made -- a missing model, a failed simulation, a
-missing, malformed or non-finite trace, or a different bias grid -- and
-nothing is then called equal. Both installs are read from their bootstrap
-prefixes, which record the gf180mcu_fd_pr commit they hold; the models were
+missing, incomplete, malformed or non-finite trace, or an invalid or
+different bias grid -- and nothing is then called equal. Both installs are
+read from their bootstrap prefixes, which record the gf180mcu_fd_pr commit they hold; the models were
 named *.ngspice upstream before that library renamed them *.spice, and both
 layouts are read. The decks and traces go to a scratch directory. A result
 holds for the host it ran on.
@@ -96,10 +96,10 @@ def library(prefix, side):
         raise Invalid("%s: both the .spice and the .ngspice models are under %s; refusing to choose" % (side, models))
     stamp = os.path.join(root, ".bootstrap-stamp")
     try:
-        with open(stamp) as f:
+        with open(stamp, encoding="utf-8") as f:
             fields = f.read().split()
-    except OSError:
-        fields = []
+    except (OSError, UnicodeError) as e:
+        raise Invalid("%s: cannot read bootstrap stamp %s (%s)" % (side, stamp, e)) from None
     if len(fields) < 3 or fields[0] != "gf180mcu":
         raise Invalid("%s: %s does not record the gf180mcu_fd_pr commit (bootstrap.sh writes "
                       "'gf180mcu <commit> <files id>' when the install completes)" % (side, stamp))
@@ -115,7 +115,10 @@ def simulator(path):
     installs."""
     if not os.path.isfile(path) or not os.access(path, os.X_OK):
         raise Invalid("ngspice not found or not executable: %s" % path)
-    p = subprocess.run([path, "-v"], capture_output=True, text=True)
+    try:
+        p = subprocess.run([path, "-v"], capture_output=True, text=True)
+    except (OSError, UnicodeError) as e:
+        raise Invalid("could not read the version of %s (%s)" % (path, e)) from None
     m = re.search(r"^\*\*\s*(ngspice-\S.*?)\s*$", p.stdout + p.stderr, re.M)
     if p.returncode != 0 or not m:
         raise Invalid("could not read the version of %s (ngspice -v exited %d)" % (path, p.returncode))
@@ -127,10 +130,12 @@ def read_trace(path):
     Every line is two finite numbers; anything else, or no line at all, is
     Invalid."""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
     except OSError as e:
         raise Invalid("missing trace %s (%s)" % (path, e.strerror)) from None
+    except UnicodeError as e:
+        raise Invalid("malformed trace %s (%s)" % (path, e)) from None
     bias, current = [], []
     for n, line in enumerate(text.splitlines(), 1):
         try:
@@ -149,6 +154,20 @@ def read_trace(path):
 def e(x):
     """A number at the exported precision."""
     return "%.17e" % x
+
+
+def validate_grid(bias, path, config):
+    """Require every point of the configured signed gate sweep. ngspice
+    accumulates the voltage steps in floating point (e.g. 3.299999999999952
+    at the 3.3 V endpoint), so allow roundoff when checking the nominal grid.
+    compare() still compares the exported biases and currents exactly."""
+    count = round((config["vdd"] - config["vgstart"]) / config["vstep"]) + 1
+    if len(bias) != count:
+        raise Invalid("invalid bias grid in %s: %d points, expected %d" % (path, len(bias), count))
+    for k, x in enumerate(bias):
+        expected = config["pol"] * (config["vgstart"] + k * config["vstep"])
+        if not math.isclose(x, expected, rel_tol=0.0, abs_tol=1e-12):
+            raise Invalid("invalid bias grid in %s at point %d: %s V, expected %s V" % (path, k, e(x), e(expected)))
 
 
 def compare(base, cand):
@@ -179,12 +198,21 @@ def sweep(ng, work, side, dev, lib):
     and without vg_aux. A failed run is common.ngspice's SystemExit, which
     comes after it has printed the log; it becomes Invalid here so the exit
     status stays 2."""
-    deck, out, run = mos_deck(work, "%s_%s" % (side, dev), lib["header"], **conditions(dev))
+    c = conditions(dev)
+    deck, out, run = mos_deck(work, "%s_%s" % (side, dev), lib["header"], **c)
     try:
         ngspice(ng, deck, cwd=work)
     except SystemExit as failed:
         raise Invalid("%s %s: %s (the ngspice log is above)" % (side, dev, failed)) from None
-    return {s: read_trace("%s.%s" % (out, s)) for s in run}
+    except (OSError, UnicodeError) as failed:
+        raise Invalid("%s %s: could not run %s with %s (%s)" % (side, dev, deck, ng, failed)) from None
+    traces = {}
+    for s in run:
+        path = "%s.%s" % (out, s)
+        trace = read_trace(path)
+        validate_grid(trace[0], path, c)
+        traces[s] = trace
+    return traces
 
 
 def run(baseline, candidate, ng):
@@ -243,7 +271,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         text, changed = run(*(os.path.abspath(os.path.expanduser(p)) for p in (a.baseline, a.candidate, a.ngspice)))
-    except Invalid as invalid:
+    except (Invalid, OSError) as invalid:
         sys.stderr.write("pdkdiff: %s\n" % invalid)
         return 2
     sys.stdout.write(text)

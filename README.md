@@ -634,7 +634,7 @@ git worktree add ../pdks-base <commit>
 # Candidate: the pin in the working tree.
 ./bootstrap.sh --pdk gf180mcu --prefix ~/pdks-gf180mcu-new --skip-sanity
 python3 sanity/pdkdiff.py --baseline ~/pdks-gf180mcu-base --candidate ~/pdks-gf180mcu-new \
-  --ngspice ~/pdks-gf180mcu-new/tools/ngspice/bin/ngspice | tee pdkdiff-gf180mcu.txt
+  --ngspice ~/pdks-gf180mcu-new/tools/ngspice/bin/ngspice > pdkdiff-gf180mcu.txt
 ```
 
 Attach `pdkdiff-gf180mcu.txt` to the re-pin PR next to the sanity results.
@@ -647,9 +647,9 @@ read, so a prefix from before the rename compares against one after it.
 
 The exit status follows `diff`: 0 when every sweep is identical, 1 when one
 moved (the report is complete either way), 2 when a comparison could not be
-made. A missing model, a failed simulation, a missing, malformed or
-non-finite trace and a different bias grid all exit 2 with a diagnostic on
-stderr, and nothing is then reported as equal.
+made. A missing model, a failed simulation, a missing, incomplete, malformed
+or non-finite trace, and an invalid or different bias grid all exit 2 with
+a diagnostic on stderr and an empty report.
 
 Scope: the two 3.3 V GF180MCU FETs at the typical corner, on one host; the
 report says which. Other PDKs, corners and analyses are not compared, and a

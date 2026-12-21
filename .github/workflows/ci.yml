@@ -132,6 +132,7 @@ jobs:
 
       - name: GF180MCU re-pin comparison against itself, and its comparison cases
         if: matrix.pdk == 'gf180mcu'
+        shell: bash
         run: |
           python3 sanity/pdkdiff.py --baseline "$PREFIX" --candidate "$PREFIX" \
             --ngspice "$PREFIX/tools/ngspice/bin/ngspice" | tee pdkdiff.txt
