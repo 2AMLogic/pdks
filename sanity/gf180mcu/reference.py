@@ -92,9 +92,9 @@ TOL = dict(
 # ---------------------------------------------------------------------------
 # BSIM4 code version of the pinned MOS cards (issue #192).
 #
-# Every MOS card of sm141064.spice at the pin declares level = 54 and a
-# version, and ngspice picks its BSIM4 implementation from that field as it
-# reads the card (ngspice 47, src/spicelib/parser/inpdomod.c:297-309:
+# Every MOS card of sm141064.spice and smbb000149.spice at the pin declares
+# level = 54 and a version. ngspice picks its BSIM4 implementation from that
+# field as it reads the card (ngspice 47, src/spicelib/parser/inpdomod.c:297-309:
 # 4.0 .. 4.5 -> BSIM4v5, 4.6 -> BSIM4v6, 4.7 -> BSIM4v7, 4.8 or none ->
 # BSIM4). `showmod` heads each card's block with the device it runs as and
 # prints the version below it; the checks read both (checks.py
@@ -139,6 +139,14 @@ MOS_VERSIONS = {
     "nfet_06v0":     (4.5, 2,  "BSIM4v5"),
     "nfet_06v0_nvt": (4.6, 2,  "BSIM4v6"),
     "pfet_06v0":     (4.6, 2,  "BSIM4v6"),
+}
+# smbb000149.spice: subcircuit -> (version, cards, implementation).
+# Each 10 V asymmetric subcircuit wraps one BSIM4 card,
+# <subcircuit>_core.1, shared across corners. Probe the subcircuits under
+# typical at their default geometry (25/0.6 um) with zero terminal bias.
+MOS_ASYM_VERSIONS = {
+    "nfet_10v0_asym": (4.6, 1, "BSIM4v6"),
+    "pfet_10v0_asym": (4.6, 1, "BSIM4v6"),
 }
 # The reproduction at upstream's evidence row: the nfet_06v0 that DEVICES
 # simulates, W/L and drain bias as upstream's, gate swept 0 .. VDS at VDS,

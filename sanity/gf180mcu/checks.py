@@ -23,24 +23,32 @@ NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 def model_versions(rep, data, ng, work, models, header):
     """The BSIM4 code version of the pinned MOS cards, as the cards declare
-    it and as ngspice runs them (reference.MOS_VERSIONS): every MOS card of
-    sm141064.spice is read, and one device per family at its DEVICES size is
-    simulated and asked with showmod. Derived from the pinned file and the
-    pinned simulator; a re-pin that changes a version fails here. Returns
-    the cards, for bsim46_shift."""
+    it and as ngspice runs them (reference.MOS_VERSIONS and MOS_ASYM_VERSIONS):
+    read sm141064.spice and smbb000149.spice, then probe one device per family
+    under each library's typical section with showmod. Derived from the pinned
+    files and simulator; a re-pin that changes a version fails here. Returns
+    the sm141064.spice cards, for bsim46_shift."""
     print("Model cards: declared BSIM4 version and the implementation ngspice selects (showmod)\n")
     cards = mos_cards(open(os.path.join(models, "sm141064.spice")).read())
-    for fam, (ver, n, _) in ref.MOS_VERSIONS.items():
-        mine = [c for c in cards if c[0].split(".")[0] == fam]
-        found = sorted({(c[2], c[3]) for c in mine}, key=str)
-        ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
-        note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
-                "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
-        rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
+    asym_cards = mos_cards(open(os.path.join(models, "smbb000149.spice")).read())
+    asym_versions = {subckt + "_core": spec for subckt, spec in ref.MOS_ASYM_VERSIONS.items()}
+    for library_cards, versions in ((cards, ref.MOS_VERSIONS), (asym_cards, asym_versions)):
+        for fam, (ver, n, _) in versions.items():
+            mine = [c for c in library_cards if c[0].split(".")[0] == fam]
+            found = sorted({(c[2], c[3]) for c in mine}, key=str)
+            ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
+            note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
+                    "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
+            rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
     inst = [("M%d" % k, "M%d d g 0 0 %s w=%gu l=%gu" % (k, fam, ref.DEVICES[fam]["w"], ref.DEVICES[fam]["l"]))
             for k, fam in enumerate(ref.MOS_VERSIONS, 1)]
     seen = showmod(ng, work, "versions", header, inst, 6.0)
-    for (name, _), (fam, (ver, n, dev)) in zip(inst, ref.MOS_VERSIONS.items()):
+    asym_inst = [("X%d" % k, "X%d d g 0 0 %s w=25u l=0.6u" % (k, subckt))
+                 for k, subckt in enumerate(ref.MOS_ASYM_VERSIONS, 1)]
+    asym_header = '.include "%s/design.spice"\n.lib "%s/smbb000149.spice" typical' % (models, models)
+    seen.update(showmod(ng, work, "versions_asym", asym_header, asym_inst, 0.0))
+    versions = {**ref.MOS_VERSIONS, **asym_versions}
+    for (name, _), (fam, (ver, n, dev)) in zip(inst + asym_inst, versions.items()):
         card, ran, held = seen[name] or (None, None, None)
         try:
             ok = ran == dev and float(held) == ver

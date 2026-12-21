@@ -25,7 +25,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **285/285** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V) | BSIM4 (native) | 1.4 MB | **277/277** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **281/281** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -216,16 +216,20 @@ definition used is documented next to the reference values.
     level 54, version 4.5 and run as BSIM4v5 (the nine devices checked
     below, and the continuous `nfet_01v8`/`pfet_01v8`); the one `pfet_20v0`
     card of each set declares 4.62 and runs as BSIM4v6; the six latch and
-    pass cards are BSIM3 (level 49, version 3.2: BSIM3v32).
+    pass cards are BSIM3 (level 49, version 3.2: BSIM3v32). The separately
+    installed SONOS flash BSIM3 cards are outside the sanity-suite inventory.
 - **GF180MCU.** Idsat and Vth0 of five FETs against GF's typical EP
   targets. All match to printed precision (e.g. 510.0 vs 510 µA/µm,
   0.630 vs 0.63 V). Ioff and subthreshold slope are checked against the
   electrical-spec limits.
-  - BSIM4 code version: every MOS card is read for its `version`, and one
-    device per family is asked with `showmod` which implementation ngspice
-    47 picked. The nFET cards (`nfet_03v3`, `nfet_06v0`) declare 4.5 and
-    run as BSIM4v5; `pfet_06v0` and `nfet_06v0_nvt` declare 4.6 and run as
-    BSIM4v6. The nfet/pfet split is a **known deviation**, recorded from
+  - BSIM4 code version: all 198 MOS cards in `sm141064.spice` and both 10 V
+    asymmetric core cards in `smbb000149.spice` are read for `level` and
+    `version`. One device per family is asked with `showmod` which
+    implementation ngspice 47 picked, including the two 10 V subcircuits
+    under their `typical` library section. The `nfet_03v3`, `pfet_03v3` and
+    `nfet_06v0` cards declare 4.5 and run as BSIM4v5. `pfet_06v0`,
+    `nfet_06v0_nvt` and both asymmetric cores declare 4.6 and run as
+    BSIM4v6. The 6 V nfet/pfet split is a **known deviation**, recorded from
     `mithro/gf180-tcad`: an engine with no BSIM4 before 4.6.1 (Xyce 7.10)
     reads 0.555–0.61 % more nfet subthreshold current. Reproduced without
     Xyce: the `nfet_06v0` card copied with `version=4.6` into the run's
