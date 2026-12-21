@@ -139,7 +139,20 @@ Bootstrap writes them to `sky130/ngspice/spiceinit` and to a `.spiceinit` beside
 
 ## GF180MCU (`pdks/gf180mcu/setup.sh`)
 
-No changes. The cards are ngspice-native BSIM4 and need no settings.
+The installed cards are ngspice-native BSIM4 and need no settings.
+
+The sanity comparison in `sanity/gf180mcu/checks.py` (`bsim46_shift`) generates
+one scratch card, `nfet_06v0_v46.sp`, in its temporary run directory from
+`models/ngspice/sm141064.spice` at the pinned gf180mcu_fd_pr commit
+`b6866b82e2bd560a29f3576c19106ff7b8b41b10`.
+The 10/0.6 µm nFET selects bin `nfet_06v0.1` in the typical library.
+The comparison renames that card to `nfet_06v0_v46`, sets `version=4.6`
+(from 4.5), and writes the extracted card with a final newline.
+This selects BSIM4v6 when ngspice reads the card and reproduces the
+cross-engine current shift reported by `mithro/gf180-tcad@22ca66f`.
+The SHA-256 of the generated file at this pin is
+`9a60ca2691ae4f1457cfacd09cd24dbe5ed478ac78228ebe53992d815e2504a5`.
+The installed model file is untouched.
 
 ## IHP SG13G2 and SG13CMOS5L (`pdks/ihp-common.sh`)
 

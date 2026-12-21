@@ -688,6 +688,66 @@ NOISE_KNOWN = {
 # its card carries the smaller rnoia = 0.69 (line 79), where the nFET's 0.94
 # puts 0.816 * (1 + gmbs/gm)^2 * Vdseff * gm/Id above the range.
 
+# BSIM4 code version of the pinned MOS cards (issue #192). Every *.spice
+# file in libs.ref/sky130_fd_pr/spice (including all 104 *.pm3.spice files
+# and the MOS card in cap_vpp_11p3x11p8_l1m1m2m3m4_shieldm5_nhv__base.model.spice)
+# and SkyWater's continuous models (libs.tech/combined/continuous/models_fet,
+# 22 files; the library
+# COMBINED_IDSAT runs from) are read card by card for level and version:
+# 6115 and 373 MOS cards, counted 2026-12-21. Every card declares level 54
+# but the six BSIM3 latch and pass cards; pfet_g5v0d16v0 prints the same
+# numbers as 5.400000e+1 and 4.500000e+0. The version is 4.5 on 6108 binned
+# and 372 continuous cards and 4.62 on the one pfet_20v0 card of each set;
+# the latch and pass cards are level 49, version 3.2. ngspice 47 picks the
+# implementation from these as it reads the card (src/spicelib/parser/
+# inpdomod.c:297-309: 4.0 .. 4.5 -> BSIM4v5, 4.6 -> BSIM4v6 (so 4.62 too),
+# 4.7 -> BSIM4v7, 4.8 or none -> BSIM4; level 49 version 3.2 -> BSIM3v32,
+# line 280). `showmod` heads each card's block with the device it runs as
+# and prints the version below it. The checks read every card for the two
+# fields and ask showmod for one instance per implementation and library
+# (MOS_VERSION_PROBE); the choice is bound when the card is read, and
+# `altermod` cannot change it. A card with no version would run as BSIM4
+# (v8) after a warning; none of these does. Not scanned: the SONOS flash
+# library (`libs.tech/{ngspice,combined}/sonos_*`, `sky130_fd_bs_flash`:
+# BSIM3, level 49, version 3.2), which no sanity deck loads.
+# (level, version): (cards, device ngspice runs it as), including corner variants.
+MOS_VERSIONS = {
+    (54, 4.5):  (6108, "BSIM4v5"),
+    (54, 4.62): (1, "BSIM4v6"),     # pfet_20v0__subcircuit.pm3.spice
+    (49, 3.2):  (6, "BSIM3v32"),
+}
+# Files whose MOS cards declare a level/version other than (54, 4.5).
+MOS_VERSION_FILES = {
+    "sky130_fd_pr__pfet_20v0__subcircuit.pm3.spice": {(54, 4.62)},
+    "sky130_fd_pr__special_nfet_latch.pm3.spice": {(49, 3.2)},
+    "sky130_fd_pr__special_nfet_pass.pm3.spice": {(49, 3.2)},
+    "sky130_fd_pr__special_nfet_pass_flash.pm3.spice": {(49, 3.2)},
+    "sky130_fd_pr__special_pfet_latch.pm3.spice": {(49, 3.2)},
+}
+MOS_VERSIONS_COMBINED = {(54, 4.5): (372, "BSIM4v5"), (54, 4.62): (1, "BSIM4v6")}  # the 4.62 card: models_fet/sky130_fd_pr__pfet_20v0.spice
+# Continuous cards with a level/version other than (54, 4.5), by model name.
+MOS_VERSION_COMBINED_CARDS = {"sky130_fd_pr__pfet_20v0_base.0": (54, 4.62)}
+# What showmod is asked, under each library: (device, instance parameters,
+# device ngspice runs it as, version). The binned nine are MISMATCH_DEVS
+# at their first MISMATCH_AREAS size; the 20 V
+# pFET takes its subcircuit's defaults; the two latch devices take a size
+# inside their single bins (0.21 x 0.15 and 0.14 x 0.15 um; the pass devices
+# are read, not simulated); the two continuous 1.8 V devices are
+# COMBINED_IDSAT at 7/0.15 um. The continuous 20 V pFET uses 100/0.5 um
+# with nf=1, inside its bin.
+MOS_VERSION_PROBE = {
+    "binned": [(dev, "w=%g l=%g" % MISMATCH_AREAS[dev][0][:2], "BSIM4v5", 4.5) for dev in MISMATCH_DEVS] + [
+        ("pfet_20v0", "", "BSIM4v6", 4.62),
+        ("special_nfet_latch", "w=0.21 l=0.15", "BSIM3v32", 3.2),
+        ("special_pfet_latch", "w=0.14 l=0.15", "BSIM3v32", 3.2),
+    ],
+    "combined": [
+        ("nfet_01v8", "w=7 l=0.15", "BSIM4v5", 4.5),
+        ("pfet_01v8", "w=7 l=0.15", "BSIM4v5", 4.5),
+        ("pfet_20v0", "w=100 l=0.5 nf=1", "BSIM4v6", 4.62),
+    ],
+}
+
 # Quantities for which no value could be found or derived; listed, not estimated.
 GAPS = [
     "Pelgrom coefficients AVT, ABeta: SkyWater publishes none (only the model's own slopes, used above as a floor and as information)",

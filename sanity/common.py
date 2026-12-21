@@ -3,6 +3,7 @@
 Python 3.8+, stdlib only.
 """
 
+from collections import namedtuple
 import csv
 import math
 import os
@@ -170,6 +171,96 @@ def ss_min(vg, id_, ceiling, window=0.06):
             if d > 0:
                 best = min(best, 1000 * (vg[i] - vg[i - k]) / d)
     return best
+
+
+MosCard = namedtuple("MosCard", "name kind level version text version_token")
+
+
+def mos_cards(text):
+    """MOS .model cards of netlist text, in file order: (name, nmos or pmos,
+    level, version, text, version_token). level and version are numeric
+    where possible, or None where the card declares none; text retains the
+    .model line and its continuation lines, including leading whitespace.
+    version_token is the original version string ngspice selects from.
+    A continuation may be interrupted by comment and blank lines. Only the
+    active part of each line is read for the two fields (excluding inline
+    comments), and a key = value pair may sit anywhere on a line (sky130's
+    combined models put several there)."""
+    out = []
+    for m in re.finditer(r"(?im)^[ \t]*\.model[ \t]+(\S+)[ \t]+(\S+)", text):
+        lines = text[m.start():].split("\n")
+        body = [lines[0]]
+        for ln in lines[1:]:
+            s = ln.strip()
+            if s.startswith("+") or s == "" or s.startswith("*"):
+                body.append(ln)
+            else:
+                break
+        if "mos" not in m.group(2).lower():
+            continue
+        card = "\n".join(body).rstrip()
+        set_values = "\n".join(re.split(r"\$|;|//", ln, maxsplit=1)[0]
+                               for ln in body if not ln.strip().startswith("*"))
+        numbers = []
+        for k in ("level", "version"):
+            v = re.search(r"(?im)\b%s\s*=\s*(\S+)" % k, set_values)
+            token = v.group(1) if v else None
+            try:
+                numbers.append(float(token) if token is not None else None)
+            except ValueError:
+                numbers.append(token)
+        out.append(MosCard(m.group(1), m.group(2).lower(), numbers[0], numbers[1], card, token))
+    return out
+
+
+def mos_declared_version(card):
+    """Numeric BSIM version if its spelling has the expected ngspice selector.
+
+    ngspice 47 (inpdomod.c, levels 49 and 54) chooses the implementation
+    from the initial three characters of the version token. Return the raw
+    token when that prefix differs from the numeric version's prefix, so
+    45e-1 differs from 4.5 while 4.500000e+0 agrees.
+    """
+    if isinstance(card.version, float) and not card.version_token.startswith(str(card.version)[:3]):
+        return card.version_token
+    return card.version
+
+
+def showmod(ng, work, name, header, instances, vdd, spiceinit=None):
+    """ngspice's view of the model cards behind `instances`, a sequence of
+    (instance name, instance line) pairs simulated together under `header`,
+    drains at `vdd` and gates at 0 V. Returns {instance name: (card, device,
+    version)}: the card's name as showmod prints it, the device name heading
+    its block (BSIM4v5, BSIM4v6, BSIM3v32, ...) and the version value under
+    it; None for an instance that resolved to no model. The device is the
+    implementation ngspice picked for the card's declared version, bound
+    when the card was read: `altermod` cannot change it. `set altshow` gives
+    one block per card. A top-level instance is asked for by name; a card
+    defined inside a subcircuit body is copied for each instance of it, and
+    prints as "x7:..." in `showmod all`, cut to 21 characters, so only that
+    prefix is matched."""
+    top = [n for n, line in instances if line[:1] in "Mm"]
+    script = "".join('echo "@@@ %s"\nshowmod %s : version\n' % (n.lower(), n.lower()) for n in top)
+    deck = os.path.join(work, name + ".sp")
+    with open(deck, "w") as f:
+        f.write("* model cards as ngspice reports them (sanity/common.py)\n%s\nvd d 0 %s\nvg g 0 0\n%s\n"
+                ".control\nop\nset altshow\n%s"
+                'echo "@@@ all"\nshowmod all : version\n.endc\n.end\n'
+                % (header, vdd, "\n".join(line for _, line in instances), script))
+    log = ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
+    block = re.compile(r"^\s*(\S+) models \([^\n]*\)\n\s*model\s+(\S+)\n\s*version\s+(\S+)", re.M)
+    found = {}
+    parts = re.split(r"^@@@ (\S+)$", log, flags=re.M)
+    for key, text in zip(parts[1::2], parts[2::2]):
+        found[key] = [(card, dev, ver) for dev, card, ver in block.findall(text)]
+    out = {}
+    for inst, line in instances:
+        key = inst.lower()
+        if line[:1] in "Mm":
+            out[inst] = found.get(key, [None])[0]
+        else:
+            out[inst] = next((b for b in found.get("all", []) if b[0].lower().startswith(key + ":")), None)
+    return out
 
 
 MOS_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "mos_iv.sp")

@@ -30,6 +30,7 @@ are derived from the model files, and the gaps are listed there.
 | `mult` | Appears only in these terms; the device line has no `m=` |
 | Examples | `sky130/ngspice/mismatch.sp` (100 samples of an nFET pair, one process, `setseed` + `reset`) and `noise.sp` (`.noise` with per-source spectra on the nFET). Both deck templates are parameterised by device and polarity: the sanity checks render the mismatch deck for each of the nine checked devices, at its own rail (1.8, 3.3 or 5 V), and the noise deck for `nfet_01v8` and `pfet_01v8` |
 | Noise model | BSIM4 `fnoimod=1`, `tnoimod=1`, the same in every bin of each device. Flicker: `noia=2.5e42`, `ef=0.84` (nFET); `noia=1.5e42`, `ef=1.0` (pFET). Thermal: `rnoia=0.94`, `rnoib=0.26`, `tnoia=1.5e7`, `tnoib=9.9e6` (nFET); `rnoia=0.69`, `rnoib=0.34`, `tnoia=25e6`, `tnoib=0` (pFET). `kf=0` and unused |
+| BSIM4 code version | Of the 6,115 primitive-library MOS cards and 373 continuous MOS cards read by the sanity suite, all declare `level=54` except the six latch and pass cards, which are BSIM3 (`level=49`, `version=3.2`). The separate SONOS flash BSIM3 library is excluded from this inventory. `version=4.5` on every other scanned binned and continuous card except `pfet_20v0` (`4.62`); ngspice 47 runs them as BSIM4v5, BSIM4v6 and BSIM3v32 respectively, choosing from that field as it reads the card. `showmod` names the choice, and `altermod` cannot change it. |
 
 ## Interconnect
 
