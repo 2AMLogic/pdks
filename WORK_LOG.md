@@ -13,6 +13,8 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-21
 
+- **PR #196**: feat: check each BSIM4 card's version and ngspice's implementation
+- **Issue #192** (closed): GF180MCU/SKY130 sanity: report each BSIM4 card's declared version and the nfet_06v0 4.5-vs-4.6 current shift
 - **PR #195**: feat: add pdkdiff to compare two GF180MCU pins sweep by sweep
 - **Issue #193** (closed): Re-pin evidence: diff simulator outputs between two pins of a PDK, not only the sanity windows
 - **PR #189**: docs: refresh the ROADMAP snapshot to eight PDKs
