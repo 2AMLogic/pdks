@@ -2,7 +2,7 @@
 *
 * Eleven INVx1-sized inverters (3-fin nFET and pFET, l = 20n) in a loop,
 * each loaded only by the next stage's gate. Pre-layout: no wire RC.
-.include @MODELS@
+.include "@MODELS@"
 .temp 25
 .subckt inv in out vdd
 Nn out in 0 0 nmos_@VT@ l=20n nfin=3
@@ -22,7 +22,7 @@ X10 n10 n11 vdd inv
 X11 n11 n1  vdd inv
 .ic v(n1)=0 v(n2)=@VDD@
 .control
-pre_osdi @OSDI@
+pre_osdi '@OSDI@'
 tran 0.1p 1000p uic
 meas tran five_periods trig v(n1) val=@VMID@ rise=5 targ v(n1) val=@VMID@ rise=10
 echo "RESULT five_periods $&five_periods"
