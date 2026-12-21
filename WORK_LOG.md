@@ -11,6 +11,15 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-21
+
+- **PR #189**: docs: refresh the ROADMAP snapshot to eight PDKs
+- **PR #188**: fix: quote ASAP5 and ASAP7 deck paths for prefixes with spaces
+- **PR #184**: feat(gt2n): transcribe the pinned interconnect data and check the wire RC ladder
+- **Issue #187** (closed): ROADMAP.md: refresh the 2026-11-13 snapshot (eight PDKs incl. gt2n, completed SKY130 timing item, stale #24)
+- **Issue #185** (closed): bootstrap: asap7 and asap5 write an unquoted osdi path, so a prefix with a space fails the example deck
+- **Issue #181** (closed): gt2n: transcribe the pinned per-layer interconnect data into interconnect.csv and enable the wire RC checks
+
 ### 2026-12-20
 
 - **PR #186**: fix: quote the wire.inc include so a prefix with a space works
