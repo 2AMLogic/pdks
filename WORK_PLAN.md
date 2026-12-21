@@ -13,12 +13,12 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T02:28:01Z (snapshot; compare against live labels)_
+_Generated: 2026-12-21T04:58:59Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#197**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -49,7 +49,6 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#192**: GF180MCU/SKY130 sanity: report each BSIM4 card's declared version and the nfet_06v0 4.5-vs-4.6 current shift
-- **#193**: Re-pin evidence: diff simulator outputs between two pins of a PDK, not only the sanity windows
 
 ## PRs Awaiting Review
 
@@ -61,14 +60,13 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#197**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#192**: GF180MCU/SKY130 sanity: report each BSIM4 card's declared version and the nfet_06v0 4.5-vs-4.6 current shift *(curated)*
-- **#193**: Re-pin evidence: diff simulator outputs between two pins of a PDK, not only the sanity windows *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -82,15 +80,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 0 |
 | Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 2 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 1 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
