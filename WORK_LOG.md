@@ -13,6 +13,8 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-20
 
+- **PR #186**: fix: quote the wire.inc include so a prefix with a space works
+- **Issue #183** (closed): sanity: the shared wire-ladder helper writes an unquoted include path, so a prefix with a space aborts the run
 - **PR #179**: feat: add GT2N inverter, ring, noise and Liberty leakage checks
 - **Issue #167** (closed): Add GT2N 2 nm nanosheet PDK setup for ngspice (BSIM-CMG 111 OSDI, example deck, and sanity checks)
 - **Issue #170** (closed): Complete GT2N device, circuit, noise and reference sanity checks

@@ -1,0 +1,245 @@
+layer,quantity,value,unit,status,source
+GATE,width_min,15,nm,published,[ICT] qrc/GT2.ict:52 min_width 0.015 um; [ITF] nxtgrd/GT2.itf:94 WMIN 0.015 agrees; [LEF] techlib/gt2_tech.lef:174 LAYER GATE is a masterslice (TYPE on line 175) with no width or spacing
+GATE,spacing_min,27,nm,published,[ICT] qrc/GT2.ict:51 min_spacing 0.027 um; [ITF] nxtgrd/GT2.itf:94 SMIN 0.027 agrees; [LEF] techlib/gt2_tech.lef:174 LAYER GATE is a masterslice (TYPE on line 175) with no width or spacing
+GATE,pitch,42,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:52 and :51); no [LEF] pitch: GATE is a masterslice
+GATE,height,10,nm,published,[ICT] qrc/GT2.ict:53 height 0.01 um
+GATE,thickness,65,nm,published,[ICT] qrc/GT2.ict:54 thickness 0.065 um; [ITF] nxtgrd/GT2.itf:94 THICKNESS 0.065 agrees
+GATE,rsheet,6.9565,ohm/sq,published,[ITF] nxtgrd/GT2.itf:94 RPSQ 6.9565 (resistance per square); the same number is the [ICT] resistivity (next row)
+GATE,resistivity_ict,6.9565,unspecified,published,[ICT] qrc/GT2.ict:55 resistivity 6.9565 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+GATE,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+GATE,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+GATE,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M0,width_min,12,nm,published,[ICT] qrc/GT2.ict:64 min_width 0.012 um; [LEF] techlib/gt2_tech.lef:210 WIDTH 0.012 agrees; [ITF] nxtgrd/GT2.itf:79 WMIN 0.012 agrees
+M0,spacing_min,12,nm,published,[ICT] qrc/GT2.ict:63 min_spacing 0.012 um; [LEF] techlib/gt2_tech.lef:209 SPACING 0.012 agrees; [ITF] nxtgrd/GT2.itf:79 SMIN 0.012 agrees
+M0,pitch,24,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:64 and :63); [LEF] techlib/gt2_tech.lef:211 PITCH 0.024 agrees
+M0,height,98,nm,published,[ICT] qrc/GT2.ict:65 height 0.098 um
+M0,thickness,24,nm,published,[ICT] qrc/GT2.ict:66 thickness 0.024 um; [ITF] nxtgrd/GT2.itf:79 THICKNESS 0.024 agrees
+M0,rsheet,7.461,ohm/sq,published,[ITF] nxtgrd/GT2.itf:79 RPSQ 7.461 (resistance per square); the same number is the [ICT] resistivity (next row)
+M0,resistivity_ict,7.461,unspecified,published,[ICT] qrc/GT2.ict:67 resistivity 7.461 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M0,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M0,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M0,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M1,width_min,14,nm,published,[ICT] qrc/GT2.ict:73 min_width 0.014 um; [LEF] techlib/gt2_tech.lef:229 WIDTH 0.014 agrees; [ITF] nxtgrd/GT2.itf:76 WMIN 0.014 agrees
+M1,spacing_min,14,nm,published,[ICT] qrc/GT2.ict:72 min_spacing 0.014 um; [LEF] techlib/gt2_tech.lef:228 SPACING 0.014 agrees; [ITF] nxtgrd/GT2.itf:76 SMIN 0.014 agrees
+M1,pitch,28,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:73 and :72); [LEF] techlib/gt2_tech.lef:230 PITCH 0.028 agrees
+M1,height,146,nm,published,[ICT] qrc/GT2.ict:74 height 0.146 um
+M1,thickness,28,nm,published,[ICT] qrc/GT2.ict:75 thickness 0.028 um; [ITF] nxtgrd/GT2.itf:76 THICKNESS 0.028 agrees
+M1,rsheet,6.125,ohm/sq,published,[ITF] nxtgrd/GT2.itf:76 RPSQ 6.125 (resistance per square); the same number is the [ICT] resistivity (next row)
+M1,resistivity_ict,6.125,unspecified,published,[ICT] qrc/GT2.ict:76 resistivity 6.125 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M1,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M1,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M1,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M2,width_min,12,nm,published,[ICT] qrc/GT2.ict:82 min_width 0.012 um; [LEF] techlib/gt2_tech.lef:252 WIDTH 0.012 agrees; [ITF] nxtgrd/GT2.itf:73 WMIN 0.012 agrees
+M2,spacing_min,12,nm,published,[ICT] qrc/GT2.ict:81 min_spacing 0.012 um; [LEF] techlib/gt2_tech.lef:250 SPACING 0.012 agrees; [ITF] nxtgrd/GT2.itf:73 SMIN 0.012 agrees
+M2,pitch,24,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:82 and :81); [LEF] techlib/gt2_tech.lef:253 PITCH 0.024 agrees
+M2,height,202,nm,published,[ICT] qrc/GT2.ict:83 height 0.202 um
+M2,thickness,24,nm,published,[ICT] qrc/GT2.ict:84 thickness 0.024 um; [ITF] nxtgrd/GT2.itf:73 THICKNESS 0.024 agrees
+M2,rsheet,7.461,ohm/sq,published,[ITF] nxtgrd/GT2.itf:73 RPSQ 7.461 (resistance per square); the same number is the [ICT] resistivity (next row)
+M2,resistivity_ict,7.461,unspecified,published,[ICT] qrc/GT2.ict:85 resistivity 7.461 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M2,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M2,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M2,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M3,width_min,14,nm,published,[ICT] qrc/GT2.ict:91 min_width 0.014 um; [LEF] techlib/gt2_tech.lef:274 WIDTH 0.014 agrees; [ITF] nxtgrd/GT2.itf:70 WMIN 0.014 agrees
+M3,spacing_min,14,nm,published,[ICT] qrc/GT2.ict:90 min_spacing 0.014 um; [LEF] techlib/gt2_tech.lef:272 SPACING 0.014 agrees; [ITF] nxtgrd/GT2.itf:70 SMIN 0.014 agrees
+M3,pitch,28,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:91 and :90); [LEF] techlib/gt2_tech.lef:275 PITCH 0.028 agrees
+M3,height,250,nm,published,[ICT] qrc/GT2.ict:92 height 0.25 um
+M3,thickness,28,nm,published,[ICT] qrc/GT2.ict:93 thickness 0.028 um; [ITF] nxtgrd/GT2.itf:70 THICKNESS 0.028 agrees
+M3,rsheet,6.125,ohm/sq,published,[ITF] nxtgrd/GT2.itf:70 RPSQ 6.125 (resistance per square); the same number is the [ICT] resistivity (next row)
+M3,resistivity_ict,6.125,unspecified,published,[ICT] qrc/GT2.ict:94 resistivity 6.125 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M3,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M3,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M3,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M4,width_min,21,nm,published,[ICT] qrc/GT2.ict:100 min_width 0.021 um; [LEF] techlib/gt2_tech.lef:296 WIDTH 0.021 agrees; [ITF] nxtgrd/GT2.itf:67 WMIN 0.021 agrees
+M4,spacing_min,21,nm,published,[ICT] qrc/GT2.ict:99 min_spacing 0.021 um; [LEF] techlib/gt2_tech.lef:294 SPACING 0.021 agrees; [ITF] nxtgrd/GT2.itf:67 SMIN 0.021 agrees
+M4,pitch,42,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:100 and :99); [LEF] techlib/gt2_tech.lef:297 PITCH 0.042 agrees
+M4,height,306,nm,published,[ICT] qrc/GT2.ict:101 height 0.306 um
+M4,thickness,42,nm,published,[ICT] qrc/GT2.ict:102 thickness 0.042 um; [ITF] nxtgrd/GT2.itf:67 THICKNESS 0.042 agrees
+M4,rsheet,3.506,ohm/sq,published,[ITF] nxtgrd/GT2.itf:67 RPSQ 3.506 (resistance per square); the same number is the [ICT] resistivity (next row)
+M4,resistivity_ict,3.506,unspecified,published,[ICT] qrc/GT2.ict:103 resistivity 3.506 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M4,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M4,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M4,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M5,width_min,21,nm,published,[ICT] qrc/GT2.ict:109 min_width 0.021 um; [LEF] techlib/gt2_tech.lef:318 WIDTH 0.021 agrees; [ITF] nxtgrd/GT2.itf:64 WMIN 0.021 agrees
+M5,spacing_min,21,nm,published,[ICT] qrc/GT2.ict:108 min_spacing 0.021 um; [LEF] techlib/gt2_tech.lef:316 SPACING 0.021 agrees; [ITF] nxtgrd/GT2.itf:64 SMIN 0.021 agrees
+M5,pitch,42,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:109 and :108); [LEF] techlib/gt2_tech.lef:319 PITCH 0.042 agrees
+M5,height,390,nm,published,[ICT] qrc/GT2.ict:110 height 0.39 um
+M5,thickness,42,nm,published,[ICT] qrc/GT2.ict:111 thickness 0.042 um; [ITF] nxtgrd/GT2.itf:64 THICKNESS 0.042 agrees
+M5,rsheet,3.506,ohm/sq,published,[ITF] nxtgrd/GT2.itf:64 RPSQ 3.506 (resistance per square); the same number is the [ICT] resistivity (next row)
+M5,resistivity_ict,3.506,unspecified,published,[ICT] qrc/GT2.ict:112 resistivity 3.506 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M5,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M5,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M5,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M6,width_min,38,nm,published,[ICT] qrc/GT2.ict:118 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:340 WIDTH 0.038 agrees; [ITF] nxtgrd/GT2.itf:61 WMIN 0.038 agrees
+M6,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:117 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:338 SPACING 0.038 agrees; [ITF] nxtgrd/GT2.itf:61 SMIN 0.038 agrees
+M6,pitch,76,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:118 and :117); [LEF] techlib/gt2_tech.lef:341 PITCH 0.076 agrees
+M6,height,474,nm,published,[ICT] qrc/GT2.ict:119 height 0.474 um
+M6,thickness,76,nm,published,[ICT] qrc/GT2.ict:120 thickness 0.076 um; [ITF] nxtgrd/GT2.itf:61 THICKNESS 0.076 agrees
+M6,rsheet,1.009,ohm/sq,published,[ITF] nxtgrd/GT2.itf:61 RPSQ 1.009 (resistance per square); the same number is the [ICT] resistivity (next row)
+M6,resistivity_ict,1.009,unspecified,published,[ICT] qrc/GT2.ict:121 resistivity 1.009 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M6,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M6,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M6,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M7,width_min,38,nm,published,[ICT] qrc/GT2.ict:127 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:362 WIDTH 0.038 agrees; [ITF] nxtgrd/GT2.itf:58 WMIN 0.038 agrees
+M7,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:126 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:360 SPACING 0.038 agrees; [ITF] nxtgrd/GT2.itf:58 SMIN 0.038 agrees
+M7,pitch,76,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:127 and :126); [LEF] techlib/gt2_tech.lef:363 PITCH 0.076 agrees
+M7,height,626,nm,published,[ICT] qrc/GT2.ict:128 height 0.626 um
+M7,thickness,76,nm,published,[ICT] qrc/GT2.ict:129 thickness 0.076 um; [ITF] nxtgrd/GT2.itf:58 THICKNESS 0.076 agrees
+M7,rsheet,1.009,ohm/sq,published,[ITF] nxtgrd/GT2.itf:58 RPSQ 1.009 (resistance per square); the same number is the [ICT] resistivity (next row)
+M7,resistivity_ict,1.009,unspecified,published,[ICT] qrc/GT2.ict:130 resistivity 1.009 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M7,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M7,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M7,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M8,width_min,38,nm,published,[ICT] qrc/GT2.ict:136 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:384 WIDTH 0.038 agrees; [ITF] nxtgrd/GT2.itf:55 WMIN 0.038 agrees
+M8,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:135 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:382 SPACING 0.038 agrees; [ITF] nxtgrd/GT2.itf:55 SMIN 0.038 agrees
+M8,pitch,76,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:136 and :135); [LEF] techlib/gt2_tech.lef:385 PITCH 0.076 agrees
+M8,height,778,nm,published,[ICT] qrc/GT2.ict:137 height 0.778 um
+M8,thickness,76,nm,published,[ICT] qrc/GT2.ict:138 thickness 0.076 um; [ITF] nxtgrd/GT2.itf:55 THICKNESS 0.076 agrees
+M8,rsheet,1.009,ohm/sq,published,[ITF] nxtgrd/GT2.itf:55 RPSQ 1.009 (resistance per square); the same number is the [ICT] resistivity (next row)
+M8,resistivity_ict,1.009,unspecified,published,[ICT] qrc/GT2.ict:139 resistivity 1.009 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M8,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M8,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M8,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M9,width_min,38,nm,published,[ICT] qrc/GT2.ict:145 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:405 WIDTH 0.038 agrees; [ITF] nxtgrd/GT2.itf:52 WMIN 0.038 agrees
+M9,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:144 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:404 SPACING 0.038 agrees; [ITF] nxtgrd/GT2.itf:52 SMIN 0.038 agrees
+M9,pitch,76,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:145 and :144); [LEF] techlib/gt2_tech.lef:406 PITCH 0.076 agrees
+M9,height,930,nm,published,[ICT] qrc/GT2.ict:146 height 0.93 um
+M9,thickness,76,nm,published,[ICT] qrc/GT2.ict:147 thickness 0.076 um; [ITF] nxtgrd/GT2.itf:52 THICKNESS 0.076 agrees
+M9,rsheet,1.009,ohm/sq,published,[ITF] nxtgrd/GT2.itf:52 RPSQ 1.009 (resistance per square); the same number is the [ICT] resistivity (next row)
+M9,resistivity_ict,1.009,unspecified,published,[ICT] qrc/GT2.ict:148 resistivity 1.009 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M9,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M9,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M9,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M10,width_min,56,nm,published,[ICT] qrc/GT2.ict:154 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:424 WIDTH 0.056 agrees; [ITF] nxtgrd/GT2.itf:49 WMIN 0.056 agrees
+M10,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:153 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:423 SPACING 0.056 agrees; [ITF] nxtgrd/GT2.itf:49 SMIN 0.056 agrees
+M10,pitch,112,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:154 and :153); [LEF] techlib/gt2_tech.lef:425 PITCH 0.112 agrees
+M10,height,1082,nm,published,[ICT] qrc/GT2.ict:155 height 1.082 um
+M10,thickness,112,nm,published,[ICT] qrc/GT2.ict:156 thickness 0.112 um; [ITF] nxtgrd/GT2.itf:49 THICKNESS 0.112 agrees
+M10,rsheet,0.419,ohm/sq,published,[ITF] nxtgrd/GT2.itf:49 RPSQ 0.419 (resistance per square); the same number is the [ICT] resistivity (next row)
+M10,resistivity_ict,0.419,unspecified,published,[ICT] qrc/GT2.ict:157 resistivity 0.419 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M10,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M10,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M10,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M11,width_min,56,nm,published,[ICT] qrc/GT2.ict:163 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:441 WIDTH 0.056 agrees; [ITF] nxtgrd/GT2.itf:46 WMIN 0.056 agrees
+M11,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:162 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:440 SPACING 0.056 agrees; [ITF] nxtgrd/GT2.itf:46 SMIN 0.056 agrees
+M11,pitch,112,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:163 and :162); [LEF] techlib/gt2_tech.lef:442 PITCH 0.112 agrees
+M11,height,1306,nm,published,[ICT] qrc/GT2.ict:164 height 1.306 um
+M11,thickness,112,nm,published,[ICT] qrc/GT2.ict:165 thickness 0.112 um; [ITF] nxtgrd/GT2.itf:46 THICKNESS 0.112 agrees
+M11,rsheet,0.419,ohm/sq,published,[ITF] nxtgrd/GT2.itf:46 RPSQ 0.419 (resistance per square); the same number is the [ICT] resistivity (next row)
+M11,resistivity_ict,0.419,unspecified,published,[ICT] qrc/GT2.ict:166 resistivity 0.419 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M11,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M11,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M11,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M12,width_min,360,nm,published,[ICT] qrc/GT2.ict:172 min_width 0.360 um; [LEF] techlib/gt2_tech.lef:458 WIDTH 0.36 agrees; [ITF] nxtgrd/GT2.itf:43 WMIN 0.360 agrees
+M12,spacing_min,360,nm,published,[ICT] qrc/GT2.ict:171 min_spacing 0.360 um; [LEF] techlib/gt2_tech.lef:457 SPACING 0.36 agrees; [ITF] nxtgrd/GT2.itf:43 SMIN 0.360 agrees
+M12,pitch,720,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:172 and :171); [LEF] techlib/gt2_tech.lef:459 PITCH 0.72 agrees
+M12,height,1530,nm,published,[ICT] qrc/GT2.ict:173 height 1.53 um
+M12,thickness,112,nm,published,[ICT] qrc/GT2.ict:174 thickness 0.112 um; [ITF] nxtgrd/GT2.itf:43 THICKNESS 0.112 agrees
+M12,rsheet,0.23,ohm/sq,published,[ITF] nxtgrd/GT2.itf:43 RPSQ 0.23 (resistance per square); the same number is the [ICT] resistivity (next row)
+M12,resistivity_ict,0.230,unspecified,published,[ICT] qrc/GT2.ict:175 resistivity 0.230 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M12,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M12,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M12,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M13,width_min,360,nm,published,[ICT] qrc/GT2.ict:181 min_width 0.360 um; [LEF] techlib/gt2_tech.lef:475 WIDTH 0.36 agrees; [ITF] nxtgrd/GT2.itf:40 WMIN 0.360 agrees
+M13,spacing_min,360,nm,published,[ICT] qrc/GT2.ict:180 min_spacing 0.360 um; [LEF] techlib/gt2_tech.lef:474 SPACING 0.36 agrees; [ITF] nxtgrd/GT2.itf:40 SMIN 0.360 agrees
+M13,pitch,720,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:181 and :180); [LEF] techlib/gt2_tech.lef:476 PITCH 0.72 agrees
+M13,height,1754,nm,published,[ICT] qrc/GT2.ict:182 height 1.754 um
+M13,thickness,112,nm,published,[ICT] qrc/GT2.ict:183 thickness 0.112 um; [ITF] nxtgrd/GT2.itf:40 THICKNESS 0.112 agrees
+M13,rsheet,0.23,ohm/sq,published,[ITF] nxtgrd/GT2.itf:40 RPSQ 0.23 (resistance per square); the same number is the [ICT] resistivity (next row)
+M13,resistivity_ict,0.230,unspecified,published,[ICT] qrc/GT2.ict:184 resistivity 0.230 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+M13,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+M13,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+M13,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+RDL,width_min,1600,nm,published,[ICT] qrc/GT2.ict:190 min_width 1.6 um; [LEF] techlib/gt2_tech.lef:492 WIDTH 1.6 agrees; [ITF] nxtgrd/GT2.itf:37 WMIN 1.600 agrees
+RDL,spacing_min,1600,nm,published,[ICT] qrc/GT2.ict:189 min_spacing 1.6 um; [LEF] techlib/gt2_tech.lef:491 SPACING 1.6 agrees; [ITF] nxtgrd/GT2.itf:37 SMIN 1.600 agrees
+RDL,pitch,3200,nm,derived,width_min + spacing_min ([ICT] qrc/GT2.ict:190 and :189); [LEF] techlib/gt2_tech.lef:493 PITCH 3.2 agrees
+RDL,height,1978,nm,published,[ICT] qrc/GT2.ict:191 height 1.978 um
+RDL,thickness,500,nm,published,[ICT] qrc/GT2.ict:192 thickness 0.5 um; [ITF] nxtgrd/GT2.itf:37 THICKNESS 0.5 agrees
+RDL,rsheet,0.01,ohm/sq,published,[ITF] nxtgrd/GT2.itf:37 RPSQ 0.01 (resistance per square); the same number is the [ICT] resistivity (next row)
+RDL,resistivity_ict,0.01,unspecified,published,[ICT] qrc/GT2.ict:193 resistivity 0.01 as printed: the ICT states no unit; kept beside the ITF RPSQ and divided by nothing
+RDL,rsheet_tcr,gap,1/K,gap,not published: the ICT and the ITF give one sheet resistance per conductor and no temperature coefficient
+RDL,c_iso_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+RDL,c_pitch_per_um,gap,aF/um,gap,not published: GT2N has no capacitance table; the QRC techfile and the nxtgrd file are extractor inputs and none of it is transcribed
+V0,width_min,12,nm,published,[ICT] qrc/GT2.ict:430 min_width 0.012 um; [LEF] techlib/gt2_tech.lef:223 WIDTH 0.012 agrees
+V0,spacing_min,12,nm,published,[ICT] qrc/GT2.ict:429 min_spacing 0.012 um; [LEF] techlib/gt2_tech.lef:222 SPACING 0.012 agrees
+V0,r_via,54.99,ohm,published,[ITF] nxtgrd/GT2.itf:126 RPV 54.99 (resistance per via at the AREA of the same line; M0 to M1)
+V0,via_area,0.000168,um^2,published,[ITF] nxtgrd/GT2.itf:126 AREA 0.000168 (the via area the RPV is given for)
+V0,r_via_ict,54.99,ohm,published,[ICT] qrc/GT2.ict:431 area_resistance first number 54.99 (the position the ITF names RPV)
+V0,via_area_ict,0.000168,um^2,published,[ICT] qrc/GT2.ict:431 area_resistance second number 0.000168 (the position the ITF names AREA)
+V1,width_min,12,nm,published,[ICT] qrc/GT2.ict:422 min_width 0.012 um; [LEF] techlib/gt2_tech.lef:243 WIDTH 0.012 agrees
+V1,spacing_min,12,nm,published,[ICT] qrc/GT2.ict:421 min_spacing 0.012 um; [LEF] techlib/gt2_tech.lef:242 SPACING 0.012 agrees
+V1,r_via,54.99,ohm,published,[ITF] nxtgrd/GT2.itf:127 RPV 54.99 (resistance per via at the AREA of the same line; M1 to M2)
+V1,via_area,0.000168,um^2,published,[ITF] nxtgrd/GT2.itf:127 AREA 0.000168 (the via area the RPV is given for)
+V1,r_via_ict,54.99,ohm,published,[ICT] qrc/GT2.ict:423 area_resistance first number 54.99 (the position the ITF names RPV)
+V1,via_area_ict,0.000168,um^2,published,[ICT] qrc/GT2.ict:423 area_resistance second number 0.000168 (the position the ITF names AREA)
+V2,width_min,12,nm,published,[ICT] qrc/GT2.ict:414 min_width 0.012 um; [LEF] techlib/gt2_tech.lef:265 WIDTH 0.012 agrees
+V2,spacing_min,12,nm,published,[ICT] qrc/GT2.ict:413 min_spacing 0.012 um; [LEF] techlib/gt2_tech.lef:264 SPACING 0.012 agrees
+V2,r_via,54.99,ohm,published,[ITF] nxtgrd/GT2.itf:128 RPV 54.99 (resistance per via at the AREA of the same line; M2 to M3)
+V2,via_area,0.000168,um^2,published,[ITF] nxtgrd/GT2.itf:128 AREA 0.000168 (the via area the RPV is given for)
+V2,r_via_ict,54.99,ohm,published,[ICT] qrc/GT2.ict:415 area_resistance first number 54.99 (the position the ITF names RPV)
+V2,via_area_ict,0.000168,um^2,published,[ICT] qrc/GT2.ict:415 area_resistance second number 0.000168 (the position the ITF names AREA)
+V3,width_min,14,nm,published,[ICT] qrc/GT2.ict:406 min_width 0.014 um; [LEF] techlib/gt2_tech.lef:287 WIDTH 0.014 agrees
+V3,spacing_min,14,nm,published,[ICT] qrc/GT2.ict:405 min_spacing 0.014 um; [LEF] techlib/gt2_tech.lef:286 SPACING 0.014 agrees
+V3,r_via,45.78,ohm,published,[ITF] nxtgrd/GT2.itf:129 RPV 45.78 (resistance per via at the AREA of the same line; M3 to M4)
+V3,via_area,0.000294,um^2,published,[ITF] nxtgrd/GT2.itf:129 AREA 0.000294 (the via area the RPV is given for)
+V3,r_via_ict,45.78,ohm,published,[ICT] qrc/GT2.ict:407 area_resistance first number 45.78 (the position the ITF names RPV)
+V3,via_area_ict,0.000294,um^2,published,[ICT] qrc/GT2.ict:407 area_resistance second number 0.000294 (the position the ITF names AREA)
+V4,width_min,21,nm,published,[ICT] qrc/GT2.ict:398 min_width 0.021 um; [LEF] techlib/gt2_tech.lef:309 WIDTH 0.021 agrees
+V4,spacing_min,21,nm,published,[ICT] qrc/GT2.ict:397 min_spacing 0.021 um; [LEF] techlib/gt2_tech.lef:308 SPACING 0.021 agrees
+V4,r_via,27.8,ohm,published,[ITF] nxtgrd/GT2.itf:130 RPV 27.8 (resistance per via at the AREA of the same line; M4 to M5); the [ICT] area_resistance (qrc/GT2.ict:399) gives 40.52 for that area
+V4,via_area,0.000441,um^2,published,[ITF] nxtgrd/GT2.itf:130 AREA 0.000441 (the via area the RPV is given for)
+V4,r_via_ict,40.52,ohm,published,[ICT] qrc/GT2.ict:399 area_resistance first number 40.52 (the position the ITF names RPV); the [ITF] RPV (nxtgrd/GT2.itf:130) is 27.8: the two files differ
+V4,via_area_ict,0.000441,um^2,published,[ICT] qrc/GT2.ict:399 area_resistance second number 0.000441 (the position the ITF names AREA)
+V5,width_min,21,nm,published,[ICT] qrc/GT2.ict:390 min_width 0.021 um; [LEF] techlib/gt2_tech.lef:331 WIDTH 0.021 agrees
+V5,spacing_min,21,nm,published,[ICT] qrc/GT2.ict:389 min_spacing 0.021 um; [LEF] techlib/gt2_tech.lef:330 SPACING 0.021 agrees
+V5,r_via,14.89,ohm,published,[ITF] nxtgrd/GT2.itf:131 RPV 14.89 (resistance per via at the AREA of the same line; M5 to M6)
+V5,via_area,0.000798,um^2,published,[ITF] nxtgrd/GT2.itf:131 AREA 0.000798 (the via area the RPV is given for)
+V5,r_via_ict,14.89,ohm,published,[ICT] qrc/GT2.ict:391 area_resistance first number 14.89 (the position the ITF names RPV)
+V5,via_area_ict,0.000798,um^2,published,[ICT] qrc/GT2.ict:391 area_resistance second number 0.000798 (the position the ITF names AREA)
+V6,width_min,38,nm,published,[ICT] qrc/GT2.ict:382 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:353 WIDTH 0.038 agrees
+V6,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:381 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:352 SPACING 0.038 agrees
+V6,r_via,13.26,ohm,published,[ITF] nxtgrd/GT2.itf:132 RPV 13.26 (resistance per via at the AREA of the same line; M6 to M7)
+V6,via_area,0.001444,um^2,published,[ITF] nxtgrd/GT2.itf:132 AREA 0.001444 (the via area the RPV is given for)
+V6,r_via_ict,13.26,ohm,published,[ICT] qrc/GT2.ict:383 area_resistance first number 13.26 (the position the ITF names RPV)
+V6,via_area_ict,0.001444,um^2,published,[ICT] qrc/GT2.ict:383 area_resistance second number 0.001444 (the position the ITF names AREA)
+V7,width_min,38,nm,published,[ICT] qrc/GT2.ict:374 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:375 WIDTH 0.038 agrees
+V7,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:373 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:374 SPACING 0.038 agrees
+V7,r_via,13.26,ohm,published,[ITF] nxtgrd/GT2.itf:133 RPV 13.26 (resistance per via at the AREA of the same line; M7 to M8)
+V7,via_area,0.001444,um^2,published,[ITF] nxtgrd/GT2.itf:133 AREA 0.001444 (the via area the RPV is given for)
+V7,r_via_ict,13.26,ohm,published,[ICT] qrc/GT2.ict:375 area_resistance first number 13.26 (the position the ITF names RPV)
+V7,via_area_ict,0.001444,um^2,published,[ICT] qrc/GT2.ict:375 area_resistance second number 0.001444 (the position the ITF names AREA)
+V8,width_min,38,nm,published,[ICT] qrc/GT2.ict:366 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:397 WIDTH 0.038 agrees
+V8,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:365 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:396 SPACING 0.038 agrees
+V8,r_via,13.26,ohm,published,[ITF] nxtgrd/GT2.itf:134 RPV 13.26 (resistance per via at the AREA of the same line; M8 to M9)
+V8,via_area,0.001444,um^2,published,[ITF] nxtgrd/GT2.itf:134 AREA 0.001444 (the via area the RPV is given for)
+V8,r_via_ict,13.26,ohm,published,[ICT] qrc/GT2.ict:367 area_resistance first number 13.26 (the position the ITF names RPV)
+V8,via_area_ict,0.001444,um^2,published,[ICT] qrc/GT2.ict:367 area_resistance second number 0.001444 (the position the ITF names AREA)
+V9,width_min,38,nm,published,[ICT] qrc/GT2.ict:358 min_width 0.038 um; [LEF] techlib/gt2_tech.lef:418 WIDTH 0.038 agrees
+V9,spacing_min,38,nm,published,[ICT] qrc/GT2.ict:357 min_spacing 0.038 um; [LEF] techlib/gt2_tech.lef:417 SPACING 0.038 agrees
+V9,r_via,7.65,ohm,published,[ITF] nxtgrd/GT2.itf:135 RPV 7.65 (resistance per via at the AREA of the same line; M9 to M10)
+V9,via_area,0.002128,um^2,published,[ITF] nxtgrd/GT2.itf:135 AREA 0.002128 (the via area the RPV is given for)
+V9,r_via_ict,7.65,ohm,published,[ICT] qrc/GT2.ict:359 area_resistance first number 7.65 (the position the ITF names RPV)
+V9,via_area_ict,0.002128,um^2,published,[ICT] qrc/GT2.ict:359 area_resistance second number 0.002128 (the position the ITF names AREA)
+V10,width_min,56,nm,published,[ICT] qrc/GT2.ict:350 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:435 WIDTH 0.056 agrees
+V10,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:349 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:434 SPACING 0.056 agrees
+V10,r_via,6.08,ohm,published,[ITF] nxtgrd/GT2.itf:136 RPV 6.08 (resistance per via at the AREA of the same line; M10 to M11)
+V10,via_area,0.003136,um^2,published,[ITF] nxtgrd/GT2.itf:136 AREA 0.003136 (the via area the RPV is given for)
+V10,r_via_ict,6.08,ohm,published,[ICT] qrc/GT2.ict:351 area_resistance first number 6.08 (the position the ITF names RPV)
+V10,via_area_ict,0.003136,um^2,published,[ICT] qrc/GT2.ict:351 area_resistance second number 0.003136 (the position the ITF names AREA)
+V11,width_min,56,nm,published,[ICT] qrc/GT2.ict:342 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:452 WIDTH 0.056 agrees
+V11,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:341 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:451 SPACING 0.056 agrees
+V11,r_via,6.08,ohm,published,[ITF] nxtgrd/GT2.itf:137 RPV 6.08 (resistance per via at the AREA of the same line; M11 to M12)
+V11,via_area,0.003136,um^2,published,[ITF] nxtgrd/GT2.itf:137 AREA 0.003136 (the via area the RPV is given for)
+V11,r_via_ict,6.08,ohm,published,[ICT] qrc/GT2.ict:343 area_resistance first number 6.08 (the position the ITF names RPV)
+V11,via_area_ict,0.003136,um^2,published,[ICT] qrc/GT2.ict:343 area_resistance second number 0.003136 (the position the ITF names AREA)
+V12,width_min,56,nm,published,[ICT] qrc/GT2.ict:334 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:469 WIDTH 0.056 agrees
+V12,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:333 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:468 SPACING 0.056 agrees
+V12,r_via,0.95,ohm,published,[ITF] nxtgrd/GT2.itf:138 RPV 0.95 (resistance per via at the AREA of the same line; M12 to M13); the [ICT] area_resistance (qrc/GT2.ict:335) gives 6.08 at 0.003136 um2
+V12,via_area,0.02016,um^2,published,[ITF] nxtgrd/GT2.itf:138 AREA 0.02016 (the via area the RPV is given for); the [ICT] area_resistance (qrc/GT2.ict:335) gives 0.003136
+V12,r_via_ict,6.08,ohm,published,[ICT] qrc/GT2.ict:335 area_resistance first number 6.08 (the position the ITF names RPV); the [ITF] RPV (nxtgrd/GT2.itf:138) is 0.95: the two files differ
+V12,via_area_ict,0.003136,um^2,published,[ICT] qrc/GT2.ict:335 area_resistance second number 0.003136 (the position the ITF names AREA); the [ITF] AREA (nxtgrd/GT2.itf:138) is 0.02016: the two files differ
+V13,width_min,56,nm,published,[ICT] qrc/GT2.ict:326 min_width 0.056 um; [LEF] techlib/gt2_tech.lef:486 WIDTH 0.056 agrees
+V13,spacing_min,56,nm,published,[ICT] qrc/GT2.ict:325 min_spacing 0.056 um; [LEF] techlib/gt2_tech.lef:485 SPACING 0.056 agrees
+V13,r_via,0.15,ohm,published,[ITF] nxtgrd/GT2.itf:139 RPV 0.15 (resistance per via at the AREA of the same line; M13 to RDL); the [ICT] area_resistance (qrc/GT2.ict:327) gives 6.08 at 0.003136 um2
+V13,via_area,0.1296,um^2,published,[ITF] nxtgrd/GT2.itf:139 AREA 0.1296 (the via area the RPV is given for); the [ICT] area_resistance (qrc/GT2.ict:327) gives 0.003136
+V13,r_via_ict,6.08,ohm,published,[ICT] qrc/GT2.ict:327 area_resistance first number 6.08 (the position the ITF names RPV); the [ITF] RPV (nxtgrd/GT2.itf:139) is 0.15: the two files differ
+V13,via_area_ict,0.003136,um^2,published,[ICT] qrc/GT2.ict:327 area_resistance second number 0.003136 (the position the ITF names AREA); the [ITF] AREA (nxtgrd/GT2.itf:139) is 0.1296: the two files differ

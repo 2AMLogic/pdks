@@ -24,9 +24,9 @@ def characterise(ng, models, osdi, work, device, tag=None):
     # One fin, l = 20n drawn (the cell libraries' value; the cards add xl = 1n,
     # giving the paper's 21 nm actual gate length). No aux sweep is needed,
     # and Ioff is read at Vgs = 0, Vds = VDD.
-    sw = mos_sweeps(ng, work, tag or device, ".include " + models,
+    sw = mos_sweeps(ng, work, tag or device, '.include "%s"' % models,
                     "N1 d g s 0 %s l=20n nfin=1" % device, pol, ref.VDD,
-                    0.05, 0.05, ref.VDD, 25, imeas="i(vs)", pre="pre_osdi " + osdi)
+                    0.05, 0.05, ref.VDD, 25, imeas="i(vs)", pre="pre_osdi '%s'" % osdi)
     lin, sat, vd_full = sw["vg_lin"], sw["vg_sat"], sw["vd_full"]
     vdd, h = ref.VDD, ref.VDD / 2
     idsat = at(*sat, vdd)

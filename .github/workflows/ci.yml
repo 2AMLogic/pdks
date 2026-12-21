@@ -54,6 +54,43 @@ jobs:
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
 
+      - name: Run the ASAP5 and ASAP7 decks from a prefix containing a space
+        if: matrix.pdk == 'asap7' || matrix.pdk == 'asap5'
+        shell: bash
+        env:
+          ASAP_PDK: ${{ matrix.pdk }}
+        run: |
+          set -euo pipefail
+          pdk="$ASAP_PDK"
+          spaced="$RUNNER_TEMP/$pdk prefix"
+          mkdir "$spaced"
+          ln -s "$PREFIX/tools" "$spaced/tools"
+          ./bootstrap.sh --pdk "$pdk" --prefix "$spaced" --skip-sanity
+
+          # Run the generated decks directly, then run copies with pre_osdi
+          # removed to exercise the installed spiceinit. Capture stderr so an
+          # OSDI load error fails the test even when measurements succeed.
+          n=0
+          for root in "$PREFIX" "$spaced"; do
+            n=$((n + 1))
+            ng="$root/$pdk/ngspice"
+            user="$RUNNER_TEMP/$pdk user $n"
+            mkdir "$user"
+            (cd "$ng" && "$root/tools/ngspice/bin/ngspice" -b -n example.sp) 2>&1 | tee "$user/example-generated.log"
+            (cd "$ng" && "$root/tools/ngspice/bin/ngspice" -b -n noise.sp) 2>&1 | tee "$user/noise-generated.log"
+            ln -s "$ng/spiceinit" "$user/.spiceinit"
+            sed '/^pre_osdi /d' "$ng/example.sp" > "$user/example.sp"
+            sed '/^pre_osdi /d' "$ng/noise.sp" > "$user/noise.sp"
+            (cd "$user" && "$root/tools/ngspice/bin/ngspice" -b example.sp) 2>&1 | tee "$user/example.log"
+            (cd "$user" && "$root/tools/ngspice/bin/ngspice" -b noise.sp) 2>&1 | tee "$user/noise.log"
+            results() { grep -Ec '^RESULT [[:alnum:]_]+ -?[0-9]' "$1"; }
+            test "$(results "$user/example.log")" -eq 1
+            test "$(results "$user/example-generated.log")" -eq 1
+            test "$(results "$user/noise-generated.log")" -eq 7
+            test "$(results "$user/noise.log")" -eq 7
+            if grep -E '^[[:space:]]*Error' "$user"/*.log; then exit 1; fi
+          done
+
       - name: Run GT2N with spaces in the install and temporary paths
         if: matrix.pdk == 'gt2n'
         shell: bash
@@ -74,6 +111,25 @@ jobs:
           tools/ngspice/bin/ngspice -b user.sp | tee user.log
           test "$(grep -Ec '^RESULT [[:alnum:]_]+ -?[0-9]' user.log)" -eq 5
 
+      - name: Run TR-1um with spaces in the install path
+        if: matrix.pdk == 'tr1um'
+        shell: bash
+        run: |
+          set -euo pipefail
+          spaced="$RUNNER_TEMP/tr1um prefix"
+          mkdir "$spaced"
+          ln -s "$PREFIX/tools" "$spaced/tools"
+          ./bootstrap.sh --pdk tr1um --prefix "$spaced"
+
+          # The shared wire ladder (sanity/common.py) ran against that install.
+          python3 - "$spaced/tr1um/sanity-results.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              results = json.load(f)["results"]
+          assert any(k.startswith("wire_elmore_") for k in results), "no wire ladder result recorded"
+          PY
+          NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
+
       - name: Upload sanity results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -85,10 +141,11 @@ jobs:
       - name: GT2N sanity results hold passing checks and their documented deviations
         if: matrix.pdk == 'gt2n'
         run: |
-          python3 -m unittest sanity.gt2n.test_card_scan
+          python3 -m unittest sanity.gt2n.test_card_scan sanity.gt2n.test_interconnect
           python3 - <<'PY'
           import json, math, os
-          from sanity.gt2n.reference import NYQUIST, NYQUIST_MODEL_RATIO
+          from sanity.gt2n.reference import (CAP_GAP_QUANTITIES, ELMORE_SEGMENTS, ELMORE_TOL, GAP_QUANTITIES, ICT,
+                                             ICT_VIAS, ITF, ITF_VIAS, NYQUIST, NYQUIST_MODEL_RATIO)
 
           def invalid_number(token):
               raise ValueError("invalid JSON number: " + token)
@@ -104,7 +161,38 @@ jobs:
           assert len(known) == 1 and known[0]["check"].startswith("Nyquist "), known
           assert all(c.get("reason") for c in known), "known deviation without a reason"
           kinds = sorted({c["kind"] for c in checks})
-          assert kinds == ["derived", "known-deviation"], kinds
+          assert kinds == ["derived", "known-deviation", "published"], kinds
+          # Interconnect: one published row per table value (geometry, sheet
+          # resistance, via resistance and area, and the ICT's own numbers),
+          # against the pinned constants.
+          published = [c for c in checks if c["kind"] == "published"]
+          assert len(published) == 6 * (len(ICT) + len(ICT_VIAS)) and all(c["ok"] for c in published), len(published)
+          names = {c["check"] for c in checks}
+          assert "table: units, statuses, citations and gap values" in names, "CSV metadata and raw gap check missing"
+          for lay in list(ICT) + list(ICT_VIAS):
+              assert {"%s width" % lay, "%s spacing" % lay} <= names, lay
+          for lay in ICT:
+              assert {"%s pitch = width + spacing" % lay, "%s sheet resistance" % lay, "%s ICT resistivity (as printed)" % lay} <= names, lay
+          table = results["interconnect"]
+          assert sorted(table) == sorted(list(ICT) + list(ICT_VIAS)), sorted(table)
+          for lay, (geom, resistivity) in ICT.items():
+              w, s, h, t = geom
+              assert table[lay] == dict(width_min=w, spacing_min=s, pitch=w + s, height=h, thickness=t, rsheet=ITF[lay][1],
+                                        resistivity_ict=resistivity, **{q: None for q in GAP_QUANTITIES}), table[lay]
+          for lay, ((w, s), (r, a)) in ICT_VIAS.items():
+              rpv, area = ITF_VIAS[lay]
+              assert table[lay] == dict(width_min=w, spacing_min=s, r_via=rpv, via_area=area, r_via_ict=r, via_area_ict=a), table[lay]
+          # Where the ICT and the ITF disagree (V4, V12, V13), both numbers are kept.
+          differ = [lay for lay in ICT_VIAS if table[lay]["r_via"] != table[lay]["r_via_ict"]]
+          assert differ == ["V4", "V12", "V13"], differ
+          assert [lay for lay in ICT_VIAS if table[lay]["via_area"] != table[lay]["via_area_ict"]] == ["V12", "V13"]
+          # No capacitance is estimated: the per-length rows are explicit gaps, and so is the temperature coefficient.
+          assert results["interconnect_gaps"] == sorted("%s.%s" % (lay, q) for lay in ICT for q in GAP_QUANTITIES), results["interconnect_gaps"]
+          assert all(table[lay][q] is None for lay in ICT for q in CAP_GAP_QUANTITIES)
+          # The wire ladder on M1 with synthetic capacitance and load: each simulated delay is its closed form.
+          for n in ELMORE_SEGMENTS:
+              e = results["wire_elmore_%d" % n]
+              assert 0 < e["simulated"] and abs(e["simulated"] / e["closed_form"] - 1) <= ELMORE_TOL, e
           devices = [k for k in results if k.startswith("gt2_")]
           assert len(devices) == 20, len(devices)
           assert all(set(results[k]) == {"ids_on", "ids_off", "vth"} for k in devices), "device record fields"
@@ -129,10 +217,13 @@ jobs:
           assert all(set(v) == fields and len(v["library_sha256"]) == 64 for v in leak.values()), leak
           gaps = results["gaps"]
           assert any("Liberty leakage" in g for g in gaps), gaps
-          assert any("mismatch" in g for g in gaps) and any("interconnect" in g for g in gaps), gaps
-          print("%d checks: %d derived rows ok, %d known deviation(s); %d devices, %d inverters, ring, "
-                "noise, card scan, Liberty leakage and %d gaps recorded"
-                % (len(checks), len(checks) - len(known), len(known), len(devices), len(cells), len(gaps)))
+          assert any("mismatch" in g for g in gaps), gaps
+          assert any(g.startswith("interconnect capacitance") for g in gaps), gaps
+          print("%d checks: %d published and %d derived rows ok, %d known deviation(s); %d devices, %d inverters, ring, "
+                "noise, card scan, the %d-row interconnect table with %d gaps, the wire ladder, Liberty leakage "
+                "and %d gaps recorded"
+                % (len(checks), len(published), len(checks) - len(known) - len(published), len(known), len(devices),
+                   len(cells), sum(len(v) for v in table.values()), len(results["interconnect_gaps"]), len(gaps)))
           PY
 
   bsimcmg111:
@@ -196,7 +287,7 @@ jobs:
             echo "the 107 and the 111 .osdi are the same file"
             exit 1
           fi
-          grep -qx "osdi $PREFIX/tools/bsimcmg107/bsimcmg107.osdi" "$PREFIX/asap5/ngspice/spiceinit"
+          grep -Fqx "osdi '$PREFIX/tools/bsimcmg107/bsimcmg107.osdi'" "$PREFIX/asap5/ngspice/spiceinit"
           grep -Fqx "osdi '$PREFIX/tools/bsimcmg111/bsimcmg111.osdi'" "$PREFIX/gt2n/ngspice/spiceinit"
 
       - name: Re-run is a no-op
