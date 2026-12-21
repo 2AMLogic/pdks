@@ -172,6 +172,75 @@ def ss_min(vg, id_, ceiling, window=0.06):
     return best
 
 
+def mos_cards(text):
+    """MOS .model cards of netlist text, in file order: (name, nmos or pmos,
+    level, version, card). level and version are floats, or None where the
+    card declares none; card is the .model line with its continuation lines.
+    A continuation may be interrupted by comment and blank lines (comment
+    lines are not read for the two fields), and a key = value pair may sit
+    anywhere on a line (sky130's combined models put several there)."""
+    out = []
+    for m in re.finditer(r"(?im)^\.model\s+(\S+)\s+(\S+)", text):
+        lines = text[m.start():].split("\n")
+        body = [lines[0]]
+        for ln in lines[1:]:
+            s = ln.strip()
+            if ln.startswith("+") or s == "" or s.startswith("*"):
+                body.append(ln)
+            else:
+                break
+        if "mos" not in m.group(2).lower():
+            continue
+        card = "\n".join(body).rstrip()
+        set_values = "\n".join(ln for ln in body if not ln.strip().startswith("*"))
+        numbers = []
+        for k in ("level", "version"):
+            v = re.search(r"(?im)\b%s\s*=\s*(\S+)" % k, set_values)
+            try:
+                numbers.append(float(v.group(1)) if v else None)
+            except ValueError:
+                numbers.append(v.group(1))
+        out.append((m.group(1), m.group(2).lower(), numbers[0], numbers[1], card))
+    return out
+
+
+def showmod(ng, work, name, header, instances, vdd, spiceinit=None):
+    """ngspice's view of the model cards behind `instances`, a sequence of
+    (instance name, instance line) pairs simulated together under `header`,
+    drains at `vdd` and gates at 0 V. Returns {instance name: (card, device,
+    version)}: the card's name as showmod prints it, the device name heading
+    its block (BSIM4v5, BSIM4v6, BSIM3v32, ...) and the version value under
+    it; None for an instance that resolved to no model. The device is the
+    implementation ngspice picked for the card's declared version, bound
+    when the card was read: `altermod` cannot change it. `set altshow` gives
+    one block per card. A top-level instance is asked for by name; a card
+    defined inside a subcircuit body is copied for each instance of it, and
+    prints as "x7:..." in `showmod all`, cut to 21 characters, so only that
+    prefix is matched."""
+    top = [n for n, line in instances if line[:1] in "Mm"]
+    script = "".join('echo "@@@ %s"\nshowmod %s : version\n' % (n.lower(), n.lower()) for n in top)
+    deck = os.path.join(work, name + ".sp")
+    with open(deck, "w") as f:
+        f.write("* model cards as ngspice reports them (sanity/common.py)\n%s\nvd d 0 %s\nvg g 0 0\n%s\n"
+                ".control\nop\nset altshow\n%s"
+                'echo "@@@ all"\nshowmod all : version\n.endc\n.end\n'
+                % (header, vdd, "\n".join(line for _, line in instances), script))
+    log = ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
+    block = re.compile(r"^\s*(\S+) models \([^\n]*\)\n\s*model\s+(\S+)\n\s*version\s+(\S+)", re.M)
+    found = {}
+    parts = re.split(r"^@@@ (\S+)$", log, flags=re.M)
+    for key, text in zip(parts[1::2], parts[2::2]):
+        found[key] = [(card, dev, ver) for dev, card, ver in block.findall(text)]
+    out = {}
+    for inst, line in instances:
+        key = inst.lower()
+        if line[:1] in "Mm":
+            out[inst] = found.get(key, [None])[0]
+        else:
+            out[inst] = next((b for b in found.get("all", []) if b[0].lower().startswith(key + ":")), None)
+    return out
+
+
 MOS_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "mos_iv.sp")
 # The sweeps decks/mos_iv.sp runs, in its order.
 MOS_SWEEPS = ("vg_lin", "vg_aux", "vg_sat", "vg_off", "vd_full")

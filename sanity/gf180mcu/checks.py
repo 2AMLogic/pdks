@@ -10,13 +10,105 @@ import statistics
 import tempfile
 
 import reference as ref
-from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_sweeps,
-                    ngspice, noise_deck, render, results, same_seed, ss_min, tc_fit, vt_max_gm)
+from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_cards,
+                    mos_sweeps, ngspice, noise_deck, read_xy, render, results, same_seed, showmod, ss_min, tc_fit,
+                    vt_cc, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "gf180mcu")
 LOCAL_DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 PASSIVE_DECK = os.path.join(LOCAL_DECKS, "passive_t.sp")
+BSIM46_DECK = os.path.join(LOCAL_DECKS, "bsim46.sp")
 NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
+
+
+def model_versions(rep, data, ng, work, models, header):
+    """The BSIM4 code version of the pinned MOS cards, as the cards declare
+    it and as ngspice runs them (reference.MOS_VERSIONS): every MOS card of
+    sm141064.spice is read, and one device per family at its DEVICES size is
+    simulated and asked with showmod. Derived from the pinned file and the
+    pinned simulator; a re-pin that changes a version fails here. Returns
+    the cards, for bsim46_shift."""
+    print("Model cards: declared BSIM4 version and the implementation ngspice selects (showmod)\n")
+    cards = mos_cards(open(os.path.join(models, "sm141064.spice")).read())
+    for fam, (ver, n, _) in ref.MOS_VERSIONS.items():
+        mine = [c for c in cards if c[0].split(".")[0] == fam]
+        found = sorted({(c[2], c[3]) for c in mine}, key=str)
+        ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
+        note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
+                "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
+        rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
+    inst = [("M%d" % k, "M%d d g 0 0 %s w=%gu l=%gu" % (k, fam, ref.DEVICES[fam]["w"], ref.DEVICES[fam]["l"]))
+            for k, fam in enumerate(ref.MOS_VERSIONS, 1)]
+    seen = showmod(ng, work, "versions", header, inst, 6.0)
+    for (name, _), (fam, (ver, n, dev)) in zip(inst, ref.MOS_VERSIONS.items()):
+        card, ran, held = seen[name] or (None, None, None)
+        try:
+            ok = ran == dev and float(held) == ver
+        except (TypeError, ValueError):
+            ok = False
+        data["model version " + fam] = dict(declared=ver, cards=n, implementation=ran, version_held=held, card=card)
+        rep.check("%s runs as %s (showmod)" % (fam, dev), "derived", float(ok), 1, 1, "", 1,
+                  "(card %s, version %s)" % (card, held) if ok else "(showmod: card %s, %s, version %s)" % (card, ran, held))
+    print()
+    return cards
+
+
+def bsim46_shift(rep, data, ng, work, models, header, cards):
+    """The known deviation of the nfet_06v0 card (reference.py, BSIM46): the
+    pinned card against a copy of itself at version 4.6, gate-swept side by
+    side. The copy is the card the pinned device selects at that size, which
+    showmod names, with its model renamed and the one field changed; it is
+    written into the run directory and simulated beside the original. The
+    relative current difference is upstream's engine metric, and the gate
+    shifts are read at the current levels of their table. `cards` is what
+    model_versions read from sm141064.spice."""
+    b = ref.BSIM46
+    size = "w=%gu l=%gu" % (b["w"], b["l"])
+    stock, forced_dev = "nfet_06v0 %s" % size, "nfet_06v0_v46 %s" % size
+    both = [("M1", "M1 d g 0 0 " + stock), ("M2", "M2 d g 0 0 " + forced_dev)]
+    card = showmod(ng, work, "bsim46_card", header, both[:1], b["vds"])["M1"][0]
+    text = next(c[4] for c in cards if c[0] == card)
+    text = re.sub(r"(?im)^(\.model\s+)%s\s+(\S+)" % re.escape(card), r"\1nfet_06v0_v46 \2", text, count=1)
+    text, changed = re.subn(r"(?im)^(\+\s*version\s*=\s*)\S+", r"\g<1>4.6", text, count=1)
+    if not text.startswith(".model nfet_06v0_v46 ") or changed != 1:
+        raise SystemExit("%s: could not copy the card as nfet_06v0_v46 at version 4.6" % card)
+    forced = os.path.join(work, "nfet_06v0_v46.sp")
+    with open(forced, "w") as f:
+        f.write(text + "\n")
+    seen = showmod(ng, work, "bsim46_mod", header + '\n.include "%s"' % forced, both, b["vds"])
+    ok = seen["M2"][1:] == ("BSIM4v6", "4.6") and seen["M1"][1:] == ("BSIM4v5", "4.5")
+    rep.check("nfet_06v0 copy at 4.6 runs as BSIM4v6 (showmod)", "derived", float(ok), 1, 1, "", 1,
+              "(the pinned card %s runs as %s, version %s)" % seen["M1"])
+    out = os.path.join(work, "bsim46")
+    deck = render(BSIM46_DECK, work, "bsim46", MODELS=models, FORCED=forced, TEMP=ref.TEMP, VDS=b["vds"], VSTEP=b["vstep"],
+                  PINNED="M1 d1 g1 0 0 " + stock, COPY="M2 d2 g2 0 0 " + forced_dev, OUT=out)
+    ngspice(ng, deck, cwd=work)
+    vg45, i45 = read_xy(out + ".45")
+    vg46, i46 = read_xy(out + ".46")
+    up = ref.BSIM46_UPSTREAM
+    floor = ref.BSIM46_FLOOR
+    diffs = [abs(b_ - a) / max(a, b_) for a, b_ in zip(i45, i46) if max(a, b_) > floor]
+    if not diffs:
+        raise SystemExit("bsim46: no gate point draws more than %g A; the sweep did not run" % floor)
+    shift = max(diffs)
+    vg = [vt_cc(vg45, i45, icc) for icc in ref.BSIM46_LEVELS]
+    shifts = [1e3 * (vt_cc(vg46, i46, icc) - v) for icc, v in zip(ref.BSIM46_LEVELS, vg)]
+    within = sum(abs(v - u) <= up["vg_tol"] for v, u in zip(vg, up["vg"]))
+    rep.check("nfet_06v0 Vg vs upstream table (10/0.6 um, Vds 5 V)", "published",
+              float(within), len(vg), len(vg), "of %d" % len(vg), 1,
+              "(upstream ngspice-4.5 at 1 nA / 100 nA / 1 uA: %s V; measured %s V)"
+              % (", ".join("%g" % u for u in up["vg"]), ", ".join("%.6f" % v for v in vg)))
+    rep.known("nfet_06v0 Id, version 4.5 vs 4.6 (10/0.6 um)", shift, up["id_max"][0], up["id_max"][1], "%", 100,
+              ref.BSIM46_KNOWN_REASON)
+    on = abs(i46[-1] - i45[-1]) / i45[-1]
+    rep.info("nfet_06v0 Vg shift at 1 uA, version 4.5 vs 4.6", shifts[-1], "mV", 1,
+             "(at 1 nA / 100 nA / 1 uA: %s mV; upstream's Xyce against ngspice 4.5: %s)"
+             % (" / ".join("%+.3f" % s for s in shifts), " / ".join("%+.3f" % u for u in up["shift_mV"])))
+    rep.info("nfet_06v0 Id shift at Vgs = Vds, 4.5 vs 4.6", on, "", 1, "(fades in strong inversion; upstream: %g)" % up["id_on"])
+    data["nfet_06v0 version 4.5 vs 4.6"] = dict(
+        card=card, vg_V={"%g" % k: v for k, v in zip(ref.BSIM46_LEVELS, vg)}, id_max_rel=shift,
+        vg_shift_mV={"%g" % k: v for k, v in zip(ref.BSIM46_LEVELS, shifts)}, id_rel_at_vds=on)
+    print()
 
 
 def passives(rep, ng, work, models, data):
@@ -348,6 +440,8 @@ def run(prefix, ng):
     rep, data = Report(), {}
     print("GF180MCU typical, %d C, W = 10 um. Sources and tolerances: sanity/gf180mcu/reference.py\n" % ref.TEMP)
     with tempfile.TemporaryDirectory(prefix="gf180-sanity-") as work:
+        cards = model_versions(rep, data, ng, work, models, header)
+        bsim46_shift(rep, data, ng, work, models, header, cards)
         for dev, p in ref.DEVICES.items():
             pol = -1 if dev.startswith("p") else 1
             inst = "M1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"])

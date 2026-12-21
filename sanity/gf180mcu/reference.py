@@ -90,6 +90,86 @@ TOL = dict(
 )
 
 # ---------------------------------------------------------------------------
+# BSIM4 code version of the pinned MOS cards (issue #192).
+#
+# Every MOS card of sm141064.spice at the pin declares level = 54 and a
+# version, and ngspice picks its BSIM4 implementation from that field as it
+# reads the card (ngspice 47, src/spicelib/parser/inpdomod.c:297-309:
+# 4.0 .. 4.5 -> BSIM4v5, 4.6 -> BSIM4v6, 4.7 -> BSIM4v7, 4.8 or none ->
+# BSIM4). `showmod` heads each card's block with the device it runs as and
+# prints the version below it; the checks read both (checks.py
+# model_versions). The choice is bound before any analysis runs: `altermod m1
+# version=4.6` is accepted and changes nothing (Id, device and version all
+# as before, 2026-12-21).
+# The nfet/pfet split below is mithro/gf180-tcad@22ca66f,
+# docs/limitations/engine-cross-check.md (Apache-2.0, read 2026-12-21; their
+# pin is open_pdks 1689ac3f, ours gf180mcu_fd_pr b6866b82, and the version
+# fields are the same in both: nfet 4.5, pfet 4.6). Xyce 7.10 has no BSIM4
+# older than 4.6.1, so it runs the nfet card as 4.6.1 where ngspice runs
+# 4.5; 12 of their 36 typical-corner cases fail their 0.5 % engine agreement
+# (nfet_05v0 idvg_lin 0.555-0.562 %, idvg_sat 0.56-0.61 %, all six
+# geometries), and forcing the nfet card to 4.6 in ngspice brings every case
+# under it. Their metric is the largest |Id,ngspice - Id,Xyce| / max(|Id|)
+# over the sweep's points with |Id| > 1 pA (about the gmin leakage floor).
+# Their evidence row (nfet 10/0.6 um, Vds 5 V, Vbs 0, 25 C): Xyce's current
+# is a nearly constant 0.59 % higher in subthreshold, a gate shift of
+# -0.229 / -0.237 / -0.254 mV at 1 nA / 100 nA / 1 uA, fading to 7e-5 at
+# Vgs = 5 V.
+# Reproduced here with ngspice alone (checks.py bsim46_shift): the card the
+# 10/0.6 um nfet_06v0 selects is copied into the run's scratch directory
+# with version = 4.6 (the installed file is untouched and nothing is
+# committed) and swept beside the pinned card. The pinned card gives Vg =
+# 0.281972 / 0.463006 / 0.558662 V at those currents, all six digits of the
+# upstream table, and the copy shifts them by -0.229 / -0.237 / -0.254 mV,
+# the upstream shifts; the largest current difference is 5.87e-3 (0.587 %)
+# at Vg = 0.41 V. With the one field changed the same card gives Vg =
+# 0.281743 / 0.462770 / 0.558408 V, their Xyce column to all six digits. So
+# the card at our pin is theirs, and ngspice's BSIM4v6 is Xyce's 4.6.1 here:
+# the 0.5 % is the nfet card's 4.5 as a second engine reads it, not an error
+# in either card.
+MOS_LEVEL = 54.0
+# family: (declared version, cards in the file, device ngspice runs it as).
+# The counts are occurrences in the file, the ones NOISE_SCAN_MODELS totals:
+# the 32 3.3 V bins appear in six corner libraries each, nfet_06v0.0 and .1
+# once, and the single pfet_06v0.0 and nfet_06v0_nvt.0 cards in the typical
+# and the statistical library.
+MOS_VERSIONS = {
+    "nfet_03v3":     (4.5, 96, "BSIM4v5"),
+    "pfet_03v3":     (4.5, 96, "BSIM4v5"),
+    "nfet_06v0":     (4.5, 2,  "BSIM4v5"),
+    "nfet_06v0_nvt": (4.6, 2,  "BSIM4v6"),
+    "pfet_06v0":     (4.6, 2,  "BSIM4v6"),
+}
+# The reproduction at upstream's evidence row: the nfet_06v0 that DEVICES
+# simulates, W/L and drain bias as upstream's, gate swept 0 .. VDS at VDS,
+# 25 C. Their table and the difference they quote, as the checks use them:
+#   vg        Vg of the ngspice-4.5 card at 1 nA / 100 nA / 1 uA (V): the
+#             pinned card is checked against it, +-0.5 mV (it prints 1 uV
+#             and the 10 mV gate step reproduces it to 1 uV).
+#   shift_mV  Xyce against ngspice 4.5 at the same levels (mV): what the
+#             version-4.6 copy is expected to give (information).
+#   id_max    their stock-card engine difference, 0.555-0.61 % over six
+#             nfet_05v0 geometries (idvg_lin and idvg_sat): the window of the
+#             known deviation.
+#   id_on     the same at Vgs = Vds = 5 V (information).
+# Derived from the card; nothing fitted.
+BSIM46 = dict(w=10, l=0.6, vds=5.0, vstep=0.01)
+BSIM46_FLOOR = 1e-12             # A, upstream's engine_diff floor
+BSIM46_LEVELS = (1e-9, 1e-7, 1e-6)  # A, the rows of upstream's Vg table
+BSIM46_UPSTREAM = dict(
+    vg=(0.281972, 0.463006, 0.558662),
+    vg_tol=0.5e-3,
+    shift_mV=(-0.229, -0.237, -0.254),
+    id_max=(0.0055, 0.0061),
+    id_on=7e-5,
+)
+BSIM46_KNOWN_REASON = (
+    "nfet_06v0 declares version 4.5, pfet_06v0 4.6: an engine with no BSIM4 before 4.6.1 "
+    "(Xyce 7.10) runs the nfet at 4.6.1 and reads 0.555-0.61 % more subthreshold current "
+    "(mithro/gf180-tcad@22ca66f); this is the card copied with version = 4.6, swept beside "
+    "the pinned one at 10/0.6 um, Vds 5 V")
+
+# ---------------------------------------------------------------------------
 # Interconnect (pdks/gf180mcu/interconnect.csv, installed as
 # <prefix>/gf180mcu/ngspice/interconnect.csv)
 #

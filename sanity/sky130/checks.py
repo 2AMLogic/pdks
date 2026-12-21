@@ -4,6 +4,7 @@ and definitions: reference.py. Run via sanity/run.py --pdk sky130.
 """
 
 import math
+from collections import Counter
 import glob
 import os
 import re
@@ -11,11 +12,14 @@ import tempfile
 
 import reference as ref
 from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
-                    mos_sweeps, ngspice, render, results, same_seed, vt_max_gm)
+                    mos_cards, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "sky130")
 # The sweep of decks/mos_iv.sp that each quantity of the binned TT table (reference.ROWS) is read from.
 READ_FROM = {"vt": "vg_lin", "idsat": "vg_sat", "ilk": "vg_off"}
+# Where the binned and the continuous MOS cards live under a prefix.
+SPICE = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
+CONTINUOUS = os.path.join("sky130", "sky130A", "libs.tech", "combined", "continuous", "models_fet")
 
 
 def mismatch_deck(ng, work, prefix, spiceinit, name, dev, corner, w, l, m, n, seed):
@@ -41,13 +45,19 @@ def noise_deck(ng, work, prefix, spiceinit, name, dev, bias):
     return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
 
 
+def pm3_files(spice):
+    """The binned-model files noise_scan and model_versions read: every
+    *.pm3.spice of libs.ref/sky130_fd_pr/spice but the corner variants."""
+    return [f for f in sorted(glob.glob(os.path.join(spice, "*.pm3.spice")))
+            if not re.search(r"__(ff|fs|sf|ss|leak|tt_leak)\.pm3", f)]
+
+
 def noise_scan(prefix):
     """Models in every *.pm3.spice (corner variants excluded) and those lacking
     noise parameters: (files, models, noia == 0 count, models lacking any of
     noia/ntnoi/tnoia, {device: set of numeric ef values or error labels})."""
-    spice = os.path.join(prefix, "sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
-    files = [f for f in sorted(glob.glob(os.path.join(spice, "*.pm3.spice")))
-             if not re.search(r"__(ff|fs|sf|ss|leak|tt_leak)\.pm3", f)]
+    spice = os.path.join(prefix, SPICE)
+    files = pm3_files(spice)
     models = zero = absent = 0
     ef = {dev: set() for dev in ref.NOISE_DEVS}
     for f in files:
@@ -71,6 +81,57 @@ def noise_scan(prefix):
                     except ValueError:
                         ef[dev].add("invalid %r" % m.group(1))
     return len(files), models, zero, absent, ef
+
+
+def model_versions(rep, data, prefix, ng, work, spiceinit):
+    """The BSIM4 code version of the pinned MOS cards (reference.MOS_VERSIONS
+    and MOS_VERSION_PROBE): every MOS card of the binned-model files and of
+    the continuous models is read for level and version, and one instance
+    per implementation is simulated under each library and asked with
+    showmod. Derived from the pinned files and the pinned simulator; a
+    re-pin that changes a version fails here."""
+    print("Model cards: declared BSIM version and the implementation ngspice selects (showmod)\n")
+    cards = {re.sub(r"^sky130_fd_pr__|\.pm3\.spice$", "", os.path.basename(f)): mos_cards(open(f).read())
+             for f in pm3_files(os.path.join(prefix, SPICE))}
+    groups = Counter((c[2], c[3]) for cs in cards.values() for c in cs)
+    for (level, ver), (n, dev) in sorted(ref.MOS_VERSIONS.items()):
+        found = groups.get((float(level), float(ver)), 0)
+        rep.check("MOS cards at level %g, version %g" % (level, ver), "derived", float(found), n, n, "cards" if n != 1 else "card", 1,
+                  "(%s in ngspice)" % dev if found == n else "(expected %d; %s in ngspice)" % (n, dev))
+    usual = {(54, 4.5)}
+    wrong = sorted(dev for dev, cs in cards.items() if cs and {(c[2], c[3]) for c in cs} != ref.MOS_VERSION_DEVICES.get(dev, usual))
+    rep.check("MOS card level/version per device (%d with cards)" % sum(bool(cs) for cs in cards.values()), "derived",
+              float(not wrong), 1, 1, "", 1,
+              "(every other device at level 54, version 4.5)" if not wrong else "(differ: %s)" % ", ".join(wrong))
+    cont = Counter((c[2], c[3]) for f in sorted(glob.glob(os.path.join(prefix, CONTINUOUS, "*.spice"))) for c in mos_cards(open(f).read()))
+    want = {k: n for k, (n, _) in ref.MOS_VERSIONS_COMBINED.items()}
+    found = ", ".join("%d at %s/%s" % (n, k[0], k[1]) for k, n in sorted(cont.items(), key=str))
+    rep.check("continuous MOS cards' level/version (%d cards)" % sum(cont.values()), "derived", float(dict(cont) == want), 1, 1, "", 1,
+              "(%s)" % found)
+    libs = os.path.join(prefix, "sky130", "sky130A", "libs.tech")
+    for name, lib in (("binned", os.path.join(libs, "ngspice", "sky130.lib.spice")),
+                      ("combined", os.path.join(libs, "combined", "sky130.lib.spice"))):
+        probe = ref.MOS_VERSION_PROBE[name]
+        inst = [("X%d" % k, "X%d d g 0 0 sky130_fd_pr__%s%s" % (k, dev, "" if wl is None else " w=%g l=%g" % wl))
+                for k, (dev, wl, _, _) in enumerate(probe, 1)]
+        seen = showmod(ng, work, "versions_" + name, '.lib "%s" tt' % lib, inst, ref.VDD, spiceinit)
+        got, held_by = {}, {}
+        for (x, _), (dev, _, want_dev, want_ver) in zip(inst, probe):
+            card, ran, held = seen[x] or (None, None, None)
+            held_by[dev] = (ran, held)
+            try:
+                got[dev] = ran == want_dev and float(held) == want_ver
+            except (TypeError, ValueError):
+                got[dev] = False
+            data["model version %s %s" % (name, dev)] = dict(implementation=ran, version_held=held, card=card)
+        for want_dev, want_ver in sorted({(d, v) for _, _, d, v in probe}):
+            devs = [dev for dev, _, d, v in probe if (d, v) == (want_dev, want_ver)]
+            label = devs[0] if len(devs) == 1 else "%d devices" % len(devs)
+            bad = ["%s: %s, version %s" % (dev, *held_by[dev]) for dev in devs if not got[dev]]
+            note = "(%s)" % "; ".join(bad) if bad else "(%s, version %g)" % (", ".join(devs), want_ver)
+            rep.check("%s %s run%s as %s (showmod)" % (name, label, "s" if len(devs) == 1 else "", want_dev), "derived",
+                      float(len(devs) - len(bad)), len(devs), len(devs), "of %d" % len(devs), 1, note)
+    print()
 
 
 def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
@@ -266,6 +327,7 @@ def run(prefix, ng):
     print("SKY130 TT, %d C, VDD %.1f V. Sources and definitions: sanity/sky130/reference.py\n" % (ref.TEMP, ref.VDD))
     sweeps = {}
     with tempfile.TemporaryDirectory(prefix="sky130-sanity-") as work:
+        model_versions(rep, data, prefix, ng, work, spiceinit)
         for name, dev, w, l, qty, lo, hi, tt in ref.ROWS:
             key = (dev, w, l)
             if key not in sweeps:
