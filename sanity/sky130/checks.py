@@ -12,7 +12,7 @@ import tempfile
 
 import reference as ref
 from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
-                    mos_cards, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
+                    mos_cards, mos_declared_version, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "sky130")
 # The sweep of decks/mos_iv.sp that each quantity of the binned TT table (reference.ROWS) is read from.
@@ -93,24 +93,24 @@ def model_versions(rep, data, prefix, ng, work, spiceinit):
     print("Model cards: declared BSIM version and the implementation ngspice selects (showmod)\n")
     cards = {os.path.basename(f): mos_cards(open(f).read())
              for f in sorted(glob.glob(os.path.join(prefix, SPICE, "*.spice")))}
-    groups = Counter((c[2], c[3]) for cs in cards.values() for c in cs)
+    groups = Counter((c.level, mos_declared_version(c)) for cs in cards.values() for c in cs)
     for (level, ver), (n, dev) in sorted(ref.MOS_VERSIONS.items()):
         found = groups.get((float(level), float(ver)), 0)
         rep.check("MOS cards at level %g, version %g" % (level, ver), "derived", float(found), n, n, "cards" if n != 1 else "card", 1,
                   "(%s in ngspice)" % dev if found == n else "(expected %d; %s in ngspice)" % (n, dev))
     usual = {(54, 4.5)}
-    wrong = sorted("%s: %s (%s/%s)" % (name, c[0], c[2], c[3]) for name, cs in cards.items()
-                   for c in cs if (c[2], c[3]) not in ref.MOS_VERSION_FILES.get(name, usual))
+    wrong = sorted("%s: %s (%s/%s)" % (name, c.name, c.level, c.version_token) for name, cs in cards.items()
+                   for c in cs if (c.level, mos_declared_version(c)) not in ref.MOS_VERSION_FILES.get(name, usual))
     rep.check("MOS card level/version per file (%d with cards)" % sum(bool(cs) for cs in cards.values()), "derived",
               float(not wrong), 1, 1, "", 1,
               "(every other card at level 54, version 4.5)" if not wrong else "(differ: %s)" % ", ".join(wrong))
     continuous = [c for f in sorted(glob.glob(os.path.join(prefix, CONTINUOUS, "*.spice")))
                   for c in mos_cards(open(f).read())]
-    cont = Counter((c[2], c[3]) for c in continuous)
+    cont = Counter((c.level, mos_declared_version(c)) for c in continuous)
     want = {k: n for k, (n, _) in ref.MOS_VERSIONS_COMBINED.items()}
     found = ", ".join("%d at %s/%s" % (n, k[0], k[1]) for k, n in sorted(cont.items(), key=str))
-    wrong = sorted("%s (%s/%s)" % (c[0], c[2], c[3]) for c in continuous
-                   if (c[2], c[3]) != ref.MOS_VERSION_COMBINED_CARDS.get(c[0], (54, 4.5)))
+    wrong = sorted("%s (%s/%s)" % (c.name, c.level, c.version_token) for c in continuous
+                   if (c.level, mos_declared_version(c)) != ref.MOS_VERSION_COMBINED_CARDS.get(c.name, (54, 4.5)))
     rep.check("continuous MOS cards' level/version (%d cards)" % len(continuous), "derived",
               float(dict(cont) == want and not wrong), 1, 1, "", 1,
               "(%s; differ: %s)" % (found, ", ".join(wrong)) if wrong else "(%s)" % found)

@@ -10,7 +10,7 @@ import statistics
 import tempfile
 
 import reference as ref
-from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_cards,
+from common import (Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol, mos_cards, mos_declared_version,
                     mos_sweeps, ngspice, noise_deck, read_xy, render, results, same_seed, showmod, ss_min, tc_fit,
                     vt_cc, vt_max_gm)
 
@@ -38,12 +38,17 @@ def model_declarations(rep, data, models, library, versions):
 
     for fam, (ver, n, _) in versions.items():
         mine = families.get(fam, [])
-        found = sorted({(c[2], c[3]) for c in mine}, key=str)
-        declared = sorted({c[3] for c in mine}, key=str)
-        data["model version " + fam] = dict(cards=len(mine), declared=declared[0] if len(declared) == 1 else declared)
-        ok = len(mine) == n and found == [(ref.MOS_LEVEL, ver)]
+        found = sorted({(c.level, c.version_token) for c in mine}, key=str)
+        declared = sorted({mos_declared_version(c) for c in mine}, key=str)
+        tokens = sorted({c.version_token for c in mine}, key=str)
+        data["model version " + fam] = dict(cards=len(mine), declared=declared[0] if len(declared) == 1 else declared,
+                                          version_tokens=tokens)
+        wrong = sorted({"%s (%s/%s)" % (c.name, c.level, c.version_token) for c in mine
+                        if (c.level, mos_declared_version(c)) != (ref.MOS_LEVEL, ver)})
+        ok = len(mine) == n and not wrong
         note = ("(%d cards, all level %g)" % (n, ref.MOS_LEVEL) if ok else
-                "(found %d cards, level/version %s)" % (len(mine), ", ".join("%s/%s" % f for f in found) or "none"))
+                "(found %d cards, level/version %s; differ: %s)" %
+                (len(mine), ", ".join("%s/%s" % f for f in found) or "none", ", ".join(wrong) or "none"))
         rep.check("%s cards declare version %g" % (fam, ver), "derived", float(ok), 1, 1, "", 1, note)
     return cards
 
@@ -95,9 +100,9 @@ def bsim46_shift(rep, data, ng, work, models, header, cards):
     both = [("M1", "M1 d g 0 0 " + stock), ("M2", "M2 d g 0 0 " + forced_dev)]
     card = showmod(ng, work, "bsim46_card", header, both[:1], b["vds"])["M1"][0]
     text = next(c[4] for c in cards if c[0] == card)
-    text = re.sub(r"(?im)^(\.model\s+)%s\s+(\S+)" % re.escape(card), r"\1nfet_06v0_v46 \2", text, count=1)
-    text, changed = re.subn(r"(?im)^(\+\s*version\s*=\s*)\S+", r"\g<1>4.6", text, count=1)
-    if not text.startswith(".model nfet_06v0_v46 ") or changed != 1:
+    text = re.sub(r"(?im)^([ \t]*\.model\s+)%s\s+(\S+)" % re.escape(card), r"\1nfet_06v0_v46 \2", text, count=1)
+    text, changed = re.subn(r"(?im)^([ \t]*\+\s*version\s*=\s*)\S+", r"\g<1>4.6", text, count=1)
+    if not re.match(r"(?i)^[ \t]*\.model[ \t]+nfet_06v0_v46[ \t]+", text) or changed != 1:
         raise SystemExit("%s: could not copy the card as nfet_06v0_v46 at version 4.6" % card)
     forced = os.path.join(work, "nfet_06v0_v46.sp")
     with open(forced, "w") as f:

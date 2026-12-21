@@ -3,6 +3,7 @@
 Python 3.8+, stdlib only.
 """
 
+from collections import namedtuple
 import csv
 import math
 import os
@@ -172,21 +173,26 @@ def ss_min(vg, id_, ceiling, window=0.06):
     return best
 
 
+MosCard = namedtuple("MosCard", "name kind level version text version_token")
+
+
 def mos_cards(text):
     """MOS .model cards of netlist text, in file order: (name, nmos or pmos,
-    level, version, card). level and version are floats, or None where the
-    card declares none; card is the .model line with its continuation lines.
+    level, version, text, version_token). level and version are numeric
+    where possible, or None where the card declares none; text retains the
+    .model line and its continuation lines, including leading whitespace.
+    version_token is the original version string ngspice selects from.
     A continuation may be interrupted by comment and blank lines. Only the
     active part of each line is read for the two fields (excluding inline
     comments), and a key = value pair may sit anywhere on a line (sky130's
     combined models put several there)."""
     out = []
-    for m in re.finditer(r"(?im)^\.model\s+(\S+)\s+(\S+)", text):
+    for m in re.finditer(r"(?im)^[ \t]*\.model[ \t]+(\S+)[ \t]+(\S+)", text):
         lines = text[m.start():].split("\n")
         body = [lines[0]]
         for ln in lines[1:]:
             s = ln.strip()
-            if ln.startswith("+") or s == "" or s.startswith("*"):
+            if s.startswith("+") or s == "" or s.startswith("*"):
                 body.append(ln)
             else:
                 break
@@ -198,12 +204,26 @@ def mos_cards(text):
         numbers = []
         for k in ("level", "version"):
             v = re.search(r"(?im)\b%s\s*=\s*(\S+)" % k, set_values)
+            token = v.group(1) if v else None
             try:
-                numbers.append(float(v.group(1)) if v else None)
+                numbers.append(float(token) if token is not None else None)
             except ValueError:
-                numbers.append(v.group(1))
-        out.append((m.group(1), m.group(2).lower(), numbers[0], numbers[1], card))
+                numbers.append(token)
+        out.append(MosCard(m.group(1), m.group(2).lower(), numbers[0], numbers[1], card, token))
     return out
+
+
+def mos_declared_version(card):
+    """Numeric BSIM version if its spelling has the expected ngspice selector.
+
+    ngspice 47 (inpdomod.c, levels 49 and 54) chooses the implementation
+    from the initial three characters of the version token. Return the raw
+    token when that prefix differs from the numeric version's prefix, so
+    45e-1 differs from 4.5 while 4.500000e+0 agrees.
+    """
+    if isinstance(card.version, float) and not card.version_token.startswith(str(card.version)[:3]):
+        return card.version_token
+    return card.version
 
 
 def showmod(ng, work, name, header, instances, vdd, spiceinit=None):
