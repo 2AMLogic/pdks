@@ -610,6 +610,57 @@ The same search explained several deviations:
     +1.5 %, which is 5× looser than ASAP5's agreement;
   - ASAP5's SS offset.
 
+## Re-pin evidence: comparing two pins
+
+A re-pin PR shows that the sanity checks still pass inside their windows,
+and a model change small enough to stay inside a window passes them
+unnoticed. `sanity/pdkdiff.py` answers the stricter question for GF180MCU:
+do the devices give the same numbers at two pins? It runs the typical-corner
+Id–Vg sweeps `vg_lin` (Vds = 0.05 V) and `vg_sat` (Vds = 3.3 V) of
+`nfet_03v3` and `pfet_03v3` on both installs with the conditions the sanity
+checks use (25 °C, W/L = 10/0.28 µm, Vgs from 0 to 3.3 V in 5 mV steps),
+with one ngspice binary, and compares every exported bias and current
+sample exactly (`numdgt = 17`, no tolerance). Every valid comparison gives a
+report for the PR: each sweep is `identical`, or `changed` with the number
+of points that moved and the largest shift's bias and size in amperes,
+inside a sanity window or not.
+
+Prepare two prefixes, one per pin, and compare them with one binary:
+
+```sh
+# Baseline: the pin compared against, here the commit before the re-pin.
+git worktree add ../pdks-base <commit>
+../pdks-base/bootstrap.sh --pdk gf180mcu --prefix ~/pdks-gf180mcu-base --skip-sanity
+# Candidate: the pin in the working tree.
+./bootstrap.sh --pdk gf180mcu --prefix ~/pdks-gf180mcu-new --skip-sanity
+python3 sanity/pdkdiff.py --baseline ~/pdks-gf180mcu-base --candidate ~/pdks-gf180mcu-new \
+  --ngspice ~/pdks-gf180mcu-new/tools/ngspice/bin/ngspice > pdkdiff-gf180mcu.txt
+```
+
+Attach `pdkdiff-gf180mcu.txt` to the re-pin PR next to the sanity results.
+It records each prefix's path, its `gf180mcu_fd_pr` commit (read from the
+prefix's `.bootstrap-stamp`) and the SHA-256 of the two model files the
+decks read, then the simulator's path, version and SHA-256, so a reviewer
+can check the inputs against `pdks/gf180mcu/files.sha256` at each pin. The
+historical `*.ngspice` model names and the current `*.spice` ones are both
+read, so a prefix from before the rename compares against one after it.
+
+The exit status follows `diff`: 0 when every sweep is identical, 1 when one
+moved (the report is complete either way), 2 when a comparison could not be
+made. A missing model, a failed simulation, a missing, incomplete, malformed
+or non-finite trace, and an invalid or different bias grid all exit 2 with
+a diagnostic on stderr and an empty report.
+
+Scope: the two 3.3 V GF180MCU FETs at the typical corner, on one host; the
+report says which. Other PDKs, corners and analyses are not compared, and a
+result on one host says nothing about another host's arithmetic. The sanity
+checks stay in the re-pin workflow; this adds to them.
+
+On 2026-12-21 (Linux x86_64, ngspice 47) the pair of the open_pdks
+`f6eeac7` re-pin (#16, PR #21), `gf180mcu_fd_pr` `faef89e8` against
+`b6866b82`, compared identical in all four sweeps, as did two installs of
+the same pin.
+
 ## Licences
 
 This repository's own files are **MIT** ([LICENSE](LICENSE)). Each PDK's
@@ -678,7 +729,7 @@ bootstrap.sh              one-command setup (core); per-PDK logic in pdks/<pdk>/
 tools/                    pinned toolchain (versions.lock, bsimcmg107.sha256, bsimcmg111.sha256)
 pdks/<pdk>/               pins, checksums, upstream LICENSE/NOTICE files, README
 ngspice/                  model-loading glue and ADAPTATIONS.md
-sanity/                   run.py, shared helpers and decks; sanity/<pdk>/ per PDK
+sanity/                   run.py, pdkdiff.py, shared helpers and decks; sanity/<pdk>/ per PDK
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
 scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
 scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
