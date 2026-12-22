@@ -11,6 +11,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-22
+
+- **PR #197**: Bump Repo Skills 0.29.20 -> 0.29.29
+
 ### 2026-12-21
 
 - **PR #196**: feat: check each BSIM4 card's version and ngspice's implementation
