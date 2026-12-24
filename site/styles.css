@@ -153,6 +153,7 @@ input:focus-visible {
   letter-spacing: 0.16em;
   color: var(--neon-orange);
   text-decoration: none;
+  white-space: nowrap;
   text-shadow:
     0 0 6px rgb(255 160 40 / 0.9),
     0 0 24px rgb(255 160 40 / 0.45),
@@ -174,6 +175,7 @@ input:focus-visible {
   font-weight: 700;
   font-size: 0.95rem;
   color: #ffffff;
+  white-space: nowrap;
 }
 
 .instrument-tag {
@@ -235,6 +237,7 @@ input:focus-visible {
   background: var(--night-950);
   color: var(--fog-200);
   font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .gh-link:hover {
@@ -584,6 +587,7 @@ input[type="text"] {
   background: var(--night-950);
   font-weight: 600;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .copy-btn:hover {
@@ -847,7 +851,6 @@ input[type="text"] {
 
 @media (max-width: 1024px) {
   .channel-grid,
-  .channel-top-row,
   .scope-stage.two-col,
   .workbench-grid,
   .beol-layout,
@@ -856,8 +859,134 @@ input[type="text"] {
   }
 }
 
-@media (max-width: 640px) {
-  .channel-metrics,
+@media (max-width: 680px) {
+  .instrument-tag {
+    display: none;
+  }
+  .top-header {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .owl-sign {
+    width: 36px;
+    height: 29px;
+  }
+  .brand-cluster {
+    gap: 7px;
+  }
+  .brand-wordmark {
+    font-size: 0.84rem;
+    letter-spacing: 0.13em;
+  }
+  .instrument-id {
+    font-size: 0.88rem;
+  }
+  .topbar-right {
+    order: 2;
+    gap: 6px;
+  }
+  .copy-btn,
+  .gh-link {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
+  .header-mode-tabs {
+    order: 3;
+    width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+  }
+  .mode-switch {
+    flex: 1 1 0;
+    padding: 5px 4px;
+    font-size: 9.5px;
+    letter-spacing: 0;
+    text-align: center;
+  }
+  .instrument-shell {
+    padding: 8px 10px 14px;
+  }
+  .panel {
+    padding: 8px 9px;
+  }
+  .panel-header {
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  #mode-tracer .panel-header .panel-subtitle {
+    display: none;
+  }
+  .panel-header .seg-group,
+  .crt-topline .seg-group,
+  .preset-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .seg-btn,
+  .preset-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+  .preset-strip {
+    flex-wrap: nowrap;
+    padding: 4px 7px;
+    margin-bottom: 6px;
+  }
+  .preset-strip-label {
+    display: none;
+  }
+  .channel-grid {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .channel-box {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .channel-head {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .channel-select {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .channel-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .channel-metrics .metric-cell {
+    padding: 2px 3px;
+  }
+  .channel-metrics .metric-k {
+    font-size: 7.5px;
+  }
+  .channel-metrics .metric-v {
+    font-size: 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .crt-bezel {
+    padding: 6px 7px;
+  }
+  .crt-topline {
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  .crt-readout {
+    width: 100%;
+    font-size: 10px;
+    padding: 2px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .sized-results-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

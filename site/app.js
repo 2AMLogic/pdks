@@ -162,10 +162,22 @@
   /* ------------------------------------------------------------------------
    * Tektronix 576 SVG Oscilloscope Graticule Renderer
    * ---------------------------------------------------------------------- */
+  function isMobileScope() {
+    return typeof window !== "undefined" && window.innerWidth <= 680;
+  }
+
   function buildGraticuleSvg(opts) {
     const W = opts.width || 620;
     const H = opts.height || 360;
-    const pad = { l: 58, r: opts.rightAxis ? 98 : 20, t: 22, b: 40 };
+    const narrow = W <= 480;
+    const pad = {
+      l: narrow ? 46 : 58,
+      r: opts.rightAxis ? (narrow ? 78 : 98) : (narrow ? 14 : 20),
+      t: narrow ? 18 : 22,
+      b: narrow ? 34 : 40,
+    };
+    const tickFs = narrow ? 9 : 10;
+    const titleFs = narrow ? 9.5 : 10.5;
     const pw = W - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
     const xMin = opts.xMin;
@@ -198,7 +210,7 @@
       if (px < pad.l - 1 || px > pad.l + pw + 1) continue;
       parts.push(
         `<line x1="${px.toFixed(1)}" y1="${pad.t}" x2="${px.toFixed(1)}" y2="${pad.t + ph}" stroke="${COLORS.night700}" stroke-width="0.75" stroke-dasharray="2,3"/>`,
-        `<text x="${px.toFixed(1)}" y="${pad.t + ph + 15}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">${esc(xt.label)}</text>`
+        `<text x="${px.toFixed(1)}" y="${pad.t + ph + 13}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(xt.label)}</text>`
       );
     }
 
@@ -209,7 +221,7 @@
       const stroke = yt.highlight ? COLORS.cyanDim : COLORS.night700;
       parts.push(
         `<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + pw}" y2="${py.toFixed(1)}" stroke="${stroke}" stroke-width="0.75" stroke-dasharray="2,3"/>`,
-        `<text x="${pad.l - 7}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">${esc(yt.label)}</text>`
+        `<text x="${pad.l - 5}" y="${(py + 3.2).toFixed(1)}" text-anchor="end" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(yt.label)}</text>`
       );
     }
 
@@ -234,21 +246,24 @@
       const rMin = opts.rightAxis.yMin;
       const rMax = opts.rightAxis.yMax;
       const mapRY = (y) => pad.t + ph - ((y - rMin) / (rMax - rMin || 1)) * ph;
+      const rTickFs = narrow ? 8 : 9.5;
       for (const rt of opts.rightAxis.ticks) {
         const py = mapRY(rt.v);
         parts.push(
-          `<text x="${pad.l + pw + 6}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5">${esc(rt.label)}</text>`
+          `<text x="${pad.l + pw + 4}" y="${(py + 3.2).toFixed(1)}" text-anchor="start" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${rTickFs}">${esc(rt.label)}</text>`
         );
       }
+      const rxTitle = narrow ? W - 5 : W - 8;
       parts.push(
-        `<text x="${W - 8}" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(90 ${W - 8} ${pad.t + ph / 2})" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">${esc(opts.rightAxis.title)}</text>`
+        `<text x="${rxTitle}" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(90 ${rxTitle} ${pad.t + ph / 2})" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${narrow ? 8.5 : 10}">${esc(opts.rightAxis.title)}</text>`
       );
     }
 
     // Axis titles
+    const lxTitle = narrow ? 10 : 14;
     parts.push(
-      `<text x="${pad.l + pw / 2}" y="${H - 6}" text-anchor="middle" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">${esc(opts.xTitle)}</text>`,
-      `<text x="14" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 14 ${pad.t + ph / 2})" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">${esc(opts.yTitle)}</text>`
+      `<text x="${pad.l + pw / 2}" y="${H - 5}" text-anchor="middle" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.xTitle)}</text>`,
+      `<text x="${lxTitle}" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 ${lxTitle} ${pad.t + ph / 2})" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.yTitle)}</text>`
     );
 
     // Clipped traces & markers
@@ -506,24 +521,25 @@
       rTicks.push({ v, label: fmtEng(v, yUnit, 2) });
     }
 
+    const mob = isMobileScope();
     const svgHtml = buildGraticuleSvg({
-      width: 1160,
-      height: 350,
+      width: mob ? 380 : 1160,
+      height: mob ? 255 : 350,
       clipId: "clipIdVg",
       xMin: 0,
       xMax,
       yMin: logMin,
       yMax: logMax,
-      xTicks: linearTicks(0, xMax, 5, state.xNorm ? "" : " V"),
+      xTicks: linearTicks(0, xMax, mob ? 4 : 5, state.xNorm ? "" : " V"),
       yTicks,
       rightAxis: {
         yMin: 0,
         yMax: linMax,
         ticks: rTicks,
-        title: `Linear Id (${yUnit}, dashed)`,
+        title: mob ? `Lin Id (${yUnit})` : `Linear Id (${yUnit}, dashed)`,
       },
       xTitle: state.xNorm ? "Normalized Gate Drive |Vgs| / VDD" : "Gate-Source Voltage |Vgs| (V)",
-      yTitle: `Subthreshold log10 Id (${yUnit}, solid)`,
+      yTitle: mob ? `log10 Id (${yUnit})` : `Subthreshold log10 Id (${yUnit}, solid)`,
       traces,
       markers,
       vLines: [
@@ -604,18 +620,19 @@
       yTicks.push({ v, label: fmtEng(v, yUnit, 2) });
     }
 
+    const mob = isMobileScope();
     const svgHtml = buildGraticuleSvg({
-      width: 1160,
-      height: 350,
+      width: mob ? 380 : 1160,
+      height: mob ? 245 : 350,
       clipId: "clipIdVd",
       xMin: 0,
       xMax,
       yMin: 0,
       yMax,
-      xTicks: linearTicks(0, xMax, 5, state.xNorm ? "" : " V"),
+      xTicks: linearTicks(0, xMax, mob ? 4 : 5, state.xNorm ? "" : " V"),
       yTicks,
       xTitle: state.xNorm ? "Normalized Drain-Source Voltage |Vds| / VDD" : "Drain-Source Voltage |Vds| (V)",
-      yTitle: `Drain Current Id (${yUnit}) · 5-Step Gate Staircase (0.28..1.00 VDD)`,
+      yTitle: mob ? `Id (${yUnit}) · 5-step Vgs` : `Drain Current Id (${yUnit}) · 5-Step Gate Staircase (0.28..1.00 VDD)`,
       traces,
     });
 
@@ -763,12 +780,13 @@
     const xMin = 2;
     const xMax = 34;
 
+    const mob = isMobileScope();
     // Left Scope: log10(fT GHz) vs gm/Id
     const ftLogMin = -1.5;
     const ftLogMax = 3.05;
     const ftSvg = buildGraticuleSvg({
-      width: 560,
-      height: 330,
+      width: mob ? 380 : 560,
+      height: mob ? 235 : 330,
       clipId: "clipFt",
       xMin,
       xMax,
@@ -818,8 +836,8 @@
         Math.max(...devA.gmid.gm_gds, ...devB.gmid.gm_gds) * 1.08
       );
       rightSvg = buildGraticuleSvg({
-        width: 560,
-        height: 330,
+        width: mob ? 380 : 560,
+        height: mob ? 235 : 330,
         clipId: "clipGain",
         xMin,
         xMax,
@@ -837,8 +855,8 @@
       });
     } else {
       rightSvg = buildGraticuleSvg({
-        width: 560,
-        height: 330,
+        width: mob ? 380 : 560,
+        height: mob ? 235 : 330,
         clipId: "clipJd",
         xMin,
         xMax,
@@ -1004,10 +1022,11 @@
     const hbt = state.data.hbt;
     const sc = hbt.spec_checks;
 
+    const mob = isMobileScope();
     // Left Scope: Gummel plot log10(Ic, Ib) + beta on right axis
     const gumSvg = buildGraticuleSvg({
-      width: 560,
-      height: 340,
+      width: mob ? 380 : 560,
+      height: mob ? 245 : 340,
       clipId: "clipGummel",
       xMin: 0.52,
       xMax: 1.05,
@@ -1069,8 +1088,8 @@
     if (state.hbtRightPlot === "ft") {
       const logIc = hbt.ft_curve.ic_ma.map((i) => Math.log10(Math.max(1e-4, i)));
       rightSvg = buildGraticuleSvg({
-        width: 560,
-        height: 340,
+        width: mob ? 380 : 560,
+        height: mob ? 235 : 340,
         clipId: "clipHbtFt",
         xMin: -2.2,
         xMax: 1.6,
@@ -1112,8 +1131,8 @@
       }));
       const maxIc = Math.max(...hbt.ic_vce.ic_ma[hbt.ic_vce.ic_ma.length - 1]) * 1.1;
       rightSvg = buildGraticuleSvg({
-        width: 560,
-        height: 340,
+        width: mob ? 380 : 560,
+        height: mob ? 235 : 340,
         clipId: "clipHbtFam",
         xMin: 0,
         xMax: 1.6,
@@ -2292,6 +2311,15 @@
       } else if (act === "ros-kind") {
         state.rosettaDeckKind = val;
         renderBeolMode();
+      }
+    });
+
+    let prevMob = isMobileScope();
+    window.addEventListener("resize", () => {
+      const curMob = isMobileScope();
+      if (curMob !== prevMob) {
+        prevMob = curMob;
+        if (state.mode === "tracer") renderTracerMode();
       }
     });
 
