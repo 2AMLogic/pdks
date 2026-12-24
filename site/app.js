@@ -87,7 +87,8 @@
     ];
     for (const [scale, pfx] of prefixes) {
       if (abs >= scale * 0.999) {
-        return (v / scale).toPrecision(digits) + " " + pfx + unit;
+        const mantissa = Number((v / scale).toPrecision(digits));
+        return mantissa + " " + pfx + unit;
       }
     }
     return v.toExponential(2) + " " + unit;
@@ -171,13 +172,13 @@
     const H = opts.height || 360;
     const narrow = W <= 480;
     const pad = {
-      l: narrow ? 46 : 58,
-      r: opts.rightAxis ? (narrow ? 78 : 98) : (narrow ? 14 : 20),
+      l: opts.padL != null ? opts.padL : narrow ? 76 : 94,
+      r: opts.rightAxis ? (narrow ? 86 : 108) : narrow ? 16 : 22,
       t: narrow ? 18 : 22,
-      b: narrow ? 34 : 40,
+      b: narrow ? 38 : 44,
     };
-    const tickFs = narrow ? 9 : 10;
-    const titleFs = narrow ? 9.5 : 10.5;
+    const tickFs = narrow ? 8.5 : 10;
+    const titleFs = narrow ? 9 : 10.5;
     const pw = W - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
     const xMin = opts.xMin;
@@ -205,23 +206,25 @@
     ];
 
     // X grid & ticks
+    const xTickY = pad.t + ph + (narrow ? 15 : 17);
     for (const xt of opts.xTicks) {
       const px = mapX(xt.v);
       if (px < pad.l - 1 || px > pad.l + pw + 1) continue;
       parts.push(
         `<line x1="${px.toFixed(1)}" y1="${pad.t}" x2="${px.toFixed(1)}" y2="${pad.t + ph}" stroke="${COLORS.night700}" stroke-width="0.75" stroke-dasharray="2,3"/>`,
-        `<text x="${px.toFixed(1)}" y="${pad.t + ph + 13}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(xt.label)}</text>`
+        `<text x="${px.toFixed(1)}" y="${xTickY.toFixed(1)}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(xt.label)}</text>`
       );
     }
 
     // Y grid & ticks
+    const yTickX = pad.l - (narrow ? 7 : 8);
     for (const yt of opts.yTicks) {
       const py = mapY(yt.v);
       if (py < pad.t - 1 || py > pad.t + ph + 1) continue;
       const stroke = yt.highlight ? COLORS.cyanDim : COLORS.night700;
       parts.push(
         `<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + pw}" y2="${py.toFixed(1)}" stroke="${stroke}" stroke-width="0.75" stroke-dasharray="2,3"/>`,
-        `<text x="${pad.l - 5}" y="${(py + 3.2).toFixed(1)}" text-anchor="end" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(yt.label)}</text>`
+        `<text x="${yTickX.toFixed(1)}" y="${(py + 3.2).toFixed(1)}" text-anchor="end" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${tickFs}">${esc(yt.label)}</text>`
       );
     }
 
@@ -247,23 +250,24 @@
       const rMax = opts.rightAxis.yMax;
       const mapRY = (y) => pad.t + ph - ((y - rMin) / (rMax - rMin || 1)) * ph;
       const rTickFs = narrow ? 8 : 9.5;
+      const rTickX = pad.l + pw + (narrow ? 6 : 8);
       for (const rt of opts.rightAxis.ticks) {
         const py = mapRY(rt.v);
         parts.push(
-          `<text x="${pad.l + pw + 4}" y="${(py + 3.2).toFixed(1)}" text-anchor="start" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${rTickFs}">${esc(rt.label)}</text>`
+          `<text x="${rTickX.toFixed(1)}" y="${(py + 2.4).toFixed(1)}" text-anchor="start" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${rTickFs}">${esc(rt.label)}</text>`
         );
       }
-      const rxTitle = narrow ? W - 5 : W - 8;
+      const rxTitle = narrow ? W - 6 : W - 9;
       parts.push(
-        `<text x="${rxTitle}" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(90 ${rxTitle} ${pad.t + ph / 2})" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${narrow ? 8.5 : 10}">${esc(opts.rightAxis.title)}</text>`
+        `<text x="${rxTitle}" y="${(pad.t + ph / 2).toFixed(1)}" text-anchor="middle" transform="rotate(90 ${rxTitle} ${(pad.t + ph / 2).toFixed(1)})" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${narrow ? 8.5 : 10}">${esc(opts.rightAxis.title)}</text>`
       );
     }
 
     // Axis titles
-    const lxTitle = narrow ? 10 : 14;
+    const lxTitle = narrow ? 11 : 14;
     parts.push(
-      `<text x="${pad.l + pw / 2}" y="${H - 5}" text-anchor="middle" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.xTitle)}</text>`,
-      `<text x="${lxTitle}" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 ${lxTitle} ${pad.t + ph / 2})" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.yTitle)}</text>`
+      `<text x="${(pad.l + pw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.xTitle)}</text>`,
+      `<text x="${lxTitle}" y="${(pad.t + ph / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 ${lxTitle} ${(pad.t + ph / 2).toFixed(1)})" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${titleFs}">${esc(opts.yTitle)}</text>`
     );
 
     // Clipped traces & markers
@@ -299,8 +303,11 @@
           `<line x1="${px.toFixed(1)}" y1="${pad.t}" x2="${px.toFixed(1)}" y2="${pad.t + ph}" stroke="${vl.color}" stroke-width="${vl.width || 1.2}" stroke-dasharray="${vl.dash || "3,3"}"/>`
         );
         if (vl.label) {
+          const alignLeft = vl.anchor === "end" || px > pad.l + pw * 0.72;
+          const lx = alignLeft ? px - 5 : px + 5;
+          const anchor = alignLeft ? "end" : "start";
           parts.push(
-            `<text x="${(px + 4).toFixed(1)}" y="${pad.t + (vl.yOffset || 13)}" fill="${vl.color}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">${esc(vl.label)}</text>`
+            `<text x="${lx.toFixed(1)}" y="${pad.t + (vl.yOffset || 13)}" text-anchor="${anchor}" paint-order="stroke" stroke="${COLORS.night900}" stroke-width="2.5" stroke-linejoin="round" fill="${vl.color}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">${esc(vl.label)}</text>`
           );
         }
       }
@@ -314,8 +321,12 @@
         `<rect x="${(px - 3).toFixed(1)}" y="${(py - 3).toFixed(1)}" width="6" height="6" transform="rotate(45 ${px.toFixed(1)} ${py.toFixed(1)})" fill="${COLORS.night950}" stroke="${mk.color}" stroke-width="1.6"/>`
       );
       if (mk.label) {
+        const alignLeft = mk.anchor === "end" || px > pad.l + pw * 0.65;
+        const lx = alignLeft ? px - 8 : px + 8;
+        const ly = py + (mk.dy != null ? mk.dy : -5);
+        const anchor = alignLeft ? "end" : "start";
         parts.push(
-          `<text x="${(px + 6).toFixed(1)}" y="${(py - 5).toFixed(1)}" fill="${mk.color}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">${esc(mk.label)}</text>`
+          `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" paint-order="stroke" stroke="${COLORS.night900}" stroke-width="2.5" stroke-linejoin="round" fill="${mk.color}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">${esc(mk.label)}</text>`
         );
       }
     }
@@ -323,7 +334,7 @@
 
     // Interactive cursor crosshair overlay
     parts.push(
-      `<line class="cursor-vline" x1="${cx}" y1="${pad.t}" x2="${cx}" y2="${pad.t + ph}" stroke="${COLORS.white}" stroke-width="0.9" stroke-opacity="0" pointer-events="none"/>`,
+      `<line class="cursor-vline" x1="${cx}" y1="${pad.t}" x2="${cx}" y2="${pad.t + ph}" stroke="${COLORS.fog200}" stroke-width="0.9" stroke-opacity="0" pointer-events="none"/>`,
       `</svg>`
     );
     return parts.join("");
@@ -624,6 +635,7 @@
     const svgHtml = buildGraticuleSvg({
       width: mob ? 380 : 1160,
       height: mob ? 245 : 350,
+      padL: mob ? 76 : 94,
       clipId: "clipIdVd",
       xMin: 0,
       xMax,
@@ -632,7 +644,7 @@
       xTicks: linearTicks(0, xMax, mob ? 4 : 5, state.xNorm ? "" : " V"),
       yTicks,
       xTitle: state.xNorm ? "Normalized Drain-Source Voltage |Vds| / VDD" : "Drain-Source Voltage |Vds| (V)",
-      yTitle: mob ? `Id (${yUnit}) · 5-step Vgs` : `Drain Current Id (${yUnit}) · 5-Step Gate Staircase (0.28..1.00 VDD)`,
+      yTitle: mob ? `Id (${yUnit})` : `Drain Current Id (${yUnit})`,
       traces,
     });
 
@@ -800,8 +812,8 @@
         { v: 2, label: "100G" },
         { v: 3, label: "1THz" },
       ],
-      xTitle: "gm / Id (V⁻¹) · click graticule to set target",
-      yTitle: "Transit Frequency fT = gm / 2πCgg (GHz)",
+      xTitle: mob ? "gm / Id (V⁻¹) · click to set" : "gm / Id (V⁻¹) · click graticule to set target",
+      yTitle: mob ? "fT = gm / 2πCgg (GHz)" : "Transit Frequency fT (GHz)",
       traces: [
         {
           xs: devA.gmid.gm_id,
@@ -821,7 +833,7 @@
       vLines: [
         {
           x: sol.clampedGmId,
-          color: COLORS.white,
+          color: COLORS.fog200,
           label: `gm/Id=${sol.clampedGmId.toFixed(1)}`,
           width: 1.3,
         },
@@ -845,13 +857,13 @@
         yMax: gainMax,
         xTicks: linearTicks(4, 32, 7, ""),
         yTicks: linearTicks(0, Math.round(gainMax), 5, ""),
-        xTitle: "gm / Id (V⁻¹) · 10 MHz 2-port .ac Y-parameters",
-        yTitle: "Intrinsic Gain Av0 = gm / gds (V/V)",
+        xTitle: mob ? "gm / Id (V⁻¹) · 10 MHz .ac" : "gm / Id (V⁻¹) · 10 MHz 2-port .ac Y-parameters",
+        yTitle: mob ? "Av0 = gm / gds (V/V)" : "Intrinsic Gain Av0 = gm / gds (V/V)",
         traces: [
           { xs: devA.gmid.gm_id, ys: devA.gmid.gm_gds, color: COLORS.orange, width: 2.3, glow: "glowA" },
           { xs: devB.gmid.gm_id, ys: devB.gmid.gm_gds, color: COLORS.cyan, width: 2.3, glow: "glowB" },
         ],
-        vLines: [{ x: sol.clampedGmId, color: COLORS.white, label: `Av0=${sol.av0.toFixed(1)}`, width: 1.3 }],
+        vLines: [{ x: sol.clampedGmId, color: COLORS.fog200, label: `Av0=${sol.av0.toFixed(1)}`, width: 1.3 }],
       });
     } else {
       rightSvg = buildGraticuleSvg({
@@ -871,7 +883,7 @@
           { v: 2, label: "100 µA" },
         ],
         xTitle: "gm / Id (V⁻¹)",
-        yTitle: "Current Density log10(Id / W) (µA/µm or µA/fin)",
+        yTitle: mob ? "log10(Id/W) (µA/µm)" : "Current Density log10(Id/W) (µA/µm)",
         traces: [
           {
             xs: devA.gmid.gm_id,
@@ -888,7 +900,7 @@
             glow: "glowB",
           },
         ],
-        vLines: [{ x: sol.clampedGmId, color: COLORS.white, width: 1.3 }],
+        vLines: [{ x: sol.clampedGmId, color: COLORS.fog200, width: 1.3 }],
       });
     }
 
@@ -1050,9 +1062,9 @@
           { v: 650, label: "650" },
           { v: 900, label: "900" },
         ],
-        title: "DC Current Gain β = Ic / Ib",
+        title: mob ? "DC Gain β = Ic/Ib" : "DC Current Gain β = Ic / Ib",
       },
-      xTitle: "Base-Emitter Voltage Vbe (V) · Nx=1, Vcb=0 V",
+      xTitle: mob ? "Vbe (V) · Nx=1, Vcb=0 V" : "Base-Emitter Voltage Vbe (V) · Nx=1, Vcb=0 V",
       yTitle: "log10(Ic, Ib) (A)",
       traces: [
         {
@@ -1079,7 +1091,11 @@
         },
       ],
       vLines: [
-        { x: 0.7, color: COLORS.orangeDim, label: `A.n/A.ai 0.7V: β=${sc.beta_0v7}, Ic=${sc.ic07_ua}µA` },
+        {
+          x: 0.7,
+          color: COLORS.orangeDim,
+          label: mob ? `0.7V: β=${sc.beta_0v7}` : `A.n/A.ai 0.7V: β=${sc.beta_0v7}, Ic=${sc.ic07_ua}µA`,
+        },
       ],
     });
 
@@ -1090,6 +1106,7 @@
       rightSvg = buildGraticuleSvg({
         width: mob ? 380 : 560,
         height: mob ? 235 : 340,
+        padL: mob ? 76 : 94,
         clipId: "clipHbtFt",
         xMin: -2.2,
         xMax: 1.6,
@@ -1108,8 +1125,10 @@
           { v: 300, label: "300G MIN", highlight: true },
           { v: 353, label: "353G PEAK" },
         ],
-        xTitle: "Collector Current Ic (Nx=4, Vce=1.2 V) · Attachment A.s 40 GHz |h21|",
-        yTitle: "Transit Frequency fT (GHz)",
+        xTitle: mob
+          ? "Ic (Nx=4, Vce=1.2 V) · 40 GHz |h21|"
+          : "Collector Current Ic (Nx=4, Vce=1.2 V) · Attachment A.s 40 GHz |h21|",
+        yTitle: mob ? "fT (GHz)" : "Transit Frequency fT (GHz)",
         traces: [
           { xs: logIc, ys: hbt.ft_curve.ft_ghz, color: COLORS.cyan, width: 2.5, glow: "glowB" },
         ],
@@ -1118,7 +1137,8 @@
             x: Math.log10(10.8),
             y: sc.peak_ft_ghz,
             color: COLORS.orange,
-            label: `PEAK ${sc.peak_ft_ghz} GHz`,
+            label: `PEAK ${sc.peak_ft_ghz} GHz @ 10.8 mA`,
+            anchor: "end",
           },
         ],
       });
@@ -1133,6 +1153,7 @@
       rightSvg = buildGraticuleSvg({
         width: mob ? 380 : 560,
         height: mob ? 235 : 340,
+        padL: mob ? 76 : 94,
         clipId: "clipHbtFam",
         xMin: 0,
         xMax: 1.6,
@@ -1140,8 +1161,8 @@
         yMax: maxIc,
         xTicks: linearTicks(0, 1.6, 4, " V"),
         yTicks: linearTicks(0, Number(maxIc.toPrecision(2)), 5, " mA"),
-        xTitle: "Collector-Emitter Voltage Vce (V) · Nx=1",
-        yTitle: "Collector Current Ic (mA) · Ib = 0.5..8.0 µA",
+        xTitle: mob ? "Vce (V) · Nx=1 · Ib=0.5..8 µA" : "Collector-Emitter Voltage Vce (V) · Nx=1 · Ib = 0.5..8.0 µA",
+        yTitle: mob ? "Ic (mA)" : "Collector Current Ic (mA)",
         traces,
       });
     }
@@ -1182,7 +1203,11 @@
               <button type="button" class="seg-btn is-cyan ${state.hbtRightPlot === "ft" ? "is-active" : ""}" data-act="hbt-right" data-val="ft">40 GHz |h21| fT (${sc.peak_ft_ghz} GHz)</button>
               <button type="button" class="seg-btn is-cyan ${state.hbtRightPlot === "icvce" ? "is-active" : ""}" data-act="hbt-right" data-val="icvce">Ic–Vce COLLECTOR FAMILY</button>
             </div>
-            <span class="crt-readout" id="hbt-ft-readout">Peak fT = ${sc.peak_ft_ghz} GHz ≥ 300 GHz spec floor (Kirk roll-off &gt; 11 mA)</span>
+            <span class="crt-readout" id="hbt-ft-readout">${
+              state.hbtRightPlot === "ft"
+                ? `Peak fT = ${sc.peak_ft_ghz} GHz ≥ 300 GHz spec floor (Kirk roll-off &gt; 11 mA)`
+                : `5-step Ib = 0.5..8.0 µA · Nx=1 collector family`
+            }</span>
           </div>
           ${rightSvg}
         </div>
@@ -1224,6 +1249,12 @@
         const ft = interp(logIc, hbt.ft_curve.ft_ghz, xv);
         const vbe = interp(logIc, hbt.ft_curve.vbe, xv);
         return `Ic=${fmtEng(icMa * 1e-3, "A", 3)} (Vbe=${fmtNum(vbe, 3)}V) · <span style="color:${COLORS.cyan}">fT=${fmtNum(ft, 4)} GHz</span>`;
+      });
+    } else {
+      const topCurve = hbt.ic_vce.ic_ma[hbt.ic_vce.ic_ma.length - 1];
+      attachScopeCrosshair(svgs[1], container.querySelector("#hbt-ft-readout"), (xv) => {
+        const icTop = interp(hbt.ic_vce.vce, topCurve, xv);
+        return `Vce=${xv.toFixed(3)} V · <span style="color:${COLORS.orange}">Ic @ Ib=8.0µA: ${fmtNum(icTop, 3)} mA</span>`;
       });
     }
   }
@@ -1562,21 +1593,7 @@
     const metals = beolEntry.metals;
     const vias = beolEntry.vias;
     const W = 680;
-    const H = Math.max(330, metals.length * 36 + 70);
-    const parts = [
-      `<svg class="scope-svg" style="cursor:pointer" viewBox="0 0 ${W} ${H}">`,
-      `<defs>
-        <pattern id="gapHatch" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-          <line x1="0" y1="0" x2="0" y2="8" stroke="${COLORS.night700}" stroke-width="2.2"/>
-        </pattern>
-      </defs>`,
-      `<rect width="${W}" height="${H}" fill="${COLORS.night950}"/>`,
-      `<rect x="24" y="${H - 34}" width="${W - 48}" height="22" fill="${COLORS.night800}" stroke="${COLORS.night700}"/>`,
-      `<text x="${W / 2}" y="${H - 19}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">FEOL SILICON SUBSTRATE // ${esc(pdkId.toUpperCase())} (${metals.length} METAL LEVELS)</text>`,
-    ];
 
-    // Compute vertical coordinates bottom-up
-    const availH = H - 72;
     const thicknesses = metals.map((m) => {
       const q = m.quantities.thickness;
       return q && q.value_nm ? q.value_nm : null;
@@ -1587,7 +1604,78 @@
       ...metals.map((m) => (m.quantities.width_min && m.quantities.width_min.value_nm) || 40)
     );
 
-    const rowSlot = availH / metals.length;
+    // Explicit per-metal bar height + guaranteed inter-metal via gap (>= 18 px)
+    const barHeights = metals.map((m) => {
+      const qT = m.quantities.thickness;
+      const tIsGap = !qT || qT.status === "gap";
+      if (state.beolScale === "phys") {
+        if (tIsGap) return 18;
+        return Math.round(Math.max(12, (qT.value_nm / maxT) * 38));
+      }
+      if (tIsGap) return 20;
+      return Math.round(16 + (Math.log10(qT.value_nm + 10) / Math.log10(maxT + 10)) * 18);
+    });
+
+    const viaGap = metals.length <= 3 ? 28 : metals.length >= 9 ? 18 : 20;
+    const padTop = 16;
+    const subGap = 14;
+    const subH = 22;
+    const padBot = 10;
+    const stackH =
+      barHeights.reduce((sum, h) => sum + h, 0) + Math.max(0, metals.length - 1) * viaGap;
+    const H = padTop + stackH + subGap + subH + padBot;
+
+    const coords = [];
+    let cursorBottom = H - padBot - subH - subGap;
+    for (let idx = 0; idx < metals.length; idx++) {
+      const barH = barHeights[idx];
+      const yBottom = cursorBottom;
+      const yTop = yBottom - barH;
+      coords.push({ yTop, yBottom, barH });
+      cursorBottom = yTop - viaGap;
+    }
+
+    const parts = [
+      `<svg class="scope-svg" style="cursor:pointer" viewBox="0 0 ${W} ${H}">`,
+      `<defs>
+        <pattern id="gapHatch" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0" x2="0" y2="8" stroke="${COLORS.night700}" stroke-width="2.2"/>
+        </pattern>
+      </defs>`,
+      `<rect width="${W}" height="${H}" fill="${COLORS.night950}"/>`,
+      `<rect x="16" y="${H - padBot - subH}" width="${W - 32}" height="${subH}" fill="${COLORS.night800}" stroke="${COLORS.night700}"/>`,
+      `<text x="${W / 2}" y="${H - padBot - 7}" text-anchor="middle" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">FEOL SILICON SUBSTRATE // ${esc(pdkId.toUpperCase())} (${metals.length} METAL LEVELS)</text>`,
+    ];
+
+    const xCenter = 186;
+    const minBarW = 54;
+    const maxBarW = 204;
+    const viaW = 18;
+    const viaLeft = xCenter - viaW / 2;
+    const viaRight = xCenter + viaW / 2;
+    const specRightX = W - 16;
+
+    // 1. Inter-metal via pillars strictly spanning [upper.yBottom, lower.yTop]
+    const viaLabels = [];
+    for (let idx = 1; idx < metals.length; idx++) {
+      const v = vias[idx - 1];
+      if (!v) continue;
+      const vY1 = coords[idx].yBottom;
+      const vY2 = coords[idx - 1].yTop;
+      if (vY2 > vY1) {
+        const rVia = v.quantities.r_via;
+        const vLbl =
+          rVia && rVia.status !== "gap" ? `${v.layer} (${rVia.value}Ω)` : `${v.layer} (R=GAP)`;
+        parts.push(
+          `<rect x="${viaLeft.toFixed(1)}" y="${vY1.toFixed(1)}" width="${viaW}" height="${(vY2 - vY1).toFixed(1)}" fill="${COLORS.night800}" stroke="${COLORS.night700}"/>`
+        );
+        viaLabels.push(
+          `<text x="${(viaRight + 6).toFixed(1)}" y="${((vY1 + vY2) / 2 + 3.1).toFixed(1)}" text-anchor="start" paint-order="stroke" stroke="${COLORS.night950}" stroke-width="3" stroke-linejoin="round" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">${esc(vLbl)}</text>`
+        );
+      }
+    }
+
+    // 2. Metal conductor cross-sections + spec column
     metals.forEach((m, idx) => {
       const qW = m.quantities.width_min;
       const qP = m.quantities.pitch;
@@ -1595,19 +1683,13 @@
       const qR = m.quantities.rsheet;
       const isSelected = idx === selectedIdx;
       const tIsGap = !qT || qT.status === "gap";
+      const { yTop, barH } = coords[idx];
 
-      let barH = Math.max(14, rowSlot * 0.54);
-      if (state.beolScale === "phys" && !tIsGap) {
-        barH = Math.max(5, Math.min(rowSlot * 0.78, (qT.value_nm / maxT) * (rowSlot * 0.78)));
-      } else if (!tIsGap) {
-        barH = Math.max(12, Math.min(rowSlot * 0.72, (Math.log10(qT.value_nm + 10) / Math.log10(maxT + 10)) * (rowSlot * 0.72)));
-      }
-
-      const yBottom = H - 42 - idx * rowSlot;
-      const yTop = yBottom - barH;
       const wNm = (qW && qW.value_nm) || 50;
-      const barW = Math.max(54, Math.min(270, 54 + (Math.log10(wNm + 5) / Math.log10(maxW + 5)) * 210));
-      const xCenter = 250;
+      const barW = Math.max(
+        minBarW,
+        Math.min(maxBarW, minBarW + (Math.log10(wNm + 5) / Math.log10(maxW + 5)) * (maxBarW - minBarW))
+      );
       const xLeft = xCenter - barW / 2;
 
       const strokeCol = isSelected ? COLORS.orange : tIsGap ? COLORS.fog400 : COLORS.cyan;
@@ -1618,30 +1700,12 @@
         : "rgb(62 224 232 / 0.14)";
       const dash = tIsGap ? ' stroke-dasharray="4,3"' : "";
 
-      // Via pillar below metal (if matching via exists)
-      if (idx > 0 && vias[idx - 1]) {
-        const v = vias[idx - 1];
-        const prevBottom = H - 42 - (idx - 1) * rowSlot;
-        const prevBarH = 16;
-        const vY1 = yBottom;
-        const vY2 = prevBottom - prevBarH * 0.6;
-        if (vY2 > vY1) {
-          const rVia = v.quantities.r_via;
-          const vLbl = rVia && rVia.status !== "gap" ? `${v.layer} (${rVia.value}Ω)` : `${v.layer} (R=GAP)`;
-          parts.push(
-            `<rect x="${xCenter - 10}" y="${vY1.toFixed(1)}" width="20" height="${(vY2 - vY1).toFixed(1)}" fill="${COLORS.night800}" stroke="${COLORS.night700}"/>`,
-            `<text x="${xCenter + 16}" y="${((vY1 + vY2) / 2 + 3).toFixed(1)}" fill="${COLORS.fog400}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="8.5">${esc(vLbl)}</text>`
-          );
-        }
-      }
-
-      // Metal conductor cross-section + twin pitch neighbor ghost
       parts.push(
         `<g data-layer-idx="${idx}">`,
-        `<rect x="18" y="${(yTop - 3).toFixed(1)}" width="${W - 36}" height="${(barH + 6).toFixed(1)}" fill="${isSelected ? "rgb(255 160 40 / 0.05)" : "transparent"}"/>`,
+        `<rect x="16" y="${(yTop - 2).toFixed(1)}" width="${W - 32}" height="${(barH + 4).toFixed(1)}" fill="${isSelected ? "rgb(255 160 40 / 0.05)" : "transparent"}"/>`,
         `<rect x="${xLeft.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" fill="${fillStyle}" stroke="${strokeCol}" stroke-width="${isSelected ? 2 : 1.2}"${dash}/>`,
-        `<text x="30" y="${(yTop + barH / 2 + 3.5).toFixed(1)}" fill="${isSelected ? COLORS.orange : COLORS.white}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">${esc(m.layer)}</text>`,
-        `<text x="${W - 30}" y="${(yTop + barH / 2 + 3.5).toFixed(1)}" text-anchor="end" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">` +
+        `<text x="22" y="${(yTop + barH / 2 + 3.6).toFixed(1)}" fill="${isSelected ? COLORS.orange : COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">${esc(m.layer)}</text>`,
+        `<text x="${specRightX}" y="${(yTop + barH / 2 + 3.4).toFixed(1)}" text-anchor="end" fill="${COLORS.fog200}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">` +
           `W=${qW && qW.value != null ? qW.value + qW.unit : "GAP"} · ` +
           `P=${qP && qP.value != null ? qP.value + qP.unit : "GAP"} · ` +
           `t=${!tIsGap ? qT.value + qT.unit : "GAP"} · ` +
@@ -1651,6 +1715,8 @@
       );
     });
 
+    // 3. Via labels painted on top with #0b0e13 stroke halo
+    parts.push(...viaLabels);
     parts.push(`</svg>`);
     return parts.join("");
   }

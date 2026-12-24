@@ -855,8 +855,18 @@ input[type="text"] {
   .workbench-grid,
   .beol-layout,
   .dev-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.panel,
+.crt-bezel,
+.deck-box {
+  min-width: 0;
+}
+
+.panel-title {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 680px) {
