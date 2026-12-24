@@ -1,4 +1,4 @@
-/* 2AM LOGIC // pdks — Precision Web Instrument Controller
+/* 2AM LOGIC // pdks - Precision Web Instrument Controller
  * Zero external runtime dependencies. Consumes site/data/pdk_instrument.json.
  */
 
@@ -12,7 +12,7 @@
     night700: "#232a36",
     fog400: "#8d97a5",
     fog200: "#c6cdd6",
-    white: "#f2f5f9",
+    white: "#ffffff",
     orange: "#ffa028",
     orangeDim: "#cc7d1a",
     cyan: "#3ee0e8",
@@ -39,6 +39,7 @@
     targetIdUa: 120.0,
     targetMult: 1,
     // Mode 02 Audit Matrix state
+    matrixTab: "domain", // 'domain' | 'receipts' | 'ledger'
     auditPdk: "all",
     auditKind: "all",
     auditQuery: "",
@@ -60,6 +61,7 @@
 
   function esc(str) {
     return String(str == null ? "" : str)
+      .replace(/\u2014/g, "-")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -92,7 +94,7 @@
   }
 
   function fmtNum(v, digits = 4) {
-    if (v == null || Number.isNaN(v)) return "—";
+    if (v == null || Number.isNaN(v)) return "--";
     if (v === 0) return "0";
     const a = Math.abs(v);
     if (a >= 1e4 || a < 1e-3) return v.toExponential(2);
@@ -114,7 +116,7 @@
   }
 
   function interpByMonotonicKey(keys, vals, target) {
-    // keys may be descending (like gm/Id vs Vg) — sort ascending copy
+    // keys may be descending (like gm/Id vs Vg) - sort ascending copy
     const pairs = [];
     for (let i = 0; i < keys.length; i++) {
       if (keys[i] != null && vals[i] != null) pairs.push([keys[i], vals[i]]);
@@ -163,7 +165,7 @@
   function buildGraticuleSvg(opts) {
     const W = opts.width || 620;
     const H = opts.height || 360;
-    const pad = { l: 58, r: opts.rightAxis ? 56 : 20, t: 22, b: 40 };
+    const pad = { l: 58, r: opts.rightAxis ? 98 : 20, t: 22, b: 40 };
     const pw = W - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
     const xMin = opts.xMin;
@@ -376,7 +378,7 @@
               `<option value="${esc(d.id)}"${d.id === selectedId ? " selected" : ""}>${esc(d.label)} · ${esc(d.geom_label)} (VDD=${d.vdd}V)</option>`
           )
           .join("");
-        return `<optgroup label="${esc(p.label)} — ${esc(p.models)}">${opts}</optgroup>`;
+        return `<optgroup label="${esc(p.label)} · ${esc(p.models)}">${opts}</optgroup>`;
       })
       .join("");
   }
@@ -505,8 +507,8 @@
     }
 
     const svgHtml = buildGraticuleSvg({
-      width: 1120,
-      height: 410,
+      width: 1160,
+      height: 350,
       clipId: "clipIdVg",
       xMin: 0,
       xMax,
@@ -541,7 +543,7 @@
             <button type="button" class="seg-btn is-cyan ${state.yNorm ? "is-active" : ""}" data-act="ynorm">${state.yNorm ? "Y: Id/Weff (A/µm)" : "Y: Raw Id (A)"}</button>
           </div>
           <div class="crt-readout" id="idvg-readout">
-            SOLID = log10(Id) · DASHED = linear Id · ◇ = Wafer Silicon · Move cursor across graticule
+            SOLID log10(Id) · DASHED linear Id · ◇ Wafer Si · Hover graticule
           </div>
         </div>
         ${svgHtml}
@@ -603,8 +605,8 @@
     }
 
     const svgHtml = buildGraticuleSvg({
-      width: 1120,
-      height: 400,
+      width: 1160,
+      height: 350,
       clipId: "clipIdVd",
       xMin: 0,
       xMax,
@@ -1216,48 +1218,50 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <span class="panel-title">TEK-576 // DUAL-CHANNEL OPEN-SILICON CURVE TRACER</span>
+            <span class="panel-title">DUAL-CHANNEL OPEN-SILICON CURVE TRACER</span>
             <span class="panel-subtitle" style="margin-left:10px;">ngspice 47 + OSDI · 26 MOS devices + 353 GHz SiGe HBT</span>
           </div>
           <div class="seg-group">
-            <button type="button" class="seg-btn ${state.subMode === "idvg" ? "is-active" : ""}" data-act="submode" data-val="idvg">ID–VG (LIN + LOG)</button>
-            <button type="button" class="seg-btn ${state.subMode === "idvd" ? "is-active" : ""}" data-act="submode" data-val="idvd">ID–VD FAMILY</button>
+            <button type="button" class="seg-btn ${state.subMode === "idvg" ? "is-active" : ""}" data-act="submode" data-val="idvg">ID-VG (LIN + LOG)</button>
+            <button type="button" class="seg-btn ${state.subMode === "idvd" ? "is-active" : ""}" data-act="submode" data-val="idvd">ID-VD FAMILY</button>
             <button type="button" class="seg-btn ${state.subMode === "gmid" ? "is-active" : ""}" data-act="submode" data-val="gmid">gm/Id SIZING WORKBENCH</button>
             <button type="button" class="seg-btn is-cyan ${state.subMode === "hbt" ? "is-active" : ""}" data-act="submode" data-val="hbt">353 GHz SiGe HBT</button>
           </div>
         </div>
 
+        <div class="preset-strip">
+          <span class="preset-strip-label">QUICK BENCHMARKS</span>
+          <div class="preset-list">
+            <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="asap7:nmos_rvt">5nm GAA vs 7nm FinFET</button>
+            <button type="button" class="preset-btn" data-act="preset" data-a="sky130:nfet_01v8" data-b="ihp-sg13g2:sg13_lv_nmos">130nm SKY130 vs SG13G2</button>
+            <button type="button" class="preset-btn" data-act="preset" data-a="ihp-sg13g2:sg13_hv_nmos" data-b="gf180mcu:nfet_03v3">3.3V SG13G2 vs GF180</button>
+            <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="tr1um:NMOS">5nm -> 1µm (200x L)</button>
+            <button type="button" class="preset-btn" data-act="comp-pair">nFET vs pFET Pair</button>
+            <button type="button" class="preset-btn" data-act="swap-ch">SWAP A/B</button>
+          </div>
+        </div>
+
         <div class="channel-grid">
           <div class="channel-box ch-a">
-            <div class="channel-head">
-              <span class="ch-tag-a">CH A // NEON-ORANGE</span>
-              <span>${esc(getPdk(devA.pdk).models)} · VDD ${devA.vdd} V</span>
+            <div class="channel-top-row">
+              <div class="channel-head">
+                <span class="ch-tag-a">CH A //</span>
+                <span style="color:var(--fog-400)">${esc(getPdk(devA.pdk).short)} · ${devA.vdd}V</span>
+              </div>
+              <select class="channel-select" id="select-cha" aria-label="Channel A device">${buildDeviceOptionsHtml(state.chA)}</select>
             </div>
-            <select class="channel-select" id="select-cha" aria-label="Channel A device">${buildDeviceOptionsHtml(state.chA)}</select>
             <div class="channel-metrics">${renderChannelMetrics(devA)}</div>
           </div>
 
           <div class="channel-box ch-b">
-            <div class="channel-head">
-              <span class="ch-tag-b">CH B // NEON-CYAN</span>
-              <span>${esc(getPdk(devB.pdk).models)} · VDD ${devB.vdd} V</span>
+            <div class="channel-top-row">
+              <div class="channel-head">
+                <span class="ch-tag-b">CH B //</span>
+                <span style="color:var(--fog-400)">${esc(getPdk(devB.pdk).short)} · ${devB.vdd}V</span>
+              </div>
+              <select class="channel-select" id="select-chb" aria-label="Channel B device">${buildDeviceOptionsHtml(state.chB)}</select>
             </div>
-            <select class="channel-select" id="select-chb" aria-label="Channel B device">${buildDeviceOptionsHtml(state.chB)}</select>
             <div class="channel-metrics">${renderChannelMetrics(devB)}</div>
-          </div>
-
-          <div class="preset-box">
-            <div class="channel-head">
-              <span style="color:var(--white);font-weight:700;">QUICK BENCHMARKS</span>
-              <button type="button" class="preset-btn" data-act="swap-ch">SWAP A↔B</button>
-            </div>
-            <div class="preset-list">
-              <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="asap7:nmos_rvt">5nm GAA vs 7nm FinFET</button>
-              <button type="button" class="preset-btn" data-act="preset" data-a="sky130:nfet_01v8" data-b="ihp-sg13g2:sg13_lv_nmos">130nm SKY130 vs SG13G2</button>
-              <button type="button" class="preset-btn" data-act="preset" data-a="ihp-sg13g2:sg13_hv_nmos" data-b="gf180mcu:nfet_03v3">3.3V SG13G2 vs GF180</button>
-              <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="tr1um:NMOS">5nm → 1µm (200× L)</button>
-              <button type="button" class="preset-btn" data-act="comp-pair">nFET vs pFET Pair</button>
-            </div>
           </div>
         </div>
 
@@ -1318,7 +1322,7 @@
             `;
           })
           .join("");
-        return `<tr><td><strong style="color:var(--white)">${esc(row.domain)}</strong></td>${tds}</tr>`;
+        return `<tr><td><strong style="color:#ffffff">${esc(row.domain)}</strong></td>${tds}</tr>`;
       })
       .join("");
 
@@ -1332,7 +1336,7 @@
             : "";
         return `
           <td>
-            <strong style="color:var(--white)">${c.passed}/${c.total} PASS</strong>${devBtn}
+            <strong style="color:#ffffff">${c.passed}/${c.total} PASS</strong>${devBtn}
             <span class="cell-detail">${c.published} pub · ${c.derived} der · ${c.bound} bnd${c.measured ? ` · ${c.measured} meas` : ""}</span>
           </td>`;
       })
@@ -1355,13 +1359,13 @@
             <div class="dev-card-head">
               <div>
                 <span class="pill pill-dev">DEV</span>
-                <strong style="color:var(--white);margin-left:6px;">${esc(d.pdk)}</strong>
+                <strong style="color:#ffffff;margin-left:6px;">${esc(d.pdk)}</strong>
                 <span style="color:var(--neon-cyan);margin-left:6px;">${esc(d.check)}</span>
               </div>
               ${issueLink}
             </div>
             <div class="dev-window">
-              Simulated: <strong style="color:var(--white)">${fmtNum(d.value, 4)} ${esc(d.unit)}</strong>
+              Simulated: <strong style="color:#ffffff">${fmtNum(d.value, 4)} ${esc(d.unit)}</strong>
               · Cited window: [${fmtNum(d.lo, 4)}, ${fmtNum(d.hi, 4)}] ${esc(d.unit)}
             </div>
             <p class="dev-reason">${esc(d.reason)}</p>
@@ -1395,7 +1399,7 @@
         return `
           <tr>
             <td>${esc(pdk.short)}</td>
-            <td style="color:var(--white)">${esc(r[1])}</td>
+            <td style="color:#ffffff">${esc(r[1])}</td>
             <td>${pillHtml(r[2])}</td>
             <td>${fmtNum(r[3], 4)} ${esc(r[6])}</td>
             <td style="color:var(--fog-400)">[${loStr}, ${hiStr}] ${esc(r[6])}</td>
@@ -1405,13 +1409,11 @@
       })
       .join("");
 
-    root.innerHTML = `
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <span class="panel-title">CROSS-PDK SPEC &amp; PROVENANCE MATRIX (5 nm → 1 µm)</span>
-            <span class="panel-subtitle" style="margin-left:10px;">Every check cites its source; unpublished quantities stay explicit GAPs, never estimated.</span>
-          </div>
+    let activeBodyHtml = "";
+    if (state.matrixTab === "domain") {
+      activeBodyHtml = `
+        <div class="panel-header" style="border-bottom:none;padding-bottom:0;margin-bottom:8px;">
+          <span class="panel-subtitle">Every check cites its source; unpublished quantities stay explicit GAPs, never estimated.</span>
           <div class="telemetry-strip">
             ${pillHtml("published", "PUBLISHED")}
             ${pillHtml("measured", "MEASURED Si")}
@@ -1432,90 +1434,106 @@
             </tbody>
           </table>
         </div>
-      </div>
+      `;
+    } else if (state.matrixTab === "receipts") {
+      activeBodyHtml = `
+        <div id="forensic-receipts-panel">
+          <div class="panel-header" style="border-bottom:none;padding-bottom:0;margin-bottom:8px;">
+            <span class="panel-subtitle">Upstream model vs spec discrepancies documented &amp; reported (skywater-pdk#450, gf180mcu_fd_pr#46, IHP-Open-PDK#1259)</span>
+            <div class="seg-group">
+              <button type="button" class="seg-btn ${state.devFilter === "all" ? "is-active" : ""}" data-act="dev-filter" data-val="all">ALL (${audit.deviations.length})</button>
+              <button type="button" class="seg-btn ${state.devFilter === "upstream" ? "is-active" : ""}" data-act="dev-filter" data-val="upstream">FILED UPSTREAM (6)</button>
+              ${pdks
+                .filter((p) => p.checks.known_deviations > 0)
+                .map(
+                  (p) =>
+                    `<button type="button" class="seg-btn ${state.devFilter === p.id ? "is-active" : ""}" data-act="dev-filter" data-val="${esc(p.id)}">${esc(p.short)} (${p.checks.known_deviations})</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+          <div class="dev-grid" style="max-height:660px;overflow-y:auto;">${devCardsHtml}</div>
+        </div>
+      `;
+    } else {
+      activeBodyHtml = `
+        <div>
+          <div class="panel-header" style="border-bottom:none;padding-bottom:0;margin-bottom:8px;">
+            <span class="panel-subtitle">Showing ${shownChecks.length} of ${matchingChecks.length} matching checks (${audit.checks.length} total · CI sanity-results.json)</span>
+          </div>
+          <div class="filter-bar">
+            <div class="seg-group">
+              <button type="button" class="seg-btn ${state.auditPdk === "all" ? "is-active" : ""}" data-act="audit-pdk" data-val="all">ALL PDKS</button>
+              ${pdks
+                .map(
+                  (p) =>
+                    `<button type="button" class="seg-btn ${state.auditPdk === p.id ? "is-active" : ""}" data-act="audit-pdk" data-val="${esc(p.id)}">${esc(p.short)}</button>`
+                )
+                .join("")}
+            </div>
+            <div class="seg-group">
+              ${[
+                ["all", "ALL KINDS"],
+                ["published", "PUBLISHED"],
+                ["derived", "DERIVED"],
+                ["bound", "BOUND"],
+                ["measured", "MEASURED"],
+                ["dev", "DEV ONLY"],
+              ]
+                .map(
+                  ([k, lbl]) =>
+                    `<button type="button" class="seg-btn ${state.auditKind === k ? "is-active" : ""}" data-act="audit-kind" data-val="${k}">${lbl}</button>`
+                )
+                .join("")}
+            </div>
+            <input type="text" class="filter-search" id="audit-search" placeholder="Filter checks (e.g. Pelgrom, Nyquist, Elmore, DIBL, npn13G2)..." value="${esc(state.auditQuery)}"/>
+          </div>
+          <div class="table-scroll" style="max-height:560px;overflow-y:auto;">
+            <table class="inst-table">
+              <thead>
+                <tr>
+                  <th>PDK</th>
+                  <th>Check Name</th>
+                  <th>Provenance</th>
+                  <th>Simulated</th>
+                  <th>Cited Window</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>${ledgerRows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
 
-      <div class="panel" id="forensic-receipts-panel" style="margin-top:12px;">
-        <div class="panel-header">
-          <div>
-            <span class="panel-title" style="color:var(--neon-red)">${meta.total_known_deviations} FORENSIC KNOWN-DEVIATION &amp; UPSTREAM BUG RECEIPTS</span>
-            <span class="panel-subtitle" style="margin-left:10px;">Upstream model vs spec discrepancies documented &amp; reported (skywater-pdk#450, gf180mcu_fd_pr#46, IHP-Open-PDK#1259)</span>
+    root.innerHTML = `
+      <div class="panel">
+        <div class="subtab-bar">
+          <div class="subtab-group" role="tablist" aria-label="Audit sub-tabs">
+            <button type="button" role="tab" aria-selected="${state.matrixTab === "domain"}" class="subtab-btn ${state.matrixTab === "domain" ? "is-active" : ""}" data-act="matrix-tab" data-val="domain">7-PDK Domain Matrix</button>
+            <button type="button" role="tab" aria-selected="${state.matrixTab === "receipts"}" class="subtab-btn ${state.matrixTab === "receipts" ? "is-active" : ""}" data-act="matrix-tab" data-val="receipts">${meta.total_known_deviations} Forensic Bug Receipts</button>
+            <button type="button" role="tab" aria-selected="${state.matrixTab === "ledger"}" class="subtab-btn ${state.matrixTab === "ledger" ? "is-active" : ""}" data-act="matrix-tab" data-val="ledger">Citation Ledger</button>
           </div>
-          <div class="seg-group">
-            <button type="button" class="seg-btn ${state.devFilter === "all" ? "is-active" : ""}" data-act="dev-filter" data-val="all">ALL (${audit.deviations.length})</button>
-            <button type="button" class="seg-btn ${state.devFilter === "upstream" ? "is-active" : ""}" data-act="dev-filter" data-val="upstream">FILED UPSTREAM (6)</button>
-            ${pdks
-              .filter((p) => p.checks.known_deviations > 0)
-              .map(
-                (p) =>
-                  `<button type="button" class="seg-btn ${state.devFilter === p.id ? "is-active" : ""}" data-act="dev-filter" data-val="${esc(p.id)}">${esc(p.short)} (${p.checks.known_deviations})</button>`
-              )
-              .join("")}
-          </div>
+          <span class="panel-subtitle">${meta.total_passed_checks.toLocaleString()}/${meta.total_checks.toLocaleString()} checks verified across 7 open PDKs (5 nm - 1 µm)</span>
         </div>
-        <div class="dev-grid">${devCardsHtml}</div>
-      </div>
-
-      <div class="panel" style="margin-top:12px;">
-        <div class="panel-header">
-          <span class="panel-title">FULL CITATION LEDGER (${matchingChecks.length} / ${audit.checks.length} ROWS MATCHING)</span>
-          <span class="panel-subtitle">CI artifact source: sanity-&lt;pdk&gt;-macos-15/sanity-results.json</span>
-        </div>
-        <div class="filter-bar">
-          <div class="seg-group">
-            <button type="button" class="seg-btn ${state.auditPdk === "all" ? "is-active" : ""}" data-act="audit-pdk" data-val="all">ALL PDKS</button>
-            ${pdks
-              .map(
-                (p) =>
-                  `<button type="button" class="seg-btn ${state.auditPdk === p.id ? "is-active" : ""}" data-act="audit-pdk" data-val="${esc(p.id)}">${esc(p.short)}</button>`
-              )
-              .join("")}
-          </div>
-          <div class="seg-group">
-            ${[
-              ["all", "ALL KINDS"],
-              ["published", "PUBLISHED"],
-              ["derived", "DERIVED"],
-              ["bound", "BOUND"],
-              ["measured", "MEASURED"],
-              ["dev", "DEV ONLY"],
-            ]
-              .map(
-                ([k, lbl]) =>
-                  `<button type="button" class="seg-btn ${state.auditKind === k ? "is-active" : ""}" data-act="audit-kind" data-val="${k}">${lbl}</button>`
-              )
-              .join("")}
-          </div>
-          <input type="text" class="filter-search" id="audit-search" placeholder="Filter checks (e.g. Pelgrom, Nyquist, Elmore, DIBL, npn13G2)..." value="${esc(state.auditQuery)}"/>
-        </div>
-        <div class="table-scroll" style="max-height:420px;overflow-y:auto;">
-          <table class="inst-table">
-            <thead>
-              <tr>
-                <th>PDK</th>
-                <th>Check Name</th>
-                <th>Provenance</th>
-                <th>Simulated</th>
-                <th>Cited Window</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>${ledgerRows}</tbody>
-          </table>
-        </div>
+        ${activeBodyHtml}
       </div>
     `;
 
     const searchEl = root.querySelector("#audit-search");
-    searchEl.addEventListener("input", () => {
-      state.auditQuery = searchEl.value;
-      const pos = searchEl.selectionStart;
-      renderMatrixMode();
-      const next = document.getElementById("audit-search");
-      if (next) {
-        next.focus();
-        next.setSelectionRange(pos, pos);
-      }
-    });
+    if (searchEl) {
+      searchEl.addEventListener("input", () => {
+        state.auditQuery = searchEl.value;
+        const pos = searchEl.selectionStart;
+        renderMatrixMode();
+        const next = document.getElementById("audit-search");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1622,7 +1640,7 @@
     if (pdkId === "asap7" || pdkId === "asap5") {
       const lPart = pdkId === "asap7" ? "l=20n nfin=3" : "nfin=2";
       if (kind === "mismatch") {
-        return `* ${pdkId.toUpperCase()}: Mismatch is an explicit GAP\n* Predictive BSIM-CMG 107 cards carry 0 statistical parameters (agauss/mc_* = 0 hits).\n* Authors state no Pelgrom AVT or variability model — never estimate.`;
+        return `* ${pdkId.toUpperCase()}: Mismatch is an explicit GAP\n* Predictive BSIM-CMG 107 cards carry 0 statistical parameters (agauss/mc_* = 0 hits).\n* Authors state no Pelgrom AVT or variability model - never estimate.`;
       }
       if (kind === "noise") {
         return [
@@ -1725,7 +1743,7 @@
       if (kind === "mismatch") {
         return [
           `* ${pdkId.toUpperCase()} Pelgrom Mismatch Pair (mos_tt_mismatch + explicit mm_ok=1!)`,
-          `* Note: mm_ok defaults to 0 in SG13CMOS5L and 1 in SG13G2 — always pass mm_ok=1!`,
+          `* Note: mm_ok defaults to 0 in SG13CMOS5L and 1 in SG13G2 - always pass mm_ok=1!`,
           `.lib "$PDK_ROOT/${pdkId}/IHP-Open-PDK/${sub}/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt_mismatch`,
           `.temp 27`,
           `vd1 d1 0 0.1`,
@@ -1893,10 +1911,10 @@
         const valText = qv.status === "gap" ? "GAP (not published)" : `${qv.value} ${qv.unit}`;
         return `
           <tr>
-            <td style="color:var(--white)">${esc(qk)}</td>
+            <td style="color:#ffffff">${esc(qk)}</td>
             <td>${pillHtml(qv.status)}</td>
             <td><strong>${esc(valText)}</strong></td>
-            <td style="font-family:var(--font-sans);color:var(--fog-400)">${esc(srcText)}</td>
+            <td style="font-family:var(--sans);color:var(--fog-400)">${esc(srcText)}</td>
           </tr>
         `;
       })
@@ -2238,14 +2256,16 @@
       } else if (act === "hbt-right") {
         state.hbtRightPlot = val;
         renderTracerMode();
+      } else if (act === "matrix-tab") {
+        state.matrixTab = val;
+        renderMatrixMode();
       } else if (act === "dev-filter") {
         state.devFilter = val;
         renderMatrixMode();
       } else if (act === "jump-dev") {
         state.devFilter = btn.dataset.pdk;
+        state.matrixTab = "receipts";
         renderMatrixMode();
-        const el = document.getElementById("forensic-receipts-panel");
-        if (el) el.scrollIntoView({ behavior: "instant" });
       } else if (act === "audit-pdk") {
         state.auditPdk = val;
         renderMatrixMode();
@@ -2291,19 +2311,11 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
 
-      // Hydrate dynamic check counts into top header & mode switch
+      // Hydrate dynamic check count into Mode 02 header tab
       const m = state.data.meta;
-      const checkLabel = document.getElementById("hdr-checks-count");
-      if (checkLabel) {
-        checkLabel.textContent = `${m.total_passed_checks.toLocaleString()}/${m.total_checks.toLocaleString()} PASS`;
-      }
-      const devLabel = document.getElementById("hdr-devs-count");
-      if (devLabel) {
-        devLabel.textContent = `${m.total_known_deviations} DEV`;
-      }
       const mode2Title = document.getElementById("mode2-switch-title");
       if (mode2Title) {
-        mode2Title.textContent = `02 // ${m.total_checks.toLocaleString()}-CHECK AUDIT MATRIX`;
+        mode2Title.textContent = `02 ${m.total_checks.toLocaleString()}-Check Audit`;
       }
 
       if (statusEl) statusEl.remove();
