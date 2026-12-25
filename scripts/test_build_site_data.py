@@ -1,4 +1,4 @@
-"""Regression cases for the site/ cache-bust hashes build_site_data.py gates on.
+"""Regression cases for the committed instrument data and cache-bust hashes.
 
 The gate fails on a stale ?v= token and names every stale reference at once,
 --fix-hashes rewrites exactly the stale tokens and then the gate passes,
@@ -9,18 +9,82 @@ not to write.
 
     python3 -m unittest scripts.test_build_site_data
 
-No ngspice and no sweep artifacts are needed: each case assembles a throwaway
-site/ from a few bytes of stand-in asset content.
+No ngspice installation or CI download is needed. The data tests change a
+temporary copy of the committed site and the hash tests use stand-in assets.
 """
 
 import hashlib
+import json
 import os
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from scripts import build_site_data
+
+
+class SiteDataTest(unittest.TestCase):
+    def setUp(self):
+        repo = Path(build_site_data.REPO_ROOT)
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        shutil.copytree(repo / "site", self.root / "site")
+        (self.root / "pdks").symlink_to(repo / "pdks")
+        shutil.copy(repo / "README.md", self.root)
+        self.path = self.root / "site/data/pdk_instrument.json"
+        self.data = json.loads(self.path.read_text())
+
+    def check_rejected(self, message):
+        self.path.write_text(json.dumps(self.data, separators=(",", ":")))
+        build_site_data.stamp_cache_bust_hashes(self.root)
+        with self.assertRaisesRegex(SystemExit, message):
+            build_site_data.validate_site(self.root)
+
+    def test_missing_pdk_named_even_with_current_hash(self):
+        self.data["pdks"] = [p for p in self.data["pdks"] if p["id"] != "asap7"]
+        self.check_rejected("asap7")
+
+    def test_check_count_compared_with_readme(self):
+        checks = next(p["checks"] for p in self.data["pdks"] if p["id"] == "asap7")
+        total = checks["total"]
+        checks["total"] += 1
+        self.check_rejected(rf"asap7.*README\.md.*{total}.*{total + 1}")
+
+    def test_totals_must_exclude_deviations(self):
+        self.data["meta"]["total_checks"] = len(self.data["audit"]["checks"])
+        self.check_rejected(r"meta\.total_checks")
+
+    def test_ledger_cannot_lose_a_check(self):
+        row = self.data["audit"]["checks"].pop()
+        self.check_rejected(self.data["pdks"][row[0]]["id"])
+
+    def test_model_card_in_json_string(self):
+        self.data["meta"]["note"] = "* example\n.MODEL test bsimcmg_va\n+ TYPE=1"
+        self.check_rejected(r"\.model")
+
+    def test_gt2n_conductors_have_heights_and_null_gaps(self):
+        stack = self.data["beol"]["gt2n"]
+        metals = {m["layer"]: m["quantities"] for m in stack["metals"]}
+        self.assertEqual(metals["M1"]["height"]["value_nm"], 146)
+        self.assertEqual(metals["M1"]["c_iso_per_um"]["status"], "gap")
+        self.assertIsNone(metals["M1"]["c_iso_per_um"]["value"])
+        self.assertEqual([v["layer"] for v in stack["vias"]], [f"V{i}" for i in range(14)])
+        metals["M1"]["c_iso_per_um"]["value"] = 0
+        self.check_rejected("gt2n M1.c_iso_per_um gap must have null value")
+
+    def test_gt2n_sweeps_and_sizing_templates(self):
+        devices = [d for d in self.data["devices"] if d["pdk"] == "gt2n"]
+        self.assertEqual({d["polarity"] for d in devices}, {"nmos", "pmos"})
+        for device in devices:
+            self.assertTrue(device["id_vg"]["id_sat_a"])
+            self.assertTrue(device["id_vd"]["id_a"])
+            self.assertTrue(device["gmid"]["gm_id"])
+            sizing = device["sizing"]
+            self.assertIn("bsimcmg111.osdi", sizing["deck_pre"])
+            self.assertIn("gt2n.lib", sizing["deck_load"])
+            self.assertIn(" d g 0 0 0 " + device["name"], sizing["deck_inst"])
 
 
 def digest_of(text):
