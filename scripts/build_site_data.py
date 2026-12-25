@@ -620,11 +620,9 @@ end
             label=spec["label"],
             polarity="nmos" if pol > 0 else "pmos",
             vdd=vdd,
-            vlin=vlin,
             temp_c=spec["temp"],
             geom_label=spec["geom_label"],
             norm_kind=spec["norm_kind"],
-            norm_val=norm,
             norm_unit=norm_unit,
             w_eff_um=spec["w_eff_um"],
             l_um=spec["l_um"],
@@ -654,7 +652,6 @@ end
             ),
             id_vd=dict(
                 vd=qlist(vd_x, 4),
-                vgs_steps=qlist(vgs_fam, 4),
                 id_a=[qlist(c, 4) for c in vd_curves],
             ),
             gmid=dict(
@@ -747,11 +744,10 @@ end
                 g_ib.append(ib)
                 g_beta.append(ic / ib)
 
-        f_vbe, f_ic_ma, f_h21, f_ft = [], [], [], []
+        f_vbe, f_ic_ma, f_ft = [], [], []
         for m in re.finditer(r"^FTROW\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", log, re.M):
             f_vbe.append(float(m.group(1)))
             f_ic_ma.append(abs(float(m.group(2))) * 1e3)
-            f_h21.append(float(m.group(3)))
             f_ft.append(float(m.group(4)))
 
         vce_x = None
@@ -813,8 +809,6 @@ end
             f_meas_ghz=40.0,
             vbe=qlist(f_vbe, 4),
             ic_ma=qlist(f_ic_ma, 4),
-            ic_per_emitter_ma=qlist([x / 4.0 for x in f_ic_ma], 4),
-            h21_40ghz=qlist(f_h21, 4),
             ft_ghz=qlist(f_ft, 4),
         ),
         ic_vce=dict(
@@ -1007,7 +1001,6 @@ def load_beol_tables(repo_root):
 
         layer_order = []
         by_layer = {}
-        cap_pairs = []
         sources = []
         src_idx_map = {}
 
@@ -1033,16 +1026,7 @@ def load_beol_tables(repo_root):
                 val_nm = val * 1000.0 if unit == "um" else val
 
             sidx = intern_src(r["source"])
-            if qty.startswith(("c_area_to_", "c_fringe_up_to_", "c_fringe_down_to_")):
-                cap_pairs.append(dict(
-                    from_layer=lay,
-                    kind=qty.split("_to_")[0],
-                    to_layer=qty.split("_to_")[1],
-                    value=qfloat(val, 5),
-                    unit=unit,
-                    src=sidx,
-                ))
-            else:
+            if not qty.startswith(("c_area_to_", "c_fringe_up_to_", "c_fringe_down_to_")):
                 by_layer[lay][qty] = dict(
                     value=qfloat(val, 5),
                     value_nm=qfloat(val_nm, 5) if val_nm is not None else None,
@@ -1068,7 +1052,6 @@ def load_beol_tables(repo_root):
         beol[pid] = dict(
             metals=metals,
             vias=vias,
-            cap_matrix=cap_pairs,
             sources=sources,
             param_prefix=pid.replace("-", "_"),
         )
