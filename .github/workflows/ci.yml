@@ -51,10 +51,21 @@ jobs:
           key: bsimcmg107-osdi-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'tools/bsimcmg107.sha256', 'ngspice/bsimcmg107/prepare.sh') }}
 
       - name: Bootstrap and run sanity checks
+        id: bootstrap
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX"
 
       - name: The README row matches the sanity results
-        run: python3 scripts/check-readme-counts.py --results "$PREFIX/${{ matrix.pdk }}/sanity-results.json"
+        # bootstrap.sh writes the results file before it exits 1 on a failed
+        # check. Compare whenever the file exists, so a failed run also shows
+        # the README's counts beside the measured ones; the job still fails.
+        if: ${{ !cancelled() && (steps.bootstrap.outcome == 'success' || steps.bootstrap.outcome == 'failure') }}
+        run: |
+          results="$PREFIX/${{ matrix.pdk }}/sanity-results.json"
+          if [ "${{ steps.bootstrap.outcome }}" = failure ] && [ ! -f "$results" ]; then
+            echo "bootstrap.sh exited 1 without writing $results; nothing to compare."
+          else
+            python3 scripts/check-readme-counts.py --pdk "${{ matrix.pdk }}" --results "$results"
+          fi
 
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity

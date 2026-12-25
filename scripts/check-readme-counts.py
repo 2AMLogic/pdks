@@ -2,16 +2,20 @@
 """Check the README's check counts against its table and the sanity results.
 
     scripts/check-readme-counts.py
-    scripts/check-readme-counts.py --results PREFIX/<pdk>/sanity-results.json [--results ...]
+    scripts/check-readme-counts.py --pdk <pdk> --results PREFIX/<pdk>/sanity-results.json [--results ...]
 
 Without results, the headline's totals must equal the sums of the table's
 rows, and the table must have exactly one row for each directory under
 pdks/. With results files, which bootstrap.sh writes for each PDK it checks,
 the row of the PDK each file records must show the passed, total and
-known-deviation counts the file does. Either way a row that cannot be parsed
-is a failure, never a skip. Exit status 0 when every check passes, 1
-otherwise; a failure gives the PDK, the README's numbers and the measured
-ones.
+known-deviation counts the file does, and --pdk holds every file to the PDK
+it names. Either way a row that cannot be parsed is a failure, never a skip.
+Exit status 0 when every check passes, 1 otherwise; a failure gives the PDK,
+the README's numbers and the measured ones.
+
+The table is read as GitHub renders it. GitHub shows no table without a
+|---|---| line of the header's width under it, the table runs to the next blank line, and
+the pipes at a row's two ends are optional.
 """
 
 import argparse
@@ -28,18 +32,22 @@ HEADLINE = re.compile(r"\*\*([\d,]+) [^*]*checks\*\* \(plus (\d+) documented ups
 TABLE = "| `--pdk` |"
 # The Checks cell: "**285/285**" or "**259/259** (+1 dev)".
 CHECKS = re.compile(r"\*\*(\d+)/(\d+)\*\*(?: \(\+(\d+) dev\))?")
+PDK = re.compile(r"`([a-z0-9-]+)`")
+# A cell ends at a pipe that no backslash escapes: GitHub keeps "\|" in its cell.
+CELL = re.compile(r"(?<!\\)\|")
 
 
 def cells(line):
-    """A Markdown table line's cells, or None without its closing pipe."""
+    """A Markdown table line's cells. The pipes at the two ends are optional."""
     s = line.strip()
-    return [c.strip() for c in s[1:-1].split("|")] if s.endswith("|") else None
+    s = s[1:] if s.startswith("|") else s
+    s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
+    return [c.strip() for c in CELL.split(s)]
 
 
 def separator(line):
     """True for a table's |---|---| line."""
-    parts = cells(line) or []
-    return bool(parts) and all(set(c) <= set(":-") and "-" in c for c in parts)
+    return all(re.fullmatch(r":?-+:?", c) for c in cells(line))
 
 
 def show(counts):
@@ -60,49 +68,71 @@ def read_row(line, number, col):
     where the row does not parse."""
     row = dict(line=number, pdk=None, cell=None, counts=None)
     parts = cells(line)
-    if parts and col < len(parts):
+    m = PDK.fullmatch(parts[0])
+    if m:
+        row["pdk"] = m.group(1)
+    if col < len(parts):
         row["cell"] = parts[col]
-        m = re.fullmatch(r"`([a-z0-9-]+)`", parts[0])
-        if m:
-            row["pdk"] = m.group(1)
         m = CHECKS.fullmatch(parts[col])
         if m:
             row["counts"] = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
     return row
 
 
+def fault(text, row, width):
+    """What keeps the table row `row`, whose line is `text`, from being read
+    in a table of `width` columns; None when it reads."""
+    if "|" not in text:
+        return "a line without a pipe: leave a blank line after the table"
+    if row["pdk"] is None:
+        return "cannot read a PDK name"
+    if row["counts"] is None:
+        if row["cell"] is None:
+            return "cannot read a Checks cell: the row has fewer cells than the header's %d" % width
+        return 'cannot read "**passed/total**" from the Checks cell %r' % row["cell"]
+    return None
+
+
 def read(readme):
     """(headline, rows, problems): the headline's (checks, deviations), the
     checks table's rows, and what could not be read. The headline is None
-    when README.md has not exactly one."""
+    when README.md has not exactly one; rows is empty when the table does
+    not render or has no Checks column."""
     with open(readme) as f:
         text = f.read()
     lines = text.splitlines()
     found = HEADLINE.findall(text)
     headline = (int(found[0][0].replace(",", "")), int(found[0][1])) if len(found) == 1 else None
     problems = []
+    rows = []
     if headline is None:
         problems.append('headline: expected one "**N ... checks** (plus N documented upstream deviations)" in %s, found %d'
                         % (readme, len(found)))
-    rows = []
     starts = [i for i, line in enumerate(lines) if line.startswith(TABLE)]
     if len(starts) != 1:
         problems.append('table: expected one row starting "%s" in %s, found %d' % (TABLE, readme, len(starts)))
-    elif "Checks" not in cells(lines[starts[0]]):
-        problems.append("table: the header at %s line %d has no Checks column" % (readme, starts[0] + 1))
-    else:
-        col = cells(lines[starts[0]]).index("Checks")
-        i = starts[0] + 1
-        while i < len(lines) and lines[i].lstrip().startswith("|"):
-            if not separator(lines[i]):
-                row = read_row(lines[i], i + 1, col)
-                rows.append(row)
-                where = "%s line %d" % (readme, row["line"]) + (" (%s)" % row["pdk"] if row["pdk"] else "")
-                if row["pdk"] is None:
-                    problems.append("%s: cannot read a PDK name from %r" % (where, lines[i]))
-                elif row["counts"] is None:
-                    problems.append('%s: cannot read "**passed/total**" from the Checks cell %r' % (where, row["cell"]))
-            i += 1
+        return headline, rows, problems
+    header = starts[0]
+    columns = cells(lines[header])
+    rule = lines[header + 1] if header + 1 < len(lines) else ""
+    if "Checks" not in columns:
+        problems.append("table: the header at %s line %d has no Checks column" % (readme, header + 1))
+        return headline, rows, problems
+    if not separator(rule) or len(cells(rule)) != len(columns):
+        problems.append("table: %s line %d needs a |---|---| line of %d cells under it, or GitHub renders no table"
+                        % (readme, header + 1, len(columns)))
+        return headline, rows, problems
+    col = columns.index("Checks")
+    # GitHub adds every line after that one to the table, up to the next blank line.
+    for i in range(header + 2, len(lines)):
+        if not lines[i].strip():
+            break
+        row = read_row(lines[i], i + 1, col)
+        rows.append(row)
+        bad = fault(lines[i], row, len(columns))
+        if bad:
+            where = "%s line %d" % (readme, i + 1) + (" (%s)" % row["pdk"] if row["pdk"] else "")
+            problems.append("%s: %s: %r" % (where, bad, lines[i]))
     return headline, rows, problems
 
 
@@ -135,10 +165,10 @@ def check_table(rows, pdks):
     return True, "table: one row for each of the %d directories under %s" % (len(dirs), pdks)
 
 
-def check_results(path, rows, readme):
+def check_results(path, expected, rows, readme):
     """(ok, message): the PDK's row against the counts its sanity-results.json
     records: total and passed over the checks that are not known deviations,
-    and the known deviations."""
+    and the known deviations. The file's own pdk picks the row unless `expected` names it."""
     try:
         with open(path) as f:
             data = json.load(f)
@@ -150,6 +180,8 @@ def check_results(path, rows, readme):
         row = [r for r in rows if r["pdk"] == pdk]
     except (OSError, ValueError, KeyError, TypeError) as e:
         return False, "%s: not a sanity-results.json with a pdk and checks of a kind and an ok: %s" % (path, e)
+    if expected is not None and pdk != expected:
+        return False, "%s: %s records the results of %s" % (expected, path, pdk)
     if not row:
         return False, "%s: no row in the table for the PDK %s records (%s)" % (pdk, path, show(counts))
     row = row[0]
@@ -164,12 +196,15 @@ def main(argv=None):
     ap.add_argument("--pdks-dir", default=os.path.join(ROOT, "pdks"), help="the directory holding one directory per PDK")
     ap.add_argument("--results", action="append", default=[], metavar="Sanity-results.json",
                     help="compare the row of the PDK this file records with its counts, instead of the headline; repeatable")
+    ap.add_argument("--pdk", help="with --results, the PDK every file must record; without it each file's own pdk picks its row")
     a = ap.parse_args(argv)
+    if a.pdk and not a.results:
+        ap.error("--pdk goes with --results")
     readme, pdks = shown(a.readme), shown(a.pdks_dir)
     headline, rows, problems = read(readme)
     reports = [(False, p) for p in problems]
     if a.results:
-        reports += [check_results(shown(path), rows, readme) for path in a.results]
+        reports += [check_results(shown(path), a.pdk, rows, readme) for path in a.results]
     else:
         reports.append(check_headline(headline, rows, readme))
     reports.append(check_table(rows, pdks))
