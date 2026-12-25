@@ -769,10 +769,11 @@ tools/                    pinned toolchain (versions.lock, bsimcmg107.sha256, bs
 pdks/<pdk>/               pins, checksums, upstream LICENSE/NOTICE files, README
 ngspice/                  model-loading glue and ADAPTATIONS.md
 sanity/                   run.py, pdkdiff.py, shared helpers and decks; sanity/<pdk>/ per PDK
-scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
+scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/; --validate-only is the CI gate, --fix-hashes refreshes its ?v= cache-bust hashes
 scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
 scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
 scripts/check-readme-counts.py  holds the README's check counts to its table and to the sanity results
+scripts/test_build_site_data.py  unittest cases for the site/ cache-bust hash gate and --fix-hashes
 site/                     static web instrument (https://pdks.2amlogic.com)
 .github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check and the README count check on Linux
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
