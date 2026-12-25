@@ -12,6 +12,9 @@ name: ci
 # prerequisite check on its own, against a stubbed loader cache. Each pdk job
 # compares its PDK's README row with the sanity results it produces, and the
 # readme job holds the README's headline to the table, and tests that check.
+# Linux arm64 has no OpenVAF-reloaded build: the pdk job also runs the three
+# PDKs that do not need it there, and the arm64-refusal job checks that every
+# other selection is refused.
 
 on:
   push:
@@ -30,6 +33,10 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
         pdk: [gt2n, asap7, asap5, sky130, gf180mcu, ihp-sg13g2, ihp-sg13cmos5l, tr1um]
+        include:
+          - { os: ubuntu-24.04-arm, pdk: sky130 }
+          - { os: ubuntu-24.04-arm, pdk: gf180mcu }
+          - { os: ubuntu-24.04-arm, pdk: tr1um }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -337,6 +344,15 @@ jobs:
 
       - name: Check the libLLVM lookup against a stubbed loader cache
         run: scripts/check-prereqs.sh
+
+  arm64-refusal:
+    name: OpenVAF PDKs refused (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the Linux arm64 and unknown-platform refusals
+        run: scripts/check-platform.sh
 
   readme:
     name: README check counts
