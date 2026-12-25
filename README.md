@@ -3,8 +3,8 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,607 cited device, corner, mismatch, noise
-and interconnect checks** (plus 29 documented upstream deviations).
+on demand, and verified across **1,635 cited device, corner, mismatch, noise
+and interconnect checks** (plus 30 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -87,6 +87,15 @@ cites its source and is labelled **published** (a printed value or
 window), **bound** (a published limit) or **derived** (no published value;
 a physics check). Where a source doesn't state its extraction method, the
 definition used is documented next to the reference values.
+
+The table's `Checks` column is what `sanity/run.py --json` records in
+`<prefix>/<pdk>/sanity-results.json`: the passed and the total of a PDK's
+checks, and the known deviations beside them. `scripts/check-readme-counts.py`
+holds the README to it. CI compares each PDK's row with its results file on
+both platforms, and the headline totals with the sums of the rows, which
+needs no install. Both platforms give the same counts for every PDK; should
+one differ, that job fails with the measured counts, and the difference is
+noted here.
 
 - **GT2N.** The ISCAS 2026 paper is linked to IEEE Xplore only, which
   returned an empty page to every fetch made for these checks, so none of
@@ -763,8 +772,9 @@ sanity/                   run.py, pdkdiff.py, shared helpers and decks; sanity/<
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/
 scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
 scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
+scripts/check-readme-counts.py  holds the README's check counts to its table and to the sanity results
 site/                     static web instrument (https://pdks.2amlogic.com)
-.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check on Linux
+.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check and the README count check on Linux
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later
