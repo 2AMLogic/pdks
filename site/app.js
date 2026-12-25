@@ -711,7 +711,12 @@
     let geomSummary = "";
     let actualScale = scaleTotal;
 
-    if (dev.sizing.mode === "nfin") {
+    if (dev.sizing.mode === "stack") {
+      // GT2N fixes the three-sheet geometry on the card. Parallel whole stacks.
+      actualScale = Math.max(1, Math.round(scalePerFinger)) * mult;
+      instLine = dev.sizing.deck_inst.replace("{mult}", String(actualScale));
+      geomSummary = `${dev.geom_label} × M=${actualScale}`;
+    } else if (dev.sizing.mode === "nfin") {
       const finsPerInst = Math.max(1, Math.round(scalePerFinger));
       const nfinParam = finsPerInst * dev.sizing.base_nfin;
       actualScale = finsPerInst * mult;
@@ -1269,7 +1274,7 @@
         <div class="panel-header">
           <div>
             <span class="panel-title">DUAL-CHANNEL OPEN-SILICON CURVE TRACER</span>
-            <span class="panel-subtitle" style="margin-left:10px;">ngspice 47 + OSDI · 26 MOS devices + 353 GHz SiGe HBT</span>
+            <span class="panel-subtitle" style="margin-left:10px;">ngspice ${esc(state.data.meta.ngspice_version)} + OSDI · ${state.data.devices.length} MOS devices + 353 GHz SiGe HBT</span>
           </div>
           <div class="seg-group">
             <button type="button" class="seg-btn ${state.subMode === "idvg" ? "is-active" : ""}" data-act="submode" data-val="idvg">ID-VG (LIN + LOG)</button>
@@ -1285,7 +1290,7 @@
             <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="asap7:nmos_rvt">5nm GAA vs 7nm FinFET</button>
             <button type="button" class="preset-btn" data-act="preset" data-a="sky130:nfet_01v8" data-b="ihp-sg13g2:sg13_lv_nmos">130nm SKY130 vs SG13G2</button>
             <button type="button" class="preset-btn" data-act="preset" data-a="ihp-sg13g2:sg13_hv_nmos" data-b="gf180mcu:nfet_03v3">3.3V SG13G2 vs GF180</button>
-            <button type="button" class="preset-btn" data-act="preset" data-a="asap5:nmos_rvt" data-b="tr1um:NMOS">5nm -> 1µm (200x L)</button>
+            <button type="button" class="preset-btn" data-act="preset" data-a="gt2n:gt2_w31_lvt_nmos" data-b="tr1um:NMOS">${esc(state.data.meta.node_span)}</button>
             <button type="button" class="preset-btn" data-act="comp-pair">nFET vs pFET Pair</button>
             <button type="button" class="preset-btn" data-act="swap-ch">SWAP A/B</button>
           </div>
@@ -1336,7 +1341,7 @@
   }
 
   /* ------------------------------------------------------------------------
-   * MODE 02: AUDIT MATRIX & 24 FORENSIC UPSTREAM BUG RECEIPTS
+   * MODE 02: AUDIT MATRIX & FORENSIC UPSTREAM BUG RECEIPTS
    * ---------------------------------------------------------------------- */
   function renderMatrixMode() {
     const root = document.getElementById("mode-matrix");
@@ -1392,7 +1397,7 @@
       })
       .join("");
 
-    // 2. 24 Forensic Known-Deviation Cards
+    // 2. Forensic Known-Deviation Cards
     const filteredDevs = audit.deviations.filter((d) => {
       if (state.devFilter === "all") return true;
       if (state.devFilter === "upstream") return Boolean(d.upstream_issue);
@@ -1492,7 +1497,7 @@
             <span class="panel-subtitle">Upstream model vs spec discrepancies documented &amp; reported (skywater-pdk#450, gf180mcu_fd_pr#46, IHP-Open-PDK#1259)</span>
             <div class="seg-group">
               <button type="button" class="seg-btn ${state.devFilter === "all" ? "is-active" : ""}" data-act="dev-filter" data-val="all">ALL (${audit.deviations.length})</button>
-              <button type="button" class="seg-btn ${state.devFilter === "upstream" ? "is-active" : ""}" data-act="dev-filter" data-val="upstream">FILED UPSTREAM (6)</button>
+              <button type="button" class="seg-btn ${state.devFilter === "upstream" ? "is-active" : ""}" data-act="dev-filter" data-val="upstream">FILED UPSTREAM (${audit.deviations.filter((d) => d.upstream_issue).length})</button>
               ${pdks
                 .filter((p) => p.checks.known_deviations > 0)
                 .map(
@@ -1509,7 +1514,7 @@
       activeBodyHtml = `
         <div>
           <div class="panel-header" style="border-bottom:none;padding-bottom:0;margin-bottom:8px;">
-            <span class="panel-subtitle">Showing ${shownChecks.length} of ${matchingChecks.length} matching checks (${audit.checks.length} total · CI sanity-results.json)</span>
+            <span class="panel-subtitle">Showing ${shownChecks.length} of ${matchingChecks.length} matching rows (${meta.total_checks.toLocaleString()} checks + ${meta.total_known_deviations} deviations · CI sanity-results.json)</span>
           </div>
           <div class="filter-bar">
             <div class="seg-group">
@@ -1561,11 +1566,11 @@
       <div class="panel">
         <div class="subtab-bar">
           <div class="subtab-group" role="tablist" aria-label="Audit sub-tabs">
-            <button type="button" role="tab" aria-selected="${state.matrixTab === "domain"}" class="subtab-btn ${state.matrixTab === "domain" ? "is-active" : ""}" data-act="matrix-tab" data-val="domain">7-PDK Domain Matrix</button>
+            <button type="button" role="tab" aria-selected="${state.matrixTab === "domain"}" class="subtab-btn ${state.matrixTab === "domain" ? "is-active" : ""}" data-act="matrix-tab" data-val="domain">${meta.pdk_count}-PDK Domain Matrix</button>
             <button type="button" role="tab" aria-selected="${state.matrixTab === "receipts"}" class="subtab-btn ${state.matrixTab === "receipts" ? "is-active" : ""}" data-act="matrix-tab" data-val="receipts">${meta.total_known_deviations} Forensic Bug Receipts</button>
             <button type="button" role="tab" aria-selected="${state.matrixTab === "ledger"}" class="subtab-btn ${state.matrixTab === "ledger" ? "is-active" : ""}" data-act="matrix-tab" data-val="ledger">Citation Ledger</button>
           </div>
-          <span class="panel-subtitle">${meta.total_passed_checks.toLocaleString()}/${meta.total_checks.toLocaleString()} checks verified across 7 open PDKs (5 nm - 1 µm)</span>
+          <span class="panel-subtitle">${meta.total_passed_checks.toLocaleString()}/${meta.total_checks.toLocaleString()} checks verified across ${meta.pdk_count} open PDKs (${esc(meta.node_span)})</span>
         </div>
         ${activeBodyHtml}
       </div>
@@ -1658,14 +1663,19 @@
     // 1. Inter-metal via pillars strictly spanning [upper.yBottom, lower.yTop]
     const viaLabels = [];
     for (let idx = 1; idx < metals.length; idx++) {
-      const v = vias[idx - 1];
+      // GT2N starts with GATE below M0. V0 joins M0 to M1.
+      const v = vias[idx - (pdkId === "gt2n" ? 2 : 1)];
       if (!v) continue;
       const vY1 = coords[idx].yBottom;
       const vY2 = coords[idx - 1].yTop;
       if (vY2 > vY1) {
         const rVia = v.quantities.r_via;
-        const vLbl =
+        let vLbl =
           rVia && rVia.status !== "gap" ? `${v.layer} (${rVia.value}Ω)` : `${v.layer} (R=GAP)`;
+        const ict = v.quantities.r_via_ict;
+        if (ict && ict.value !== rVia.value) {
+          vLbl = `${v.layer} (ITF ${rVia.value}Ω, ICT ${ict.value}Ω)`;
+        }
         parts.push(
           `<rect x="${viaLeft.toFixed(1)}" y="${vY1.toFixed(1)}" width="${viaW}" height="${(vY2 - vY1).toFixed(1)}" fill="${COLORS.night800}" stroke="${COLORS.night700}"/>`
         );
@@ -1722,22 +1732,34 @@
   }
 
   function buildRosettaDeck(pdkId, kind) {
-    if (pdkId === "asap7" || pdkId === "asap5") {
-      const lPart = pdkId === "asap7" ? "l=20n nfin=3" : "nfin=2";
+    if (pdkId === "gt2n" || pdkId === "asap7" || pdkId === "asap5") {
+      const gt2n = pdkId === "gt2n";
+      const version = gt2n ? 111 : 107;
+      const load = `.lib "$PDK_ROOT/${pdkId}/ngspice/models/${pdkId}.lib" tt`;
+      const pre = `pre_osdi $PDK_ROOT/tools/bsimcmg${version}/bsimcmg${version}.osdi`;
+      const geometry = pdkId === "asap7" ? "l=20n nfin=3" : "nfin=2";
       if (kind === "mismatch") {
+        if (gt2n) {
+          return [
+            `* GT2N mismatch: GAP. The Vt shifts are fixed. No statistical parameters are published.`,
+            `* Nominal model only: Nn1 d g 0 0 0 gt2_w31_lvt_nmos`,
+            `* ${load}`,
+            `* ${pre}`,
+          ].join("\n");
+        }
         return `* ${pdkId.toUpperCase()}: Mismatch is an explicit GAP\n* Predictive BSIM-CMG 107 cards carry 0 statistical parameters (agauss/mc_* = 0 hits).\n* Authors state no Pelgrom AVT or variability model - never estimate.`;
       }
       if (kind === "noise") {
         return [
-          `* ${pdkId.toUpperCase()} BSIM-CMG 107 OSDI .noise deck (generic defaults: ef=1.0, level=GAP)`,
-          `.lib "$PDK_ROOT/${pdkId}/ngspice/models/${pdkId}.lib" tt`,
+          `* ${pdkId.toUpperCase()} BSIM-CMG ${version} OSDI .noise deck (generic defaults: ef=1.0, level=GAP)`,
+          load,
           `.temp 25`,
           `vdd d1 0 0.7`,
-          `vg g 0 dc 0.35 ac 1`,
+          `vg g 0 dc ${gt2n ? 0.7 : 0.35} ac 1`,
           `Lb d1 d 1e9`,
-          `Nn1 d g 0 0 nmos_rvt ${pdkId === "asap7" ? "l=20n nfin=10" : "nfin=10"}`,
+          gt2n ? `Nn1 d g 0 0 0 gt2_w31_lvt_nmos` : `Nn1 d g 0 0 nmos_rvt ${pdkId === "asap7" ? "l=20n " : ""}nfin=10`,
           `.control`,
-          `pre_osdi $PDK_ROOT/tools/bsimcmg107/bsimcmg107.osdi`,
+          pre,
           `noise v(d) vg dec 10 1 1e6 1`,
           `setplot noise1`,
           `print inoise_spectrum[0] onoise_spectrum[0]`,
@@ -1747,14 +1769,14 @@
       }
       return [
         `* ${pdkId.toUpperCase()} CMOS Inverter VTC (OSDI N-prefix, VDD=0.7 V)`,
-        `.lib "$PDK_ROOT/${pdkId}/ngspice/models/${pdkId}.lib" tt`,
+        load,
         `.temp 25`,
         `vdd vdd 0 0.7`,
         `vin in 0 0`,
-        `Nn out in 0   0   nmos_rvt ${lPart}`,
-        `Np out in vdd vdd pmos_rvt ${lPart}`,
+        gt2n ? `Nn out in 0 0 0 gt2_w31_lvt_nmos` : `Nn out in 0   0   nmos_rvt ${geometry}`,
+        gt2n ? `Np out in vdd vdd 0 gt2_w31_lvt_pmos` : `Np out in vdd vdd pmos_rvt ${geometry}`,
         `.control`,
-        `pre_osdi $PDK_ROOT/tools/bsimcmg107/bsimcmg107.osdi`,
+        pre,
         `dc vin 0 0.7 0.01`,
         `meas dc vm when v(out)=v(in)`,
         `echo "RESULT vm_V $&vm"`,
@@ -2044,7 +2066,7 @@
       `.end`,
     ].join("\n");
 
-    // Rosetta Stone 7-PDK table
+    // Rosetta Stone table
     const rosettaRows = pdks
       .map((p) => {
         const r = p.rosetta;
@@ -2187,7 +2209,7 @@
       <div class="panel" style="margin-top:12px;">
         <div class="panel-header">
           <div>
-            <span class="panel-title">ZERO-LANDMINE .SP NETLIST ROSETTA STONE (7 OPEN PDKS)</span>
+            <span class="panel-title">ZERO-LANDMINE .SP NETLIST ROSETTA STONE (${pdks.length} OPEN PDKS)</span>
             <span class="panel-subtitle" style="margin-left:10px;">OSDI Nn1 vs X1 vs M1 · bare µm vs SI metres · Pelgrom mismatch switches</span>
           </div>
         </div>
@@ -2405,8 +2427,9 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
 
-      // Hydrate dynamic check count into Mode 02 header tab
+      // Keep the header in sync with the loaded snapshot.
       const m = state.data.meta;
+      document.querySelector(".instrument-tag").textContent = `${m.pdk_count}-PDK SPICE BENCH`;
       const mode2Title = document.getElementById("mode2-switch-title");
       if (mode2Title) {
         mode2Title.textContent = `02 ${m.total_checks.toLocaleString()}-Check Audit`;

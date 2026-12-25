@@ -6,8 +6,8 @@ IHP SG13G2 npn13G2 (353 GHz SiGe HBT) Gummel & fT sweeps, IC-CAP measured
 silicon reference points, BEOL interconnect stackups (pdks/*/interconnect.csv),
 and CI sanity audit verdicts into:
 
-  - site/data/pdk_instrument.json   (compact quantized JSON, ~200-350 KB)
-  - site/assets/subthreshold-7pdk.svg (dark-mode vector figure for README.md)
+  - site/data/pdk_instrument.json   (compact quantized JSON)
+  - site/assets/subthreshold.svg    (dark-mode vector figure for README.md)
 
 Strict provenance & licensing guardrails (CLAUDE.md):
   - Emits ONLY derived simulation coordinates, cited spec windows, and repo-authored
@@ -16,7 +16,9 @@ Strict provenance & licensing guardrails (CLAUDE.md):
     and are never estimated.
 
 Usage:
-  python3 scripts/build_site_data.py --prefix /path/to/bootstrapped/pdks --ci-dir /path/to/ci-artifacts
+  SHA=$(gh run view "$RUN" --json headSha --jq .headSha)
+  gh run download "$RUN" --pattern 'sanity-*-ubuntu-24.04' --dir "$CI_DIR"
+  python3 scripts/build_site_data.py --prefix "$PDK_ROOT" --ci-dir "$CI_DIR" --ci-run "$RUN" --ci-commit "$SHA"
   python3 scripts/build_site_data.py --validate-only
   python3 scripts/build_site_data.py --fix-hashes
 """
@@ -24,6 +26,7 @@ Usage:
 import argparse
 import csv
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -31,11 +34,19 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "sanity"))
 
 from common import at, read_xy, ss_decade, ss_min, vt_cc, vt_max_gm  # noqa: E402
+
+# Use the same Markdown parser as the CI sanity jobs.
+_spec = importlib.util.spec_from_file_location(
+    "check_readme_counts", os.path.join(REPO_ROOT, "scripts", "check-readme-counts.py")
+)
+readme_counts = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(readme_counts)
 
 CACHE_BUSTED_ASSETS = [
     ("styles.css", ("site", "styles.css")),
@@ -57,8 +68,38 @@ def qlist(vals, sig=4):
     return [qfloat(v, sig) for v in vals]
 
 
-# Ordered 5 nm -> 1 um across the 7 open PDKs.
+# Ordered by nominal process node, smallest first.
 PDK_META = [
+    {
+        "id": "gt2n",
+        "label": "2 nm GT2N",
+        "short": "GT2N",
+        "node_nm": 2,
+        "node_label": "2 nm",
+        "arch": "GAA nanosheet (3-stack)",
+        "foundry": "Georgia Tech",
+        "models": "BSIM-CMG 111 (OSDI)",
+        "vdd": 0.7,
+        "fetched": "53 KB",
+        "license": "BSD-3-Clause",
+        "predictive": True,
+        "pin": "GT2N @ fe179cb2 + BSIM-CMG 111.2.1",
+        "citation": "Jang et al., GT2N, IEEE ISCAS 2026. Device data from the pinned TT cards.",
+        "rosetta": {
+            "prefix": "N (OSDI)",
+            "load": '.lib "$PDK_ROOT/gt2n/ngspice/models/gt2n.lib" tt',
+            "instance": "Nn1 d g s 0 0 gt2_w31_lvt_nmos",
+            "units": "w13 and w31 select 13 and 31 nm sheets. Each stack has 3 sheets and L = 14 nm.",
+            "spiceinit": "osdi $PDK_ROOT/tools/bsimcmg111/bsimcmg111.osdi",
+            "mismatch": "GAP — the threshold shifts are fixed, with no statistical parameters",
+            "noise": "BSIM-CMG defaults (ef=1.0), published level GAP, Nyquist DEV",
+            "landmines": [
+                "Load bsimcmg111.osdi for GT2N. ASAP5 and ASAP7 use version 107.",
+                "Use five nodes: drain, gate, source, substrate and thermal. Ground the last two.",
+                "Select width and threshold by model name. Only TT is published.",
+            ],
+        },
+    },
     dict(
         id="asap5",
         label="5 nm ASAP5",
@@ -273,7 +314,9 @@ PDK_META = [
 
 
 def build_device_specs(prefix):
-    """Return the 26 MOS device characterization configs across all 7 PDKs."""
+    """Return the MOS device characterization configs for the instrument."""
+    gt2n_lib = os.path.join(prefix, "gt2n", "ngspice", "models", "gt2n.lib")
+    osdi_111 = os.path.join(prefix, "tools", "bsimcmg111", "bsimcmg111.osdi")
     osdi_cmg = os.path.join(prefix, "tools", "bsimcmg107", "bsimcmg107.osdi")
     asap5_lib = os.path.join(prefix, "asap5", "ngspice", "models", "asap5.lib")
     asap7_lib = os.path.join(prefix, "asap7", "ngspice", "models", "asap7.lib")
@@ -287,6 +330,43 @@ def build_device_specs(prefix):
     tr_mod = os.path.join(prefix, "tr1um", "TR-1um", "libs.tech", "spice", "models")
 
     specs = []
+
+    # GT2N LVT, both sheet widths. Normalize by the gated perimeter of all
+    # three rectangular sheets (5 nm thick, sanity/gt2n/reference.py).
+    # Tracer metrics are derived: Vt at 100 nA/stack, SS over 100 nA to 1 µA.
+    for width in (31, 13):
+        weff = 3 * 2 * (width + 5) / 1000
+        for polarity, pol in (("nmos", 1), ("pmos", -1)):
+            dev = f"gt2_w{width}_lvt_{polarity}"
+            specs.append(
+                {
+                    "pdk": "gt2n",
+                    "name": dev,
+                    "label": f"2nm GT2N {polarity} LVT",
+                    "pol": pol,
+                    "vdd": 0.7,
+                    "vlin": 0.05,
+                    "temp": 25,
+                    "header": f'.lib "{gt2n_lib}" tt',
+                    "pre": f"pre_osdi {osdi_111}",
+                    "spiceinit": None,
+                    "inst_fmt": f"N{{idx}} {{d}} {{g}} {{s}} 0 0 {dev}",
+                    "imeas": "vd",
+                    "norm_kind": "um",
+                    "norm_val": weff,
+                    "w_eff_um": weff,
+                    "l_um": 0.014,
+                    "geom_label": f"3 × {width} nm sheets, L=14 nm",
+                    "vt_mode": "cc",
+                    "icc": 100e-9,
+                    "ss_mode": "dec_above",
+                    "dibl_span": 0.65,
+                    "deck_load": '.lib "$PDK_ROOT/gt2n/ngspice/models/gt2n.lib" tt',
+                    "deck_pre": "pre_osdi $PDK_ROOT/tools/bsimcmg111/bsimcmg111.osdi",
+                    "deck_inst": f"Nn1 d g 0 0 0 {dev} m={{mult}}",
+                    "sizing_mode": "stack",
+                }
+            )
 
     # 1. ASAP5 (5 nm GAA nanowire, 1 fin = nfin=2 nanowires, FPITCH = 24 nm, Lg = 14 nm)
     for dev, label, pol in [
@@ -838,7 +918,7 @@ UPSTREAM_BUG_LINKS = {
 
 
 def load_ci_audit(ci_dir):
-    """Parse sanity-results.json for all 7 PDKs from CI artifacts (or prefix)."""
+    """Parse sanity-results.json for each PDK from CI artifacts (or prefix)."""
     pdk_ids = [p["id"] for p in PDK_META]
     per_pdk_counts = {}
     all_checks = []
@@ -854,7 +934,10 @@ def load_ci_audit(ci_dir):
         path = next((c for c in candidates if os.path.exists(c)), None)
         if not path:
             raise SystemExit(f"missing sanity-results.json for {pid} under {ci_dir}")
-        payload = json.load(open(path))
+        with open(path) as f:
+            payload = json.load(f)
+        if payload["pdk"] != pid:
+            raise SystemExit(f"{path}: expected {pid}, found {payload['pdk']}")
         rows = payload["checks"]
         by_kind = {}
         for r in rows:
@@ -899,90 +982,100 @@ def load_ci_audit(ci_dir):
         if pid == "ihp-sg13g2" and "measured" in payload.get("results", {}):
             iccap_shifts = payload["results"]["measured"]
 
-    # Domain capability & provenance matrix across 5 nm -> 1 um
+    # Domain capability & provenance matrix
+    def cell(status, detail, devs=0):
+        return {"status": status, "detail": detail, "devs": devs}
+
     domain_matrix = [
         dict(
             domain="MOS DC I–V (Vt, Idsat, Ioff, SS, DIBL)",
             cells={
-                "asap5": dict(status="published", detail="40 checks vs [MEJ22] Tables 8–9", devs=1),
-                "asap7": dict(status="published", detail="64 checks vs [MEJ16] Tables 3–4 + FO4/RO", devs=0),
-                "sky130": dict(status="published", detail="32 checks vs EDR windows + continuous TT", devs=2),
-                "ihp-sg13g2": dict(status="published", detail="28 checks vs [G2] LV 1.2V & HV 3.3V spec", devs=0),
-                "ihp-sg13cmos5l": dict(status="published", detail="28 checks vs [C5L] LV 1.2V & HV 3.3V spec", devs=0),
-                "gf180mcu": dict(status="published", detail="18 checks vs [MRG] EP targets & [EPS]", devs=0),
-                "tr1um": dict(status="published", detail="16 checks vs [OS00] digitized I–V curves", devs=1),
+                "gt2n": cell("derived", "TT current and threshold ordering across both widths and five Vt flavours"),
+                "asap5": cell("published", "[MEJ22] Tables 8–9", devs=1),
+                "asap7": cell("published", "[MEJ16] Tables 3–4 + FO4/RO"),
+                "sky130": cell("published", "EDR windows + continuous TT", devs=2),
+                "ihp-sg13g2": cell("published", "[G2] LV 1.2V & HV 3.3V spec"),
+                "ihp-sg13cmos5l": cell("published", "[C5L] LV 1.2V & HV 3.3V spec"),
+                "gf180mcu": cell("published", "[MRG] EP targets, [EPS] and BSIM4 version comparison", devs=1),
+                "tr1um": cell("published", "[OS00] digitized I–V curves", devs=1),
             },
         ),
         dict(
             domain="Process Corners (SS / TT / FF / FS / SF)",
             cells={
-                "asap5": dict(status="derived", detail="8 checks: ss < slow-mix < tt < fast-mix < ff", devs=0),
-                "asap7": dict(status="derived", detail="8 checks: SS < TT < FF Idsat & Ioff ordering", devs=0),
-                "sky130": dict(status="published", detail="16 checks vs corner shifts (FS/SF transposed)", devs=4),
-                "ihp-sg13g2": dict(status="published", detail="20 checks vs MIN/MAX spec edges (#1259)", devs=1),
-                "ihp-sg13cmos5l": dict(status="published", detail="20 checks vs MIN/MAX spec edges (#1259)", devs=1),
-                "gf180mcu": dict(status="published", detail="20 checks vs slow/fast EP targets (±2%/10mV)", devs=0),
-                "tr1um": dict(status="gap", detail="GAP — corner models are not public upstream", devs=0),
+                "gt2n": cell("gap", "GAP — only TT is published"),
+                "asap5": cell("derived", "SS < slow-mix < TT < fast-mix < FF"),
+                "asap7": cell("derived", "SS < TT < FF Idsat & Ioff ordering"),
+                "sky130": cell("published", "Corner shifts (FS/SF transposed)", devs=4),
+                "ihp-sg13g2": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
+                "ihp-sg13cmos5l": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
+                "gf180mcu": cell("published", "Slow/fast EP targets (±2%/10mV)"),
+                "tr1um": cell("gap", "GAP — corner models are not public upstream"),
             },
         ),
         dict(
             domain="Pelgrom Mismatch (Monte Carlo 1/√WL)",
             cells={
-                "asap5": dict(status="gap", detail="GAP — 0 statistical params in predictive cards", devs=0),
-                "asap7": dict(status="gap", detail="GAP — 0 statistical params in predictive cards", devs=0),
-                "sky130": dict(status="derived", detail="90 checks across 5 1.8V FETs (published AVT: GAP)", devs=0),
-                "ihp-sg13g2": dict(status="derived", detail="60 checks across 4 LV/HV FETs (published AVT: GAP)", devs=0),
-                "ihp-sg13cmos5l": dict(status="derived", detail="60 checks across 4 LV/HV FETs (mm_ok=0 default)", devs=0),
-                "gf180mcu": dict(status="published", detail="82 checks: 6 fets_mm + 3.3V digitized plot fit", devs=2),
-                "tr1um": dict(status="gap", detail="GAP — Table I-1-2 Matching: none (0 terms)", devs=0),
+                "gt2n": cell("gap", "GAP — fixed Vt shifts, no statistical parameters"),
+                "asap5": cell("gap", "GAP — 0 statistical params in predictive cards"),
+                "asap7": cell("gap", "GAP — 0 statistical params in predictive cards"),
+                "sky130": cell("derived", "9 FETs from 1.8 to 5 V (published AVT: GAP)"),
+                "ihp-sg13g2": cell("derived", "LV/HV FETs, passives and HBT (resistor mismatch-off shifts)", devs=3),
+                "ihp-sg13cmos5l": cell("derived", "LV/HV FETs, resistors and MOS caps"),
+                "gf180mcu": cell("published", "6 fets_mm, 3.3 V digitized plot fit, BJTs and passives", devs=2),
+                "tr1um": cell("gap", "GAP — Table I-1-2 Matching: none (0 terms)"),
             },
         ),
         dict(
             domain="Thermal & 1/f Flicker Noise (.noise)",
             cells={
-                "asap5": dict(status="derived", detail="5 checks: Nyquist 4kT·gds & BSIM-CMG ef=1 (level: GAP)", devs=0),
-                "asap7": dict(status="derived", detail="5 checks: Nyquist 4kT·gds & BSIM-CMG ef=1 (level: GAP)", devs=0),
-                "sky130": dict(status="derived", detail="7 checks: 1,308-model scan + ef=0.84 (γ=2.05 DEV)", devs=2),
-                "ihp-sg13g2": dict(status="derived", detail="15 checks: fnto-norm γ & efo across 4 PSP cards", devs=1),
-                "ihp-sg13cmos5l": dict(status="derived", detail="15 checks: fnto-norm γ & efo across 4 PSP cards", devs=1),
-                "gf180mcu": dict(status="derived", detail="8 checks: 198-model scan + nFET/pFET γ=0.92/0.99, Nyquist=1.006/1.015, ef slopes 0.95/1.12", devs=0),
-                "tr1um": dict(status="derived", detail="6 checks: BSIM3v3 kf=0 (flicker=0; Nyquist=2/3 DEV)", devs=1),
+                "gt2n": cell("derived", "w31 LVT nFET: Nyquist ratio 0.526, ef=1, level GAP", devs=1),
+                "asap5": cell("derived", "Nyquist 4kT·gds & BSIM-CMG ef=1 (level: GAP)"),
+                "asap7": cell("derived", "Nyquist 4kT·gds & BSIM-CMG ef=1 (level: GAP)"),
+                "sky130": cell("derived", "nFET and pFET Nyquist, γ and flicker slopes (ef=0.84 and 1)", devs=3),
+                "ihp-sg13g2": cell("derived", "fnto-norm γ & efo across 4 PSP cards", devs=1),
+                "ihp-sg13cmos5l": cell("derived", "fnto-norm γ & efo across 4 PSP cards", devs=1),
+                "gf180mcu": cell("derived", "198-model scan + nFET/pFET γ=0.92/0.99, Nyquist=1.006/1.015, ef slopes 0.95/1.12"),
+                "tr1um": cell("derived", "BSIM3v3 kf=0 (flicker=0; Nyquist=2/3 DEV)", devs=1),
             },
         ),
         dict(
             domain="Passives, MIM Caps & TCR (−40..125 °C)",
             cells={
-                "asap5": dict(status="gap", detail="GAP — no passive device models in ASAP5", devs=0),
-                "asap7": dict(status="gap", detail="GAP — no passive device models in ASAP7", devs=0),
-                "sky130": dict(status="gap", detail="GAP — no published transistor/passive temp table", devs=0),
-                "ihp-sg13g2": dict(status="published", detail="15 checks: Rsil, Rppd, Rhigh + 1.5 fF/µm² MIM", devs=0),
-                "ihp-sg13cmos5l": dict(status="published", detail="12 checks: Rsil, Rppd, Rhigh TC1 & TC2 (no MIM)", devs=0),
-                "gf180mcu": dict(status="published", detail="18 checks: poly/metal TCR + MIM (#46 1.5fF DEV)", devs=1),
-                "tr1um": dict(status="gap", detail="GAP — R(T)/C(T) plotted only, no printed window", devs=0),
+                "gt2n": cell("gap", "GAP — no passive models in the TT device set"),
+                "asap5": cell("gap", "GAP — no passive device models in ASAP5"),
+                "asap7": cell("gap", "GAP — no passive device models in ASAP7"),
+                "sky130": cell("gap", "GAP — no published transistor/passive temp table"),
+                "ihp-sg13g2": cell("published", "Rsil, Rppd, Rhigh + 1.5 fF/µm² MIM"),
+                "ihp-sg13cmos5l": cell("published", "Rsil, Rppd, Rhigh TC1 & TC2 (no MIM)"),
+                "gf180mcu": cell("published", "poly/metal TCR + MIM (#46 1.5fF DEV)", devs=1),
+                "tr1um": cell("gap", "GAP — R(T)/C(T) plotted only, no printed window"),
             },
         ),
         dict(
             domain="RF SiGe HBT & Wafer Silicon vs Temp",
             cells={
-                "asap5": dict(status="gap", detail="GAP — predictive CMOS nanowire PDK (no silicon)", devs=0),
-                "asap7": dict(status="gap", detail="GAP — predictive FinFET PDK (no silicon)", devs=0),
-                "sky130": dict(status="gap", detail="GAP — no wafer MDM curves in open_pdks release", devs=0),
-                "ihp-sg13g2": dict(status="measured", detail="3 HBT (fT 353 GHz) + 24 IC-CAP 233–398 K checks", devs=6),
-                "ihp-sg13cmos5l": dict(status="gap", detail="GAP — pure CMOS variant (no HBT / MDM files)", devs=0),
-                "gf180mcu": dict(status="gap", detail="GAP — upstream regression CSV is model output", devs=0),
-                "tr1um": dict(status="published", detail="Table I-2-7 silicon points plotted as info", devs=0),
+                "gt2n": cell("gap", "GAP — predictive nanosheet PDK, no wafer data"),
+                "asap5": cell("gap", "GAP — predictive CMOS nanowire PDK (no silicon)"),
+                "asap7": cell("gap", "GAP — predictive FinFET PDK (no silicon)"),
+                "sky130": cell("gap", "GAP — no wafer MDM curves in open_pdks release"),
+                "ihp-sg13g2": cell("measured", "HBT (fT 353 GHz) + IC-CAP temperature shifts (233–398 K)", devs=6),
+                "ihp-sg13cmos5l": cell("gap", "GAP — pure CMOS variant (no HBT / MDM files)"),
+                "gf180mcu": cell("gap", "GAP — upstream regression CSV is model output"),
+                "tr1um": cell("published", "Table I-2-7 silicon points plotted as info"),
             },
         ),
         dict(
             domain="BEOL Interconnect & wire16 Elmore Delay",
             cells={
-                "asap5": dict(status="published", detail="64 checks: M1–M12 + V1–V12 (Rsh, C/L: GAP)", devs=0),
-                "asap7": dict(status="published", detail="48 checks: M1–M9 + V1–V8 (Rsh, C/L: GAP)", devs=0),
-                "sky130": dict(status="published", detail="44 checks: li1 + met1–5 + 45-entry cap matrices", devs=0),
-                "ihp-sg13g2": dict(status="published", detail="79 checks: M1–M5 + TM1–TM2 + ρ ≥ bulk Al bound", devs=0),
-                "ihp-sg13cmos5l": dict(status="published", detail="56 checks: M1–M4 + TM1 (2 spec `tbd` GAPs)", devs=0),
-                "gf180mcu": dict(status="published", detail="49 checks: M1–M5 + V1–V5 Rsh, TCR & via R", devs=0),
-                "tr1um": dict(status="published", detail="12 checks: M1–M2 + V1 geometry (Rsh, t, C: GAP)", devs=0),
+                "gt2n": cell("published", "GATE, M0–M13, RDL and V0–V13 (C/L and TCR: GAP)"),
+                "asap5": cell("published", "M1–M12 + V1–V12 (Rsh, C/L: GAP)"),
+                "asap7": cell("published", "M1–M9 + V1–V8 (Rsh, C/L: GAP)"),
+                "sky130": cell("published", "li1 + met1–5 + 45-entry cap matrices"),
+                "ihp-sg13g2": cell("published", "M1–M5 + TM1–TM2 + ρ ≥ bulk Al bound"),
+                "ihp-sg13cmos5l": cell("published", "M1–M4 + TM1 (2 spec `tbd` GAPs)"),
+                "gf180mcu": cell("published", "M1–M5 + V1–V5 Rsh, TCR & via R"),
+                "tr1um": cell("published", "M1–M2 + V1 geometry (Rsh, t, C: GAP)"),
             },
         ),
     ]
@@ -991,7 +1084,7 @@ def load_ci_audit(ci_dir):
 
 
 def load_beol_tables(repo_root):
-    """Parse pdks/<pdk>/interconnect.csv for all 7 PDKs preserving explicit GAPs."""
+    """Parse pdks/<pdk>/interconnect.csv preserving explicit GAPs."""
     beol = {}
     for p in PDK_META:
         pid = p["id"]
@@ -1038,11 +1131,8 @@ def load_beol_tables(repo_root):
         metals, vias = [], []
         for lay in layer_order:
             qmap = by_layer[lay]
-            is_via = (
-                "r_via" in qmap
-                or "height" in qmap
-                or lay.lower().startswith(("v", "tv", "mcon"))
-            )
+            # GT2N reports height for conductors, too.
+            is_via = "r_via" in qmap or lay.lower().startswith(("v", "tv", "mcon"))
             entry = dict(layer=lay, quantities=qmap)
             if is_via:
                 vias.append(entry)
@@ -1058,10 +1148,12 @@ def load_beol_tables(repo_root):
     return beol
 
 
-def render_readme_svg(devices, hbt, total_checks, total_devs):
+def render_readme_svg(data):
     """Render a nocturnal 2-panel dark-mode SVG for README.md directly from real ngspice sweeps."""
+    meta = data["meta"]
     # Representative NMOS per PDK for the cross-PDK plot
     picks = [
+        ("gt2n:gt2_w31_lvt_nmos", "2nm GT2N", "#ff7387", "2.4"),
         ("asap5:nmos_rvt", "5nm ASAP5", "#ffa028", "2.4"),
         ("asap7:nmos_rvt", "7nm ASAP7", "#ffbe5c", "2.1"),
         ("ihp-sg13g2:sg13_lv_nmos", "130nm SG13G2", "#3ee0e8", "2.2"),
@@ -1070,17 +1162,21 @@ def render_readme_svg(devices, hbt, total_checks, total_devs):
         ("gf180mcu:nfet_03v3", "180nm GF180", "#c6cdd6", "1.9"),
         ("tr1um:NMOS", "1µm TR-1um", "#8d97a5", "1.9"),
     ]
-    dev_map = {d["id"]: d for d in devices}
+    dev_map = {d["id"]: d for d in data["devices"]}
+    if {dev_map[did]["pdk"] for did, *_ in picks} != {p["id"] for p in data["pdks"]}:
+        raise SystemExit("README figure needs a representative device for every PDK")
 
-    W, H = 960, 384
-    # Panel 1: Subthreshold & Saturation Id/Weff vs Normalized Gate Drive |Vgs|/VDD (all 7 nodes 0..1)
+    W, H = 960, 406
+    # Panel 1: Subthreshold & Saturation Id/Weff vs Normalized Gate Drive |Vgs|/VDD
     p1 = dict(x0=68, y0=64, w=384, h=252)
     # Panel 2: Analog gm/Id Frontier: fT (log GHz) vs gm/Id (V^-1) + 353 GHz HBT marker
     p2 = dict(x0=534, y0=64, w=392, h=252)
 
     lines = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
-        f'aria-label="7-PDK ngspice subthreshold I-V and gm/Id transit-frequency curves (5 nm to 1 um)">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
+            f'aria-label="{meta["pdk_count"]}-PDK ngspice subthreshold I-V and gm/Id transit-frequency curves ({meta["node_span"]})">'
+        ),
         "<defs>",
         '  <filter id="glow-orange" x="-20%" y="-20%" width="140%" height="140%">',
         '    <feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>',
@@ -1092,8 +1188,11 @@ def render_readme_svg(devices, hbt, total_checks, total_devs):
         f'<rect width="{W}" height="{H}" rx="6" fill="#0b0e13" stroke="#232a36" stroke-width="1.5"/>',
         f'<rect x="14" y="12" width="{W - 28}" height="32" rx="3" fill="#161b24" stroke="#232a36" stroke-width="1"/>',
         '<text x="26" y="32" fill="#ffa028" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700" letter-spacing="1.4">2AM LOGIC // PDKS</text>',
-        '<text x="192" y="32" fill="#8d97a5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">'
-        f'NGSPICE 47 + OSDI · 7 OPEN PDKS (5 nm – 1 µm) · {total_checks}/{total_checks} CHECKS + {total_devs} DEV</text>',
+        (
+            '<text x="192" y="32" fill="#8d97a5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">'
+            f'NGSPICE {meta["ngspice_version"]} + OSDI · {meta["pdk_count"]} OPEN PDKS ({meta["node_span"]}) · '
+            f'{meta["total_passed_checks"]}/{meta["total_checks"]} CHECKS + {meta["total_known_deviations"]} DEV</text>'
+        ),
         '<text x="932" y="32" text-anchor="end" fill="#3ee0e8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">pdks.2amlogic.com →</text>',
     ]
 
@@ -1174,21 +1273,21 @@ def render_readme_svg(devices, hbt, total_checks, total_devs):
             lines.append(f'<polyline fill="none" stroke="{color}" stroke-width="{sw}"{dash}{filt} points="{" ".join(pts2)}"/>')
 
     # Add IHP SG13G2 npn13G2 353 GHz HBT peak callout on Panel 2
-    peak_ft = hbt["spec_checks"]["peak_ft_ghz"]
+    peak_ft = data["hbt"]["spec_checks"]["peak_ft_ghz"]
     hx, hy = map_p2(27.5, peak_ft)
     lines.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="4.2" fill="#0b0e13" stroke="#3ee0e8" stroke-width="2" filter="url(#glow-cyan)"/>')
-    lines.append(f'<text x="{hx - 8:.1f}" y="{hy + 3:.1f}" text-anchor="end" fill="#3ee0e8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">SG13G2 npn13G2 HBT · {peak_ft:.0f} GHz fT</text>')
+    lines.append(f'<path d="M{hx:.1f},{hy + 6:.1f} v35 h-6" fill="none" stroke="#3ee0e8" stroke-width="0.8"/>')
+    lines.append(f'<text x="{hx - 10:.1f}" y="{hy + 44:.1f}" text-anchor="end" fill="#3ee0e8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9.5" font-weight="700">SG13G2 npn13G2 HBT · {peak_ft:.0f} GHz fT</text>')
 
     # Bottom legend strip
-    ly = 366
-    lx = 24
-    lines.append(f'<rect x="14" y="350" width="{W - 28}" height="24" rx="3" fill="#161b24" stroke="#232a36" stroke-width="1"/>')
+    lines.append(f'<rect x="14" y="350" width="{W - 28}" height="46" rx="3" fill="#161b24" stroke="#232a36" stroke-width="1"/>')
     for idx, (did, lbl, color, _) in enumerate(picks):
         d = dev_map[did]
         ss_val = d["metrics"]["ss_mv_dec"]
-        cx = lx + idx * 132
+        ly = 367 + (idx // 4) * 20
+        cx = 42 + (idx % 4) * 230
         lines.append(f'<line x1="{cx}" y1="{ly - 4}" x2="{cx + 14}" y2="{ly - 4}" stroke="{color}" stroke-width="2.4"/>')
-        lines.append(f'<text x="{cx + 18}" y="{ly}" fill="#c6cdd6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">{lbl} ({ss_val:.0f}mV/d)</text>')
+        lines.append(f'<text x="{cx + 20}" y="{ly}" fill="#c6cdd6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">{lbl} ({ss_val:.0f} mV/dec)</text>')
 
     lines.append("</svg>\n")
     return "\n".join(lines)
@@ -1265,29 +1364,90 @@ def stamp_cache_bust_hashes(repo_root):
     return changed
 
 
+def node_span(pdks):
+    ordered = sorted(pdks, key=lambda p: p["node_nm"])
+    return f"{ordered[0]['node_label']} – {ordered[-1]['node_label']}"
+
+
+def check_site_counts(repo_root, data):
+    """Cross-check the site against pdks/, the README and the audit rows."""
+    pdk_dir = os.path.join(repo_root, "pdks")
+    pdks, meta, audit = data["pdks"], data["meta"], data["audit"]
+    readme = os.path.join(repo_root, "README.md")
+    headline, rows, problems = readme_counts.read(readme)
+    if problems:
+        raise SystemExit("\n".join(problems))
+    # Each list must independently have exactly one row per pdks/ directory.
+    for source, entries in (("site", [{"pdk": p["id"]} for p in pdks]), ("README.md", rows)):
+        ok, message = readme_counts.check_table(entries, pdk_dir)
+        if not ok:
+            raise SystemExit(f"{source}: {message}")
+
+    table = {r["pdk"]: r["counts"] for r in rows}
+    receipts = Counter(d["pdk"] for d in audit["deviations"])
+    for idx, pdk in enumerate(pdks):
+        pid, c = pdk["id"], pdk["checks"]
+        counts = c["passed"], c["total"], c["known_deviations"]
+        if counts != table[pid]:
+            raise SystemExit(
+                f"{pid}: README.md says {readme_counts.show(table[pid])}, site says {readme_counts.show(counts)}"
+            )
+        ledger = [r for r in audit["checks"] if r[0] == idx]
+        kinds = Counter(r[2] for r in ledger)
+        checks = [r for r in ledger if r[2] != "known-deviation"]
+        if counts != (sum(r[7] for r in checks), len(checks), kinds["known-deviation"]):
+            raise SystemExit(f"{pid}: audit rows disagree with site counts {counts}")
+        for kind in ("published", "derived", "bound", "measured"):
+            if c[kind] != kinds[kind]:
+                raise SystemExit(f"{pid}: {c[kind]} {kind} checks but {kinds[kind]} in audit")
+        badges = sum(row["cells"][pid]["devs"] for row in audit["domain_matrix"])
+        if receipts[pid] != c["known_deviations"] or badges != c["known_deviations"]:
+            raise SystemExit(f"{pid}: {receipts[pid]} receipts, {badges} badges, {c['known_deviations']} deviations")
+
+    ok, message = readme_counts.check_headline(headline, rows, readme)
+    if not ok:
+        raise SystemExit(message)
+    totals = {
+        "pdk_count": len(pdks),
+        "node_span": node_span(pdks),
+        "device_count": len(data["devices"]) + 1,
+        "total_passed_checks": sum(c[0] for c in table.values()),
+        "total_checks": headline[0],
+        "total_known_deviations": headline[1],
+    }
+    for key, value in totals.items():
+        if meta[key] != value:
+            raise SystemExit(f"meta.{key}: site says {meta[key]}, expected {value}")
+    if len(audit["checks"]) != sum(headline) or len(audit["deviations"]) != headline[1]:
+        raise SystemExit("audit row counts disagree with README.md")
+    if not re.fullmatch("[0-9a-f]{40}", meta.get("ci_commit", "")) or not meta.get("ci_run_id"):
+        raise SystemExit("missing CI commit or run ID")
+
+
 def validate_site(repo_root):
     """Validate site/data/pdk_instrument.json, SVG asset, and HTML cache-busting hashes."""
     json_path = os.path.join(repo_root, "site", "data", "pdk_instrument.json")
-    svg_path = os.path.join(repo_root, "site", "assets", "subthreshold-7pdk.svg")
+    svg_path = os.path.join(repo_root, "site", "assets", "subthreshold.svg")
 
     for p in (json_path, svg_path):
         if not os.path.exists(p):
             raise SystemExit(f"missing required artifact: {p}")
 
-    raw_json = open(json_path).read()
+    with open(json_path) as f:
+        raw_json = f.read()
     size_kb = len(raw_json.encode("utf-8")) / 1024.0
-    if not (120.0 <= size_kb <= 360.0):
-        raise SystemExit(f"pdk_instrument.json size {size_kb:.1f} KB outside expected 120..360 KB budget")
-
-    # Guard against accidental upstream model-card leakage
-    if re.search(r"(?i)^\s*\.model\s+\S+\s+(nmos|pmos|bsimcmg|psp)", raw_json, re.M):
-        raise SystemExit("pdk_instrument.json contains raw .model card text (forbidden)")
-
     data = json.loads(raw_json)
-    assert len(data["pdks"]) == 7, "expected 7 PDKs"
+    # A card (including BSIM-CMG 111's bsimcmg_va) would be inside a JSON
+    # string, where newlines are escaped. Reject the directive for any model.
+    if re.search(r"\.model\b", json.dumps(data), re.IGNORECASE):
+        raise SystemExit("pdk_instrument.json contains raw .model card text (forbidden)")
+    check_site_counts(repo_root, data)
+    # Includes the full audit ledger and GT2N's per-quantity BEOL citations.
+    if not (120.0 <= size_kb <= 512.0):
+        raise SystemExit(f"pdk_instrument.json size {size_kb:.1f} KB outside expected 120..512 KB budget")
+
     assert len(data["devices"]) >= 20, "expected >= 20 characterized MOS devices"
     assert data["hbt"]["spec_checks"]["peak_ft_ghz"] >= 300.0, "expected HBT peak fT >= 300 GHz"
-    assert data["meta"]["total_known_deviations"] == len(data["audit"]["deviations"])
 
     # Verify every BEOL gap in pdks/<pdk>/interconnect.csv stays an explicit gap (never estimated)
     for p in data["pdks"]:
@@ -1300,16 +1460,37 @@ def validate_site(repo_root):
             for lay_obj in data["beol"][pid][group]:
                 for qk, qv in lay_obj["quantities"].items():
                     if qv["status"] == "gap":
-                        assert qv["value"] is None, f"{pid} {lay_obj['layer']}.{qk} gap must have null value"
+                        if qv["value"] is not None or qv["value_nm"] is not None:
+                            raise SystemExit(f"{pid} {lay_obj['layer']}.{qk} gap must have null value")
                         json_gaps.add((lay_obj["layer"], qk))
         if csv_gaps != json_gaps:
             raise SystemExit(f"{pid}: BEOL gap set mismatch: csv={len(csv_gaps)} vs json={len(json_gaps)}")
 
-    # Verify SVG is well-formed XML
+    # The README figure and static descriptions must match the same data.
     import xml.etree.ElementTree as ET
-    ET.fromstring(open(svg_path).read())
 
-    # If site/index.html exists, verify ?v=<sha256> cache-busting hashes match styles.css, app.js, and pdk_instrument.json
+    with open(svg_path) as f:
+        svg = f.read()
+    ET.fromstring(svg)
+    if svg != render_readme_svg(data):
+        raise SystemExit("stale README figure (run with --rerender-svg)")
+    meta = data["meta"]
+    with open(os.path.join(repo_root, "README.md")) as f:
+        readme = f.read()
+    if (
+        f"{meta['total_checks']:,}-Check Audit Matrix" not in readme
+        or f"![{meta['pdk_count']}-PDK " not in readme
+        or "](site/assets/subthreshold.svg)" not in readme
+    ):
+        raise SystemExit("README.md instrument count or figure link is stale")
+    summary = (
+        f"{meta['pdk_count']} open PDKs ({meta['node_span']}), "
+        f"{meta['total_checks']:,} cited checks and {meta['total_known_deviations']} known deviations"
+    )
+    with open(os.path.join(repo_root, "site", "index.html")) as f:
+        if summary not in f.read():
+            raise SystemExit(f"site/index.html description should include {summary!r}")
+
     check_cache_bust_hashes(repo_root)
 
     print(
@@ -1321,10 +1502,12 @@ def validate_site(repo_root):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--prefix", help="Bootstrapped PDK prefix containing tools/ngspice and all 7 PDKs")
+    ap.add_argument("--prefix", help="Bootstrapped PDK prefix containing tools/ngspice and all PDKs")
     ap.add_argument("--ci-dir", help="Directory containing sanity-<pdk>-*/sanity-results.json artifacts")
+    ap.add_argument("--ci-run", type=int, help="GitHub Actions run ID for the artifacts")
+    ap.add_argument("--ci-commit", help="Full commit SHA tested by that run")
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "site", "data", "pdk_instrument.json"))
-    ap.add_argument("--svg", default=os.path.join(REPO_ROOT, "site", "assets", "subthreshold-7pdk.svg"))
+    ap.add_argument("--svg", default=os.path.join(REPO_ROOT, "site", "assets", "subthreshold.svg"))
     ap.add_argument("--validate-only", action="store_true", help="Validate committed site artifacts without running ngspice")
     ap.add_argument("--fix-hashes", action="store_true", help="Rewrite the ?v= cache-bust tokens in site/index.html to the assets on disk, then validate")
     ap.add_argument("--rerender-svg", action="store_true", help="Re-render SVG from existing pdk_instrument.json and validate")
@@ -1343,13 +1526,11 @@ def main():
         return 0
 
     if args.rerender_svg:
-        data = json.load(open(args.out))
+        with open(args.out) as f:
+            data = json.load(f)
         os.makedirs(os.path.dirname(args.svg), exist_ok=True)
         with open(args.svg, "w") as f:
-            f.write(render_readme_svg(
-                data["devices"], data["hbt"],
-                data["meta"]["total_checks"], data["meta"]["total_known_deviations"],
-            ))
+            f.write(render_readme_svg(data))
         validate_site(REPO_ROOT)
         return 0
 
@@ -1357,16 +1538,16 @@ def main():
         validate_site(REPO_ROOT)
         return 0
 
-    if not args.prefix or not args.ci_dir:
-        raise SystemExit("--prefix and --ci-dir are required unless --validate-only is passed")
+    if not args.prefix or not args.ci_dir or not args.ci_run or not args.ci_commit:
+        ap.error("regeneration requires --prefix, --ci-dir, --ci-run and --ci-commit")
 
     prefix = os.path.abspath(os.path.expanduser(args.prefix))
     ng = os.path.join(prefix, "tools", "ngspice", "bin", "ngspice")
     if not os.path.exists(ng):
         raise SystemExit(f"ngspice binary not found at {ng}")
 
-    print("1/4 Sweeping 26 MOS devices across 7 PDKs (DC Id-Vg, Id-Vd, 10 MHz 2-port .ac Y-params)...")
     specs = build_device_specs(prefix)
+    print(f"1/4 Sweeping {len(specs)} MOS devices across {len(PDK_META)} PDKs (DC Id-Vg, Id-Vd, 10 MHz 2-port .ac Y-params)...")
     devices = []
     for sp in specs:
         d = sweep_mos_device(ng, sp)
@@ -1407,10 +1588,12 @@ def main():
             instrument="2AM LOGIC // pdks",
             ngspice_version="47",
             openvaf_version="v24.0.2mob",
-            bsimcmg_version="107.0.0",
+            bsimcmg_version=["107.0.0", "111.2.1"],
+            ci_run_id=args.ci_run,
+            ci_commit=args.ci_commit,
             pdk_count=len(pdks_out),
             device_count=len(devices) + 1,
-            node_span="5 nm – 1 µm",
+            node_span=node_span(pdks_out),
             total_passed_checks=total_passed,
             total_checks=total_checks,
             total_known_deviations=total_devs,
@@ -1433,9 +1616,9 @@ def main():
     with open(args.out, "w") as f:
         json.dump(payload, f, separators=(",", ":"))
 
-    print("4/4 Rendering dark-mode 7-PDK vector SVG for README.md...")
+    print("4/4 Rendering dark-mode vector SVG for README.md...")
     os.makedirs(os.path.dirname(args.svg), exist_ok=True)
-    svg_text = render_readme_svg(devices, hbt, total_checks, total_devs)
+    svg_text = render_readme_svg(payload)
     with open(args.svg, "w") as f:
         f.write(svg_text)
 

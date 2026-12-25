@@ -7,7 +7,7 @@ on demand, and verified across **1,635 cited device, corner, mismatch, noise
 and interconnect checks** (plus 30 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,089-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,635-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -15,7 +15,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 . ~/pdks/env.sh && ngspice -b ~/pdks/sky130/ngspice/example.sp
 ```
 
-[![7-PDK ngspice subthreshold I-V and gm/Id transit-frequency curves](site/assets/subthreshold-7pdk.svg)](https://pdks.2amlogic.com)
+[![8-PDK ngspice subthreshold I-V and gm/Id transit-frequency curves](site/assets/subthreshold.svg)](https://pdks.2amlogic.com)
 
 | `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
 |---|---|---|---|---|---|---|
@@ -777,7 +777,7 @@ scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads 
 scripts/check-platform.sh  checks the Linux arm64 and unknown-platform refusals of bootstrap.sh and check-bsimcmg111.sh
 scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
 scripts/check-readme-counts.py  holds the README's check counts to its table and to the sanity results
-scripts/test_build_site_data.py  unittest cases for the site/ cache-bust hash gate and --fix-hashes
+scripts/test_build_site_data.py  unittest cases for the site data, cache-bust hash gate and --fix-hashes
 site/                     static web instrument (https://pdks.2amlogic.com)
 .github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check and the README count check on Linux; on Linux arm64, sky130, gf180mcu and tr1um and the refusal check
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
