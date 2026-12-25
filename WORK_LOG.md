@@ -11,6 +11,15 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-25
+
+- **PR #204**: Check the README's check counts against its table and the sanity results in CI
+- **PR #208**: Remove six unread fields from the web instrument data
+- **PR #209**: Fix stale site cache-bust hashes and add --fix-hashes to build_site_data.py
+- **Issue #203** (closed): Check the README's per-PDK and headline check counts against the sanity results in CI
+- **Issue #205** (closed): Remove six fields from the web instrument data that the page never reads
+- **Issue #207** (closed): site CI gate fails on main: stale cache-bust hash for styles.css in site/index.html
+
 ### 2026-12-22
 
 - **PR #197**: Bump Repo Skills 0.29.20 -> 0.29.29
