@@ -105,9 +105,11 @@ access to the ISCAS paper or on upstream data. See
 - **Pin refreshes** (ngspice, OpenVAF-reloaded, each PDK). Question first:
   does the newer release change any checked value? A pin change means a new
   checksum file and a full sanity re-run (`CLAUDE.md`).
-- **Linux arm64 and macOS x86_64.** The README says there is no Linux arm64
-  build of OpenVAF-reloaded and that macOS x86_64 is untested. Question first:
-  has upstream published an arm64 build, and is there a runner to test on?
+- **OSDI PDKs on Linux arm64, and macOS x86_64.** `sky130`, `gf180mcu` and
+  `tr1um` run on Linux arm64; `gt2n`, `asap7`, `asap5` and the two IHP PDKs do
+  not, for lack of an OpenVAF-reloaded build. macOS x86_64 is untested.
+  Question first: has upstream published an arm64 build, and is there a macOS
+  x86_64 runner to test on?
 - **More PDKs.** "Considered and not included" in the README gives the reason
   for each one left out. Question first: has that reason changed, and does
   the PDK publish values to check against?

@@ -44,6 +44,7 @@ done
 die() { printf 'check-bsimcmg111: %s\n' "$*" >&2; exit 1; }
 
 prefix_paths "$prefix"
+openvaf_available || die "OpenVAF-reloaded has no Linux arm64 build, so the BSIM-CMG 111 OSDI cannot be built here"
 [ -z "$jobs" ] || JOBS=$jobs
 PREREQS=$install_prereqs
 NEED_OPENVAF=1

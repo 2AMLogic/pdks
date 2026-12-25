@@ -20,6 +20,10 @@
 #   --skip-sanity       Don't run the sanity checks at the end.
 #   -h, --help          Show this help.
 #
+# On Linux arm64 only the PDKs that need no OpenVAF-reloaded run (there is no
+# build of it for that platform); selecting any other stops the run before
+# anything is fetched or created.
+#
 # Layout under the prefix:
 #   tools/ngspice-<ver>/        ngspice, built with OSDI (tools/ngspice -> it)
 #   tools/openvaf-r-<ver>/      OpenVAF-reloaded (only if a PDK needs OSDI)
@@ -95,8 +99,12 @@ case "$OS/$ARCH" in
   Darwin/arm64) PLAT=macos_aarch64 ;;
   Darwin/x86_64) PLAT=macos_x86_64 ;;
   Linux/x86_64) PLAT=linux_x86_64 ;;
-  *) die "unsupported platform $OS/$ARCH (OpenVAF-reloaded publishes Linux x86_64 and macOS)" ;;
+  Linux/aarch64) PLAT=linux_aarch64 ;;
+  *) die "unsupported platform $OS/$ARCH (supported: macOS, Linux x86_64, and Linux arm64 for the PDKs that need no OpenVAF-reloaded)" ;;
 esac
+# OpenVAF-reloaded publishes no Linux arm64 build, so tools/versions.lock has
+# no checksum for one.
+openvaf_available() { [ "$PLAT" != linux_aarch64 ]; }
 if [ -z "$JOBS" ]; then
   JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
 fi
@@ -214,6 +222,18 @@ for p in $PDKS; do
 done
 [ "$NEED_OPENVAF" = 1 ] && GUARD_DIRS+=("$TOOLS/openvaf-r-$OPENVAF_VERSION")
 
+# pdks_by_openvaf 0|1 PDK...: those of the PDKs whose setup.sh needs (1) or
+# does not need (0) OpenVAF-reloaded, comma-separated. Each setup.sh is read in
+# a subshell, so nothing it sets leaks into the run.
+pdks_by_openvaf() {
+  local want=$1 p out=""; shift
+  for p in "$@"; do
+    # shellcheck source=/dev/null
+    if (NEED_OPENVAF=0; . "$REPO/pdks/$p/setup.sh"; [ "$NEED_OPENVAF" = "$want" ]); then out="$out, $p"; fi
+  done
+  printf '%s' "${out#, }"
+}
+
 # --- prerequisites ------------------------------------------------------------
 
 prereqs() {
@@ -242,15 +262,18 @@ prereqs() {
     fi
     die "missing: ${missing[*]}. Install the Xcode Command Line Tools (xcode-select --install; bison and flex ship with them), and zstd (brew install zstd) for sky130"
   fi
+  local pkgs="build-essential bison flex curl git python3 zstd"
+  [ "$NEED_OPENVAF" = 1 ] && pkgs="$pkgs libllvm18"
   if [ "$PREREQS" = 1 ] && command -v apt-get >/dev/null 2>&1; then
     local sudo=""
     [ "$(id -u)" = 0 ] || sudo="sudo"
     log "Installing system packages with apt-get (missing: ${missing[*]})"
     $sudo apt-get update -qq
-    $sudo apt-get install -y -qq build-essential bison flex curl git python3 zstd libllvm18
+    # shellcheck disable=SC2086
+    $sudo apt-get install -y -qq $pkgs
     return
   fi
-  die "missing: ${missing[*]}. On Debian/Ubuntu: apt-get install build-essential bison flex curl git python3 zstd libllvm18"
+  die "missing: ${missing[*]}. On Debian/Ubuntu: apt-get install $pkgs"
 }
 
 # --- ngspice --------------------------------------------------------------------
@@ -338,6 +361,11 @@ write_env() {
 # --- main ----------------------------------------------------------------------------
 
 if ! sourced; then
+  # Refuse before anything is created or fetched. No subset is installed.
+  if [ "$NEED_OPENVAF" = 1 ] && ! openvaf_available; then
+    # shellcheck disable=SC2086
+    die "OpenVAF-reloaded has no Linux arm64 build. Cannot run here: $(pdks_by_openvaf 1 $PDKS). PDKs that run on Linux arm64: $(pdks_by_openvaf 0 $ALL_PDKS)."
+  fi
   for d in "${GUARD_DIRS[@]}"; do
     if [ -e "$d" ] && [ ! -f "$d/.bootstrap-stamp" ]; then
       die "$d exists and was not created by bootstrap.sh; move it aside or choose another --prefix"

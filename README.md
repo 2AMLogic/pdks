@@ -36,7 +36,8 @@ sanity suite is the slowest (~2 minutes). Re-runs skip finished steps; pass
 `--prefix DIR` to choose an install root (default `~/pdks`).
 
 You need the Xcode Command Line Tools on macOS, or `build-essential bison
-flex curl git python3 libllvm18` on Debian/Ubuntu, plus `zstd` for SKY130.
+flex curl git python3` on Debian/Ubuntu, plus `libllvm18` for the OSDI-based
+PDKs (`gt2n`, `asap7`, `asap5`, `ihp-*`) and `zstd` for SKY130.
 Bootstrap installs what it can with apt-get or Homebrew (`--no-prereqs` to
 skip).
 
@@ -730,11 +731,13 @@ Nothing else upstream is committed here: bootstrap downloads it. Notices:
   FETs against one measured die (see "Temperature"). No other PDK's
   transistors are checked away from nominal temperature. TR-1um has only
   a typical corner.
-- Platforms: tested on macOS arm64 and Linux x86_64 (Ubuntu 24.04).
+- Platforms: tested on macOS arm64 and Linux x86_64 (Ubuntu 24.04), and on
+  Linux arm64 (Ubuntu 24.04) for `sky130`, `gf180mcu` and `tr1um` only.
   macOS x86_64 should work, since OpenVAF-reloaded publishes a build, but
-  it is untested. There is no Linux arm64 build of OpenVAF-reloaded, which
-  the OSDI-based PDKs (`gt2n`, `asap7`, `asap5`, `ihp-*`) need, and `bootstrap.sh`
-  stops on that platform for every PDK.
+  it is untested. There is no Linux arm64 build of OpenVAF-reloaded, so the
+  OSDI-based PDKs (`gt2n`, `asap7`, `asap5`, `ihp-sg13g2`, `ihp-sg13cmos5l`)
+  do not run on Linux arm64: `bootstrap.sh` stops before fetching anything if
+  the selection includes one of them (`--pdk all` does).
 
 ## Considered and not included
 
