@@ -13,6 +13,10 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-25
 
+- **PR #215**: fix(site): include GT2N and validate audit counts against the repository
+- **PR #213**: Remove the unreferenced site/favicon.svg (#211)
+- **Issue #202** (closed): Add GT2N and current check counts to the web instrument data, and make its validator catch a stale PDK set
+- **Issue #211** (closed): Remove the unreferenced site/favicon.svg left over from the earlier page design
 - **PR #210**: Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64
 - **Issue #201** (closed): Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64, which need no OpenVAF
 - **PR #204**: Check the README's check counts against its table and the sanity results in CI
