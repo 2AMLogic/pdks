@@ -18,6 +18,7 @@ Strict provenance & licensing guardrails (CLAUDE.md):
 Usage:
   python3 scripts/build_site_data.py --prefix /path/to/bootstrapped/pdks --ci-dir /path/to/ci-artifacts
   python3 scripts/build_site_data.py --validate-only
+  python3 scripts/build_site_data.py --fix-hashes
 """
 
 import argparse
@@ -35,6 +36,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "sanity"))
 
 from common import at, read_xy, ss_decade, ss_min, vt_cc, vt_max_gm  # noqa: E402
+
+CACHE_BUSTED_ASSETS = [
+    ("styles.css", ("site", "styles.css")),
+    ("app.js", ("site", "app.js")),
+    ("data/pdk_instrument.json", ("site", "data", "pdk_instrument.json")),
+]
 
 
 def qfloat(val, sig=4):
@@ -1204,13 +1211,81 @@ def render_readme_svg(devices, hbt, total_checks, total_devs):
     return "\n".join(lines)
 
 
+def cache_bust_hashes(repo_root):
+    """Return [(name, path, digest)] for every asset site/index.html cache-busts.
+
+    CACHE_BUSTED_ASSETS pairs the name as the HTML references it with the file
+    it resolves to under repo_root. digest is the first 12 hex characters of
+    that file's SHA-256, i.e. the exact value the HTML must carry as
+    ``<name>?v=<digest>``.
+    """
+    out = []
+    for name, rel in CACHE_BUSTED_ASSETS:
+        path = os.path.join(repo_root, *rel)
+        if not os.path.exists(path):
+            raise SystemExit(f"missing {path}")
+        with open(path, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()[:12]
+        out.append((name, path, digest))
+    return out
+
+
+def check_cache_bust_hashes(repo_root):
+    """Fail unless site/index.html references each cache-busted asset as <name>?v=<digest>.
+
+    Every stale reference is named in the one error, so the log shows the whole
+    set rather than only the first mismatch.
+    """
+    html_path = os.path.join(repo_root, "site", "index.html")
+    if not os.path.exists(html_path):
+        return
+    with open(html_path) as f:
+        html = f.read()
+    stale = [
+        f"{name}?v={digest}"
+        for name, _path, digest in cache_bust_hashes(repo_root)
+        if f"{name}?v={digest}" not in html
+    ]
+    if stale:
+        raise SystemExit(
+            "site/index.html missing cache-busted reference "
+            + ", ".join(f"'{ref}'" for ref in stale)
+            + " (run: python3 scripts/build_site_data.py --fix-hashes)"
+        )
+
+
+def stamp_cache_bust_hashes(repo_root):
+    """Rewrite the ?v= token of every cache-busted asset in site/index.html to its current digest.
+
+    Returns [(name, old, new)], one entry per reference that moved; nothing is
+    written when every reference is already current. A reference the HTML does
+    not carry at all is left for check_cache_bust_hashes() to report, never
+    invented here. Only the exact ``<name>?v=`` token is rewritten: a longer
+    name sharing the suffix ("mystyles.css") is left alone, and the old value
+    runs to the closing quote.
+    """
+    html_path = os.path.join(repo_root, "site", "index.html")
+    if not os.path.exists(html_path):
+        return []
+    with open(html_path) as f:
+        html = f.read()
+    stamped, changed = html, []
+    for name, _path, digest in cache_bust_hashes(repo_root):
+        pattern = rf"(?<![\w.-])({re.escape(name)}\?v=)([^\"'\s<>]*)"
+        for m in re.finditer(pattern, stamped):
+            if m.group(2) != digest:
+                changed.append((name, m.group(2), digest))
+        stamped = re.sub(pattern, rf"\g<1>{digest}", stamped)
+    if stamped != html:
+        with open(html_path, "w") as f:
+            f.write(stamped)
+    return changed
+
+
 def validate_site(repo_root):
     """Validate site/data/pdk_instrument.json, SVG asset, and HTML cache-busting hashes."""
     json_path = os.path.join(repo_root, "site", "data", "pdk_instrument.json")
     svg_path = os.path.join(repo_root, "site", "assets", "subthreshold-7pdk.svg")
-    html_path = os.path.join(repo_root, "site", "index.html")
-    css_path = os.path.join(repo_root, "site", "styles.css")
-    js_path = os.path.join(repo_root, "site", "app.js")
 
     for p in (json_path, svg_path):
         if not os.path.exists(p):
@@ -1252,19 +1327,7 @@ def validate_site(repo_root):
     ET.fromstring(open(svg_path).read())
 
     # If site/index.html exists, verify ?v=<sha256> cache-busting hashes match styles.css, app.js, and pdk_instrument.json
-    if os.path.exists(html_path):
-        html = open(html_path).read()
-        for asset_name, asset_path in [
-            ("styles.css", css_path),
-            ("app.js", js_path),
-            ("data/pdk_instrument.json", json_path),
-        ]:
-            if not os.path.exists(asset_path):
-                raise SystemExit(f"missing {asset_path}")
-            digest = hashlib.sha256(open(asset_path, "rb").read()).hexdigest()[:12]
-            expected_ref = f"{asset_name}?v={digest}"
-            if expected_ref not in html:
-                raise SystemExit(f"site/index.html missing cache-busted reference '{expected_ref}'")
+    check_cache_bust_hashes(repo_root)
 
     print(
         f"VALIDATED: {len(data['pdks'])} PDKs, {len(data['devices'])} MOS devices + npn13G2 HBT, "
@@ -1280,8 +1343,21 @@ def main():
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "site", "data", "pdk_instrument.json"))
     ap.add_argument("--svg", default=os.path.join(REPO_ROOT, "site", "assets", "subthreshold-7pdk.svg"))
     ap.add_argument("--validate-only", action="store_true", help="Validate committed site artifacts without running ngspice")
+    ap.add_argument("--fix-hashes", action="store_true", help="Rewrite the ?v= cache-bust tokens in site/index.html to the assets on disk, then validate")
     ap.add_argument("--rerender-svg", action="store_true", help="Re-render SVG from existing pdk_instrument.json and validate")
     args = ap.parse_args()
+
+    if args.fix_hashes and (args.validate_only or args.rerender_svg):
+        raise SystemExit("--fix-hashes cannot be combined with --validate-only or --rerender-svg")
+
+    if args.fix_hashes:
+        changed = stamp_cache_bust_hashes(REPO_ROOT)
+        for name, old, new in changed:
+            print(f"STAMPED: site/index.html {name}?v={old} -> {new}")
+        if not changed:
+            print("site/index.html cache-bust hashes already current")
+        validate_site(REPO_ROOT)
+        return 0
 
     if args.rerender_svg:
         data = json.load(open(args.out))
@@ -1380,6 +1456,8 @@ def main():
     with open(args.svg, "w") as f:
         f.write(svg_text)
 
+    for name, old, new in stamp_cache_bust_hashes(REPO_ROOT):
+        print(f"  stamped site/index.html {name}?v={old} -> {new}")
     validate_site(REPO_ROOT)
     return 0
 

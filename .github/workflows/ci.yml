@@ -332,3 +332,4 @@ jobs:
         run: |
           node --check site/app.js
           python3 scripts/build_site_data.py --validate-only
+          python3 -m unittest scripts.test_build_site_data
