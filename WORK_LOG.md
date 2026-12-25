@@ -13,6 +13,8 @@ anything still open — see WORK_PLAN.md for current state.
 
 ### 2026-12-25
 
+- **PR #210**: Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64
+- **Issue #201** (closed): Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64, which need no OpenVAF
 - **PR #204**: Check the README's check counts against its table and the sanity results in CI
 - **PR #208**: Remove six unread fields from the web instrument data
 - **PR #209**: Fix stale site cache-bust hashes and add --fix-hashes to build_site_data.py

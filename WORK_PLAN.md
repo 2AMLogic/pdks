@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-25T03:15:32Z (snapshot; compare against live labels)_
+_Generated: 2026-12-25T09:15:30Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -36,9 +36,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#201**: Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64, which need no OpenVAF
 - **#202**: Add GT2N and current check counts to the web instrument data, and make its validator catch a stale PDK set
-- **#205**: Remove six fields from the web instrument data that the page never reads
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -50,7 +48,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#203**: Check the README's per-PDK and headline check counts against the sanity results in CI
+- **#211**: Remove the unreferenced site/favicon.svg left over from the earlier page design
 
 ## PRs Awaiting Review
 
@@ -62,15 +60,13 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#213**: Remove the unreferenced site/favicon.svg (#211) — closes #211
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
-- **#201**: Let bootstrap.sh install sky130, gf180mcu and tr1um on Linux arm64, which need no OpenVAF *(curated)*
 - **#202**: Add GT2N and current check counts to the web instrument data, and make its validator catch a stale PDK set *(curated)*
-- **#203**: Check the README's per-PDK and headline check counts against the sanity results in CI *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -87,12 +83,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
 | Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 3 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 3 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 1 |
 | Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
