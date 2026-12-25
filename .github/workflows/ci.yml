@@ -9,7 +9,9 @@ name: ci
 # the gt2n job too, where the installed GT2N cards are what load it. The
 # selection job puts a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK in one prefix.
 # The prereqs job checks the Linux libLLVM lookup in bootstrap.sh's
-# prerequisite check on its own, against a stubbed loader cache.
+# prerequisite check on its own, against a stubbed loader cache. Each pdk job
+# compares its PDK's README row with the sanity results it produces, and the
+# readme job holds the README's headline to the table, and tests that check.
 
 on:
   push:
@@ -49,7 +51,21 @@ jobs:
           key: bsimcmg107-osdi-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.lock', 'tools/bsimcmg107.sha256', 'ngspice/bsimcmg107/prepare.sh') }}
 
       - name: Bootstrap and run sanity checks
+        id: bootstrap
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX"
+
+      - name: The README row matches the sanity results
+        # bootstrap.sh writes the results file before it exits 1 on a failed
+        # check. Compare whenever the file exists, so a failed run also shows
+        # the README's counts beside the measured ones; the job still fails.
+        if: ${{ !cancelled() && (steps.bootstrap.outcome == 'success' || steps.bootstrap.outcome == 'failure') }}
+        run: |
+          results="$PREFIX/${{ matrix.pdk }}/sanity-results.json"
+          if [ "${{ steps.bootstrap.outcome }}" = failure ] && [ ! -f "$results" ]; then
+            echo "bootstrap.sh exited 1 without writing $results; nothing to compare."
+          else
+            python3 scripts/check-readme-counts.py --pdk "${{ matrix.pdk }}" --results "$results"
+          fi
 
       - name: Re-run is a no-op
         run: ./bootstrap.sh --pdk ${{ matrix.pdk }} --prefix "$PREFIX" --skip-sanity
@@ -321,6 +337,18 @@ jobs:
 
       - name: Check the libLLVM lookup against a stubbed loader cache
         run: scripts/check-prereqs.sh
+
+  readme:
+    name: README check counts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The headline equals the table's sums, and every PDK has a row
+        run: python3 scripts/check-readme-counts.py
+
+      - name: The check fails on a wrong headline, row or results file
+        run: python3 -m unittest scripts.test_check_readme_counts
 
   site:
     name: site
