@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 .DS_Store
 
+# Repo Skills session handoff note
+/.claude/handoff.md
+
 # Repo Skills machine-local install metadata (absolute source path + timestamp)
 .claude/skills/repo/.install-local.json
 # >>> loom-managed (do not edit) >>>

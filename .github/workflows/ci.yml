@@ -342,6 +342,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check the Repo Skills handoff note is ignored
+        run: git check-ignore -q .claude/handoff.md
+
       - name: Check the libLLVM lookup against a stubbed loader cache
         run: scripts/check-prereqs.sh
 
