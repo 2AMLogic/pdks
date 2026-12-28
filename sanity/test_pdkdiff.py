@@ -10,7 +10,7 @@ are skipped. A stand-in GF180MCU prefix is a bootstrap stamp, then
 design.<ext> and sm141064.<ext> holding one generic BSIM4 card per device,
 in the *.ngspice and *.spice layouts. A stand-in SKY130 prefix is the stamp,
 nodeinfo.json, the spiceinit and the binned library's layout
-(sky130.lib.spice, corners/<corner>.spice and the two devices' pm3 files)
+(sky130.lib.spice, corners/<corner>.spice, all.spice and the two devices' pm3 files)
 with one BSIM4 subcircuit per device and corner. A stand-in IHP prefix is
 the stamp, the spiceinit, two dummy .osdi files and the six MOS model files
 with one BSIM4 subcircuit per device; its spiceinit loads no OSDI, since a
@@ -67,14 +67,16 @@ def sky130_libraries(root):
     models = os.path.join(root, pdkdiff.SKY_NGSPICE)
     write(os.path.join(models, "sky130.lib.spice"),
           "".join('.lib %s\n.include "corners/%s.spice"\n.endl %s\n' % (c, c, c) for c in ("tt", "ss", "ff")))
+    write(os.path.join(models, "all.spice"), ".option scale=1.0u\n")
     for corner in ("tt", "ss", "ff"):
         selector = os.path.join(models, "corners", corner + ".spice")
         nfet = sky130_card(root, "nfet_01v8", corner)
         pfet = sky130_card(root, "pfet_01v8", corner)
         wrapper = pfet.replace(".pm3.spice", ".corner.spice")
         write(wrapper, '.include "%s"\n' % os.path.basename(pfet))
+        paths = (os.path.join(models, "all.spice"), nfet, wrapper)
         write(selector, "".join('.include "%s"\n' % os.path.relpath(path, os.path.dirname(selector))
-                                for path in (nfet, wrapper)))
+                                for path in paths))
 
 
 def ihp_model(pdk, root, name):
@@ -323,6 +325,7 @@ class KitTest(unittest.TestCase):
             "stamp: common.tar.zst %s, sky130_fd_pr.tar.zst %s" % ("5" * 64, "6" * 64)])
         library = os.path.join(root, "sky130", "sky130A", "libs.tech", "ngspice", "sky130.lib.spice")
         expected = {"sky130.lib.spice": pdkdiff.file_sha256(library)}
+        expected["all.spice"] = pdkdiff.file_sha256(os.path.join(os.path.dirname(library), "all.spice"))
         for corner in ("tt", "ss", "ff"):
             selector = "corners/%s.spice" % corner
             expected[selector] = pdkdiff.file_sha256(os.path.join(os.path.dirname(library), selector))
@@ -627,8 +630,8 @@ class InstallTest(unittest.TestCase):
     def sky130(self, name):
         """A stand-in SKY130 prefix in the binned library's layout: the
         stamp, nodeinfo.json, the spiceinit, sky130.lib.spice with a tt, ss
-        and ff section including corners/<corner>.spice, which includes the
-        two devices' pm3 files, each holding one BSIM4 subcircuit."""
+        and ff section including corners/<corner>.spice, which includes
+        all.spice and the two devices' pm3 files, each holding one BSIM4 subcircuit."""
         root = os.path.join(self.tmp, name)
         a = os.path.join(root, "sky130", "sky130A")
         write(os.path.join(root, "sky130", ".bootstrap-stamp"), "sky130 %s %s %s\n" % ("5" * 64, "6" * 64, HEX))
@@ -696,6 +699,20 @@ class InstallTest(unittest.TestCase):
         self.assertIn(os.path.basename(tt) + " sha256", baseline)
         self.assertIn("%s sha256 %s" % (os.path.basename(ff), pdkdiff.file_sha256(ff)), candidate)
         self.assertNotIn(os.path.basename(tt) + " sha256", candidate)
+
+    def test_sky130_hashes_the_shared_scale_file_in_each_install(self):
+        original = self.sky130("original")
+        edited = self.copy(original, "edited")
+        shared = os.path.join(pdkdiff.SKY_NGSPICE, "all.spice")
+        self.edit(os.path.join(edited, shared), "scale=1.0u", "scale=1.01u")
+
+        status, report, err = self.diff(original, edited, "--pdk", "sky130")
+        self.assertEqual((status, err), (1, ""))
+        self.assertIn("4 comparisons: 0 identical, 4 changed", report)
+        baseline, candidate = report.split("\ncandidate  ")
+        for root, section in ((original, baseline), (edited, candidate)):
+            digest = pdkdiff.file_sha256(os.path.join(root, shared))
+            self.assertIn("all.spice      sha256 %s" % digest, section)
 
     def test_a_corner_card_edited_in_a_copied_sky130_install_moves_that_corner_only(self):
         original = self.sky130("original")
@@ -811,6 +828,17 @@ class InstallTest(unittest.TestCase):
         self.assertEqual((status, err), (0, ""))
         self.assertIn(NOTE, report)
         self.assertIn("8 comparisons: 8 identical, 0 changed", report)
+
+    def test_osdi_additions_and_removals_are_both_reported(self):
+        pdk = "ihp-sg13g2"
+        original = self.ihp(pdk, "original")
+        extra = self.copy(original, "extra")
+        write(ihp_osdi(pdk, extra, "cap_cmomi.osdi"), "stand-in\n")
+        for baseline, candidate in ((original, extra), (extra, original)):
+            with self.subTest(candidate=candidate):
+                status, report, err = self.diff(baseline, candidate, "--pdk", pdk)
+                self.assertEqual((status, err), (0, ""))
+                self.assertIn(NOTE.replace("psp103.osdi", "cap_cmomi.osdi"), report)
 
     def test_ihp_compares_a_baseline_with_a_stamp_from_before_target_was_recorded(self):
         for pdk in IHP_PKGS:

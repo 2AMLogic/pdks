@@ -188,33 +188,32 @@ def spice_includes(path, text):
 
 def sky130_model_hashes(prefix, lib, side, corners, devices):
     """Follow the active library sections through the binned MOS selectors
-    to the compared devices' files and their includes."""
+    to shared settings and the compared devices' model files."""
     models = os.path.dirname(lib)
-    selectors = os.path.join(models, "corners")
     cards = os.path.join(prefix, SKY_CARDS)
     device_prefixes = tuple("sky130_fd_pr__%s__" % d.name for d in devices)
     files = {lib: "sky130.lib.spice"}
     text = read_text(lib, side, "SKY130 library")
     sections = {name.lower(): body for name, body in SKY_SECTION.findall(text)}
 
-    def record_card(path):
-        if path not in files:
-            files[path] = os.path.relpath(path, cards)
-            for included in spice_includes(path, read_text(path, side, "SKY130 model file")):
-                record_card(included)
+    def record(path):
+        if path in files:
+            return
+        # Selectors mix shared settings (e.g. all.spice sets the geometry
+        # scale) with device-specific cards for the entire process.
+        name = os.path.basename(path)
+        if name.startswith("sky130_fd_pr__") and not name.startswith(device_prefixes):
+            return
+        root = cards if path.startswith(cards + os.sep) else models
+        files[path] = os.path.relpath(path, root)
+        for included in spice_includes(path, read_text(path, side, "SKY130 model file")):
+            record(included)
 
     for corner in corners:
         if corner not in sections:
             raise Invalid("%s: %s has no %s corner section" % (side, lib, corner))
         for path in spice_includes(lib, sections[corner]):
-            if os.path.dirname(path) == selectors:
-                files[path] = os.path.relpath(path, models)
-                included = spice_includes(path, read_text(path, side, "SKY130 corner selector"))
-            else:
-                included = (path,)
-            for card in included:
-                if os.path.basename(card).startswith(device_prefixes):
-                    record_card(card)
+            record(path)
     return hashed([(label, path) for path, label in files.items()], side, "sky130")
 
 
@@ -230,8 +229,8 @@ def sky130():
         """The SKY130 models of one bootstrap prefix: the tarball SHA-256s its
         stamp records, the open_pdks and sky130_fd_pr commits of the build
         (sky130A/.config/nodeinfo.json; the stamp holds no commit), the
-        binned library, its compared corner selectors and the two devices'
-        model files they include, with their SHA-256, and the install's
+        binned library, its compared corner selectors, shared settings and
+        the two devices' model files, with their SHA-256, and the install's
         spiceinit. A missing file or stamp without the tarball SHA-256s is
         Invalid."""
         fields = stamp(prefix, side, "sky130", 3, "the common.tar.zst and sky130_fd_pr.tar.zst SHA-256s")
@@ -523,7 +522,7 @@ def report(kit, sides, sim, results, corners):
         for name, sha in lib["osdi"]:
             lines.append("%-10s   osdi %-14s sha256 %s" % ("", name, sha))
     base, cand = (dict(lib["osdi"]) for _, lib in sides)
-    differ = [n for n in base if cand.get(n) != base[n]]
+    differ = sorted(name for name in base.keys() | cand.keys() if base.get(name) != cand.get(name))
     if differ:
         lines.append("%-10s compiled .osdi libraries that differ between the installs: %s "
                      "(the sweeps decide the exit status)" % ("note", ", ".join(differ)))

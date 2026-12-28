@@ -693,7 +693,8 @@ from the prefix's own `sky130A/.config/nodeinfo.json`, since its stamp holds
 no commit) and the SHA-256 of the model files the decks read, then the
 simulator's path, version and SHA-256, so a reviewer can check the inputs
 against `pdks/<pdk>/*.{sha256,lock}` at each pin. For SKY130 this includes each
-compared corner's selector and the files it loads for the compared devices.
+compared corner's selector, shared settings such as `all.spice`, and the model
+files for the compared devices.
 For the IHP kits the report gives the compiler's CPU target when the stamp
 records it. It also hashes every compiled `.osdi`, since the compiler can change
 the result; a differing `.osdi` hash is noted in the report and does not by
@@ -724,7 +725,7 @@ pair on 2026-12-21):
 
 | Kit | Current pin | Against | Result |
 |---|---|---|---|
-| GF180MCU | open_pdks `f6eeac7` (#16, PR #21), `gf180mcu_fd_pr` `faef89e8` | `b6866b82` | 4 sweeps identical, as were two installs of the same pin |
+| GF180MCU | open_pdks `f6eeac7` (#16, PR #21), `gf180mcu_fd_pr` `b6866b82` | `faef89e8` | 4 sweeps identical, as were two installs of the same pin |
 | SKY130 | open_pdks `f6eeac7`, `sky130_fd_pr` `403964dc` | ciel release `d658698b` (2026-07-04, the release before the pin; `sky130_fd_pr` `403964dc`) | 4 identical. The main library and both device PM3 files matched byte for byte |
 | SKY130 | the same | ciel release `a492ff78` (2025-08-13, the nearest asset to the previous pin `c6d73a35` of 2025-08-09, which has none and no longer installs; `sky130_fd_pr` `1232782c`) | 4 identical: the 1.8 V devices' `tt` files did not change across that `sky130_fd_pr` move |
 | SG13G2 | IHP-Open-PDK v0.3.0 `5cccb161` | `737ab476` (2025-11-18, the dev commit before "Split ngspice simulation library for cmos and rf-cmos") | 8 changed. LV: 62–86 of 601 points per sweep move, by at most 2e-18 A (last-bit roundoff). HV: every point; the `vg_lin` shifts are at most 2e-17 A, `sg13_hv_nmos vg_sat` moves by −1.5e-6 A at Vgs = 1.804 V (0.08 %) and `sg13_hv_pmos vg_sat` by +5.2e-9 A at Vgs = −1.534 V (0.0014 %). `psp103.osdi` and `psp103_nqs.osdi` differ too (compiled from the two trees) and are noted. v0.2.0 `ae3c7428` cannot be installed: its tree has no `libs.tech/verilog-a` to compile |
