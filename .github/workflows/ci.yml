@@ -10,8 +10,11 @@ name: ci
 # selection job puts a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK in one prefix.
 # The prereqs job checks the Linux libLLVM lookup in bootstrap.sh's
 # prerequisite check on its own, against a stubbed loader cache. Each pdk job
-# compares its PDK's README row with the sanity results it produces, and the
-# readme job holds the README's headline to the table, and tests that check.
+# compares its PDK's README row with the sanity results it produces, and, for
+# the four kits sanity/pdkdiff.py covers (GF180MCU, SKY130 and the two IHP
+# kits), the install against itself, sweep by sweep; a copied IHP install is
+# compared through its own OSDI models. The readme job holds the README's
+# headline to the table, and tests that check.
 # Linux arm64 has no OpenVAF-reloaded build: the pdk job also runs the three
 # PDKs that do not need it there, and the arm64-refusal job checks that every
 # other selection is refused.
@@ -153,16 +156,89 @@ jobs:
           PY
           NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
 
-      - name: GF180MCU re-pin comparison against itself, and its comparison cases
-        if: matrix.pdk == 'gf180mcu'
+      - name: Re-pin comparison of the install against itself, and the comparison cases
+        if: matrix.pdk == 'gf180mcu' || matrix.pdk == 'sky130' || matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
         shell: bash
+        env:
+          PDK: ${{ matrix.pdk }}
         run: |
-          python3 sanity/pdkdiff.py --baseline "$PREFIX" --candidate "$PREFIX" \
-            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" | tee pdkdiff.txt
-          test "$(grep -c ' identical (661 points)' pdkdiff.txt)" -eq 4
-          test "$(tail -1 pdkdiff.txt)" = "4 comparisons: 4 identical, 0 changed"
-          NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
-          python3 -m unittest sanity.gf180mcu.test_model_versions
+          pdkdiff() { python3 sanity/pdkdiff.py --pdk "$PDK" --baseline "$PREFIX" --candidate "$PREFIX" \
+            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" "$@"; }
+          case "$PDK" in
+            gf180mcu) want=4; points=661; corners=1 ;;
+            sky130)   want=4; points=361; corners=0 ;;  # its ss/ff libraries take minutes a sweep
+            ihp-*)    want=8; points=;    corners=1 ;;  # 601 points (LV) or 1651 (HV)
+          esac
+          pdkdiff | tee pdkdiff.txt
+          test "$(grep -c ' identical (' pdkdiff.txt)" -eq "$want"
+          if [ -n "$points" ]; then
+            test "$(grep -c " identical ($points points)" pdkdiff.txt)" -eq "$want"
+          fi
+          test "$(tail -1 pdkdiff.txt)" = "$want comparisons: $want identical, 0 changed"
+          # --corners adds the slow and fast pair: three corners, every sweep identical.
+          if [ "$corners" = 1 ]; then
+            pdkdiff --corners | tee pdkdiff-corners.txt
+            test "$(tail -1 pdkdiff-corners.txt)" = "$((3 * want)) comparisons: $((3 * want)) identical, 0 changed"
+          fi
+          if [ "$PDK" = gf180mcu ]; then
+            NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
+            python3 -m unittest sanity.gf180mcu.test_model_versions
+          fi
+
+      - name: A copied IHP install is compared through its own OSDI models
+        if: matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
+        shell: bash
+        env:
+          PDK: ${{ matrix.pdk }}
+        run: |
+          # The copy's spiceinit still names the original's .osdi files by
+          # absolute path. Without its own psp103.osdi the comparison must
+          # refuse (exit 2) rather than simulate the original's models.
+          copy="$RUNNER_TEMP/pdkdiff-copy"
+          mkdir "$copy"; cp -R "$PREFIX/$PDK" "$copy/"
+          rm "$copy/$PDK/ngspice/osdi/psp103.osdi"
+          status=0
+          python3 sanity/pdkdiff.py --pdk "$PDK" --baseline "$PREFIX" --candidate "$copy" \
+            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" >copy.txt 2>copy.err || status=$?
+          test "$status" -eq 2; test ! -s copy.txt
+          grep -q "loads OSDI psp103.osdi" copy.err
+          # With its own models back, the copy compares identical; with one
+          # parameter of its LV nMOS card edited (tr 27 -> 28 C), only that
+          # device's sweeps move, and the report hashes the edited file.
+          cp "$PREFIX/$PDK/ngspice/osdi/psp103.osdi" "$copy/$PDK/ngspice/osdi/"
+          python3 sanity/pdkdiff.py --pdk "$PDK" --baseline "$PREFIX" --candidate "$copy" \
+            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" >copy.txt
+          test "$(tail -1 copy.txt)" = "8 comparisons: 8 identical, 0 changed"
+          tree="$copy/$PDK/IHP-Open-PDK"
+          card="libs.tech/ngspice/models/sg13g2_moslv_parm.lib"
+          parm="$tree/$PDK/$card"
+          if [ "$PDK" = ihp-sg13cmos5l ]; then
+            # Keep the old bytes under the CMOS5L name. Its linked corner
+            # library selects the SG13G2 card, which must supply the hash.
+            cp -L "$parm" "$parm.local"
+            mv "$parm.local" "$parm"
+            parm="$tree/ihp-sg13g2/$card"
+          fi
+          python3 - "$parm" <<'PY'
+          import re
+          import sys
+          with open(sys.argv[1]) as f:
+              head, sep, tail = f.read().partition(".model sg13g2_lv_nmos_psp ")
+          assert sep, "no LV nMOS PSP card"
+          tail, n = re.subn(r"\btr(\s*=\s*)27\.0", r"tr\g<1>28.0", tail, count=1)
+          assert n == 1, "no tr = 27.0 on the card"
+          with open(sys.argv[1], "w") as f:
+              f.write(head + sep + tail)
+          PY
+          status=0
+          python3 sanity/pdkdiff.py --pdk "$PDK" --baseline "$PREFIX" --candidate "$copy" \
+            --ngspice "$PREFIX/tools/ngspice/bin/ngspice" >copy.txt || status=$?
+          test "$status" -eq 1
+          test "$(grep -c '^sg13_lv_nmos vg_lin changed: 601 of 601 points' copy.txt)" -eq 1
+          test "$(grep -c '^sg13_lv_nmos vg_sat changed: 601 of 601 points' copy.txt)" -eq 1
+          test "$(tail -1 copy.txt)" = "8 comparisons: 6 identical, 2 changed"
+          edited=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$parm")
+          grep -q "sg13g2_moslv_parm.lib sha256 $edited" copy.txt
 
       - name: Upload sanity results
         if: always()

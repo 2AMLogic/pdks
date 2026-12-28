@@ -1,27 +1,46 @@
 #!/usr/bin/env python3
 """Compare two installs of one PDK pin, sweep by sweep, as re-pin evidence.
 
-    sanity/pdkdiff.py --baseline PREFIX --candidate PREFIX --ngspice BIN
+    sanity/pdkdiff.py [--pdk KIT] [--corners] --baseline PREFIX --candidate PREFIX --ngspice BIN
 
 A re-pin PR shows that the sanity checks still pass inside their windows,
 and a real model change can stay inside them. This command answers the
-stricter question for GF180MCU: do the devices give the same numbers at two
-pins? It runs the typical-corner Id-Vg sweeps vg_lin (Vds = 0.05 V) and
-vg_sat (Vds = 3.3 V) of nfet_03v3 and pfet_03v3 from decks/mos_iv.sp on both
-installs, with the conditions of sanity/gf180mcu/reference.py (25 C, W/L =
-10/0.28 um, Vgs from 0 to 3.3 V in 5 mV steps), and one ngspice binary for
-every run. Each sweep is exported with numdgt = 17, which writes every digit
-of the double, and compared sample by sample with no tolerance.
+stricter question: do the devices give the same numbers at two pins? It runs
+the Id-Vg sweeps vg_lin and vg_sat of a kit's compared FETs on both installs,
+at the typical corner and, with --corners, at the slow and fast corners too,
+with the bias conditions the kit's own sanity checks use, and one ngspice
+binary for every run. Each sweep is exported with numdgt = 17, which writes
+every digit of the double, and compared sample by sample with no tolerance.
+
+    --pdk gf180mcu (the default)  nfet_03v3 and pfet_03v3 at W/L = 10/0.28 um,
+        25 C, Vgs 0 to 3.3 V in 5 mV steps, vg_lin at Vds = 0.05 V
+        (sanity/gf180mcu/reference.py); corners typical, ss, ff.
+    --pdk sky130  nfet_01v8 and pfet_01v8 at 7/0.15 um, 27 C, 1.8 V, 5 mV
+        steps, current i(vs), under the install's spiceinit
+        (sanity/sky130/reference.py, checks.py); corners tt, ss, ff.
+    --pdk ihp-sg13g2, ihp-sg13cmos5l  sg13_lv_nmos and sg13_lv_pmos at 10/0.13
+        um (1.2 V, vg_lin at Vds = 0.05 V) and sg13_hv_nmos at 10/0.45 and
+        sg13_hv_pmos at 10/0.40 um (3.3 V, Vds = 0.1 V), 27 C, 2 mV steps,
+        under the install's spiceinit, whose OSDI loads are pointed at that
+        install's own compiled models (sanity/ihp_spec.py); corners mos_tt,
+        mos_ss, mos_ff.
 
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
-comparison could not be made -- a missing model, a failed simulation, a
-missing, incomplete, malformed or non-finite trace, or an invalid or
-different bias grid -- and nothing is then called equal. Both installs are
-read from their bootstrap prefixes, which record the gf180mcu_fd_pr commit they hold; the models were
-named *.ngspice upstream before that library renamed them *.spice, and both
-layouts are read. The decks and traces go to a scratch directory. A result
-holds for the host it ran on.
+comparison could not be made -- a missing model file or OSDI, a failed
+simulation, a missing, incomplete, malformed or non-finite trace, or an
+invalid or different bias grid -- and nothing is then called equal.
+
+The report records each install's path, its bootstrap stamp (the
+gf180mcu_fd_pr or IHP-Open-PDK commit, the OpenVAF-reloaded version; the
+SKY130 stamp holds the tarball SHA-256s, and the open_pdks and sky130_fd_pr
+commits are read from the prefix's sky130A/.config/nodeinfo.json), the
+SHA-256 of the model files the decks read and, for the IHP kits, of each
+compiled .osdi, since the compiler can change the result. A differing .osdi
+hash is shown and does not by itself give exit 1; the sweeps decide. The
+GF180MCU models were named *.ngspice upstream before the library renamed
+them *.spice, and both layouts are read. The decks and traces go to a
+scratch directory. A result holds for the host it ran on.
 
 Python 3.8+, stdlib only.
 """
@@ -29,6 +48,7 @@ Python 3.8+, stdlib only.
 import argparse
 import hashlib
 import importlib.util
+import json
 import math
 import os
 import platform
@@ -37,43 +57,28 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import namedtuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from common import include_path, mos_deck, ngspice  # noqa: E402
 
-DEVICES = ("nfet_03v3", "pfet_03v3")
 SWEEPS = ("vg_lin", "vg_sat")
 VSTEP = 0.005
 NUMDGT = 17
-MODEL_FILES = ("design", "sm141064")
-LAYOUTS = (".spice", ".ngspice")
+FILE_ARGUMENT = r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"']+))"""
+
+# A compared FET in device terms (positive = on for either polarity; pol = -1
+# for a pFET): the deck's instance line, supply, linear-region and Ioff drain
+# biases, temperature, gate step and gate start of its sanity checks, the
+# current the deck reads, and for the IHP kits the corner library it is
+# simulated under (section).
+Device = namedtuple("Device", "name pol w l vdd vlin voff temp vstep imeas instance vgstart section")
 
 
 class Invalid(Exception):
     """A comparison that cannot produce an equality result."""
-
-
-def reference():
-    """sanity/gf180mcu/reference.py: the devices, geometry and temperature the sanity checks sweep with."""
-    spec = importlib.util.spec_from_file_location("gf180mcu_reference", os.path.join(HERE, "gf180mcu", "reference.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-ref = reference()
-
-
-def conditions(dev):
-    """One device's sweep conditions as mos_deck takes them: reference.py's
-    geometry, supplies and temperature, in device terms (pol = -1 negates
-    them for the pFET)."""
-    p = ref.DEVICES[dev]
-    return dict(instance="M1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"]), pol=-1 if dev.startswith("p") else 1,
-                vdd=p["vdd"], vlin=p["vlin"], vaux=None, voff=p["voff"], temp=ref.TEMP, vstep=VSTEP,
-                vgstart=-0.5 if p["vth0"] < 0 else 0.0, pre="set numdgt=%d" % NUMDGT, last=SWEEPS[-1])
 
 
 def file_sha256(path):
@@ -81,32 +86,373 @@ def file_sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def library(prefix, side):
-    """The GF180MCU models of one bootstrap prefix: the gf180mcu_fd_pr commit
-    its bootstrap stamp records, the layout (file extension) and the two files
-    the decks load, with their SHA-256. A prefix without exactly one layout,
-    or without a complete stamp, is Invalid."""
-    root = os.path.join(prefix, "gf180mcu")
-    models = os.path.join(root, "gf180mcu_fd_pr", "models", "ngspice")
-    found = [ext for ext in LAYOUTS if all(os.path.isfile(os.path.join(models, n + ext)) for n in MODEL_FILES)]
-    if not found:
-        raise Invalid("%s: no GF180MCU models under %s (expected design and sm141064 as .spice or .ngspice; "
-                      "install with bootstrap.sh --pdk gf180mcu --prefix ...)" % (side, models))
-    if len(found) > 1:
-        raise Invalid("%s: both the .spice and the .ngspice models are under %s; refusing to choose" % (side, models))
-    stamp = os.path.join(root, ".bootstrap-stamp")
+def load(name, *parts):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, *parts))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def read_text(path, side, what):
     try:
-        with open(stamp, encoding="utf-8") as f:
-            fields = f.read().split()
+        with open(path, encoding="utf-8") as f:
+            return f.read()
     except (OSError, UnicodeError) as e:
-        raise Invalid("%s: cannot read bootstrap stamp %s (%s)" % (side, stamp, e)) from None
-    if len(fields) < 3 or fields[0] != "gf180mcu":
-        raise Invalid("%s: %s does not record the gf180mcu_fd_pr commit (bootstrap.sh writes "
-                      "'gf180mcu <commit> <files id>' when the install completes)" % (side, stamp))
-    files = {n: os.path.join(models, n + found[0]) for n in MODEL_FILES}
-    design, cards = (include_path(files[n]) for n in MODEL_FILES)
-    return dict(prefix=prefix, revision=fields[1], ext=found[0], files=files,
-                header=".include %s\n.lib %s typical" % (design, cards))
+        raise Invalid("%s: cannot read %s %s (%s)" % (side, what, path, e)) from None
+
+
+def stamp(prefix, side, pdk, count, what):
+    """The bootstrap stamp of <prefix>/<pdk> as a field list. A stamp that
+    does not start with the pdk name, or has fewer than `count` fields (the
+    ones the report reads; `what` names them), is Invalid."""
+    path = os.path.join(prefix, pdk, ".bootstrap-stamp")
+    found = read_text(path, side, "bootstrap stamp").split()
+    if len(found) < count or found[0] != pdk:
+        raise Invalid("%s: %s does not record %s (bootstrap.sh writes it when the install completes)" % (side, path, what))
+    return found
+
+
+def hashed(files, side, pdk):
+    """[(label, SHA-256)] of a kit's model files, every one of which must exist."""
+    missing = [path for _, path in files if not os.path.isfile(path)]
+    if missing:
+        raise Invalid("%s: no %s model file(s) %s (install with bootstrap.sh --pdk %s --prefix ...)"
+                      % (side, pdk, ", ".join(missing), pdk))
+    return [(label, file_sha256(path)) for label, path in files]
+
+
+def simple_conditions(devices, typical, current=""):
+    """The report's condition lines for a kit whose devices share one geometry,
+    supply and drain bias."""
+    d = devices[0]
+    return ["Conditions: %s corner, %d C; source and bulk at 0 V; Vgs swept from %g to %g V in %g mV steps"
+            % (typical, d.temp, d.vgstart, d.vdd, d.vstep * 1e3),
+            "  vg_lin at Vds = %g V, vg_sat at Vds = %g V; %s at W/L = %g/%g um, biases negative for the pFET%s"
+            % (d.vlin, d.vdd, " and ".join(d.name for d in devices), d.w, d.l, current)]
+
+
+# --- GF180MCU -------------------------------------------------------------------
+
+GF_DEVICES = ("nfet_03v3", "pfet_03v3")
+GF_MODEL_FILES = ("design", "sm141064")
+GF_LAYOUTS = (".spice", ".ngspice")
+
+
+def gf180mcu():
+    ref = load("gf180mcu_reference", "gf180mcu", "reference.py")
+    devices = []
+    for dev in GF_DEVICES:
+        p = ref.DEVICES[dev]
+        devices.append(Device(dev, -1 if dev.startswith("p") else 1, p["w"], p["l"], p["vdd"], p["vlin"], p["voff"],
+                              ref.TEMP, VSTEP, "i(vd)", "M1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"]),
+                              -0.5 if p["vth0"] < 0 else 0.0, None))
+
+    def library(prefix, side, corners):
+        """The GF180MCU models of one bootstrap prefix: the gf180mcu_fd_pr commit
+        its bootstrap stamp records, the layout (file extension) and the two files
+        the decks load, with their SHA-256. A prefix without exactly one layout,
+        or without a complete stamp, is Invalid."""
+        root = os.path.join(prefix, "gf180mcu")
+        models = os.path.join(root, "gf180mcu_fd_pr", "models", "ngspice")
+        found = [ext for ext in GF_LAYOUTS if all(os.path.isfile(os.path.join(models, n + ext)) for n in GF_MODEL_FILES)]
+        if not found:
+            raise Invalid("%s: no GF180MCU models under %s (expected design and sm141064 as .spice or .ngspice; "
+                          "install with bootstrap.sh --pdk gf180mcu --prefix ...)" % (side, models))
+        if len(found) > 1:
+            raise Invalid("%s: both the .spice and the .ngspice models are under %s; refusing to choose" % (side, models))
+        fields = stamp(prefix, side, "gf180mcu", 3, "the gf180mcu_fd_pr commit")
+        files = hashed([(n + found[0], os.path.join(models, n + found[0])) for n in GF_MODEL_FILES], side, "gf180mcu")
+        design, cards = (include_path(os.path.join(models, n + found[0])) for n in GF_MODEL_FILES)
+        return dict(prefix=prefix, files=files, osdi=[], spiceinit=None,
+                    revision=["gf180mcu_fd_pr %s, models/ngspice/*%s" % (fields[1], found[0])],
+                    header=lambda dev, corner: ".include %s\n.lib %s %s" % (design, cards, corner))
+
+    return dict(title="GF180MCU", typical="typical", corners=("ss", "ff"), devices=devices, library=library,
+                conditions=lambda devices: simple_conditions(devices, "typical"))
+
+
+# --- Corner library inputs (SKY130 and IHP) -------------------------------------
+
+SPICE_DIRECTIVE = re.compile(r"^[ \t]*\.(include|inc|lib|endl)(?=[ \t\r\n]|$)"
+                             r"([^\r\n]*(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*)", re.I | re.M)
+SPICE_CONTINUATION = re.compile(r"^[ \t]*\+([^\r\n]*)", re.M)
+SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
+SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
+
+
+def spice_directives(text):
+    """Read file and section operands, keeping quoted paths intact."""
+    for command, body in SPICE_DIRECTIVE.findall(text):
+        command = command.lower()
+        if command == "endl":
+            yield command, ()
+            continue
+        lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
+        rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
+        args = []
+        for _ in range(2 if command == "lib" else 1):
+            if not rest:
+                break
+            token = SPICE_ARGUMENT.match(rest)
+            if token is None:
+                args = []
+                break
+            args.append(next(value for value in token.groups() if value is not None))
+            rest = rest[token.end():].lstrip()
+        yield command, args
+
+
+def corner_model_hashes(libraries, corners, side, pdk, model_label):
+    """Hash the inputs to each selected library section, including nested .lib calls."""
+    files = {}
+    parsed = {}
+
+    def read(path):
+        key = os.path.realpath(path)
+        if key not in parsed:
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError as e:
+                raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, key, e)) from None
+            # Include operands are filesystem paths. Comments need not be UTF-8.
+            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data)))
+        return parsed[key]
+
+    def record(paths):
+        for path in paths:
+            name = model_label(path)
+            if name is not None:
+                files[name, read(path)[0]] = None
+
+    def resolve(filename, parent, source_dirs):
+        filename = os.path.expanduser(filename)
+        if os.path.isabs(filename):
+            return filename
+        directory = os.path.dirname(parent)
+        for root in source_dirs:
+            path = os.path.join(root, filename)
+            if os.path.exists(path):
+                return path
+        return os.path.join(directory, filename)
+
+    def expand_includes(path, source_dirs, parents=()):
+        normalized = os.path.normpath(path)
+        if any(normalized == os.path.normpath(parent) for parent in parents):
+            raise Invalid("%s: circular .include of %s" % (side, path))
+        parents = parents + (path,)
+        yield "file", (), parents
+        if os.path.isfile(path):
+            # ngspice adds directories to sourcepath as it opens files. It
+            # inlines .include before selecting and expanding .lib sections.
+            source_dirs[os.path.dirname(path)] = None
+            for command, args in read(path)[1]:
+                if command in ("include", "inc"):
+                    if not args:
+                        raise Invalid("%s: cannot parse .%s directive in %s" % (side, command, path))
+                    included = resolve(args[0], path, source_dirs)
+                    yield from expand_includes(included, source_dirs, parents)
+                else:
+                    yield command, args, parents
+
+    def visit(path, section, source_dirs, loaded, selecting=()):
+        # Unlike .include, .lib uses the symlink target's directory as its local fallback.
+        path = os.path.realpath(path)
+        key = (path, section)
+        if key in selecting:
+            raise Invalid("%s: circular .lib reference to %s section %s" % (side, path, section))
+        record((path,))
+        if path not in loaded:
+            loaded[path] = list(expand_includes(path, source_dirs))
+        active = False
+        for command, args, inputs in loaded[path]:
+            if active:
+                if command == "endl":
+                    return
+                record(inputs)
+                if command == "lib":
+                    if len(args) < 2:
+                        raise Invalid("%s: cannot resolve .lib directive inside %s section of %s" % (side, section, path))
+                    filename, subsection = args[:2]
+                    visit(resolve(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
+            elif command == "lib" and len(args) == 1 and args[0].lower() == section:
+                record(inputs)
+                active = True
+        raise Invalid("%s: %s has no complete %s section" % (side, path, section))
+
+    for lib in dict.fromkeys(libraries):
+        for corner in corners:
+            visit(lib, corner, {}, {})
+    return list(files)
+
+
+# --- SKY130 ---------------------------------------------------------------------
+
+SKY_NGSPICE = os.path.join("sky130", "sky130A", "libs.tech", "ngspice")
+SKY_CARDS = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
+
+
+def sky130_model_hashes(prefix, lib, side, corners, devices):
+    models = os.path.realpath(os.path.dirname(lib))
+    cards = os.path.realpath(os.path.join(prefix, SKY_CARDS))
+    device_prefixes = tuple("sky130_fd_pr__%s__" % d.name for d in devices)
+
+    def model_label(path):
+        # Selectors mix shared settings (e.g. all.spice sets the geometry
+        # scale) with device-specific cards for the entire process.
+        path = os.path.normpath(path)
+        name = os.path.basename(path)
+        if name.startswith("sky130_fd_pr__") and not name.startswith(device_prefixes):
+            return None
+        root = cards if path.startswith(cards + os.sep) else models
+        return os.path.relpath(path, root)
+
+    return corner_model_hashes([lib], corners, side, "sky130", model_label)
+
+
+def sky130():
+    ref = load("sky130_reference", "sky130", "reference.py")
+    # The 7/0.15 um rows of the binned TT table (IDSNS15, IDSPS15S): the
+    # geometry the corner table sweeps too, at the checks' 0.05 V and 5 mV.
+    devices = [Device(r[1], -1 if r[1].startswith("p") else 1, r[2], r[3], ref.VDD, 0.05, ref.VDD, ref.TEMP, 0.005, "i(vs)",
+                      "X1 d g s 0 sky130_fd_pr__%s w=%g l=%g" % (r[1], r[2], r[3]), 0.0, None)
+               for r in ref.ROWS if r[0] in ("IDSNS15", "IDSPS15S")]
+
+    def library(prefix, side, corners):
+        """The SKY130 models of one bootstrap prefix: the tarball SHA-256s its
+        stamp records, the open_pdks and sky130_fd_pr commits of the build
+        (sky130A/.config/nodeinfo.json; the stamp holds no commit), the
+        binned library, its compared corner selectors, shared settings and
+        the two devices' model files, with their SHA-256, and the install's
+        spiceinit. A missing file or stamp without the tarball SHA-256s is
+        Invalid."""
+        fields = stamp(prefix, side, "sky130", 3, "the common.tar.zst and sky130_fd_pr.tar.zst SHA-256s")
+        # nodeinfo.json: the build's open_pdks commit under "commit" and the
+        # primitive library's under "reference" (also "primitive").
+        info = {}
+        try:
+            with open(os.path.join(prefix, "sky130", "sky130A", ".config", "nodeinfo.json"), encoding="utf-8") as f:
+                info = json.load(f)
+        except (OSError, UnicodeError, ValueError):
+            pass
+        if not isinstance(info, dict):
+            info = {}
+        commits = [info[k] for k in ("commit", "reference") if isinstance(info.get(k), dict)]
+        open_pdks = next((c["open_pdks"] for c in commits if isinstance(c.get("open_pdks"), str)), "not recorded")
+        fd_pr = next((c["sky130_fd_pr"] for c in commits if isinstance(c.get("sky130_fd_pr"), str)), "not recorded")
+        lib = os.path.join(prefix, SKY_NGSPICE, "sky130.lib.spice")
+        return dict(prefix=prefix, files=sky130_model_hashes(prefix, lib, side, corners, devices), osdi=[],
+                    spiceinit=read_text(os.path.join(prefix, "sky130", "ngspice", "spiceinit"), side,
+                                        "sky130 ngspice/spiceinit"),
+                    revision=["open_pdks %s, sky130_fd_pr %s (sky130A/.config/nodeinfo.json)" % (open_pdks, fd_pr),
+                              "stamp: common.tar.zst %s, sky130_fd_pr.tar.zst %s" % (fields[1], fields[2])],
+                    header=lambda dev, corner: '.lib "%s" %s' % (lib, corner))
+
+    return dict(title="SKY130", typical="tt", corners=("ss", "ff"), devices=devices, library=library,
+                conditions=lambda devices: simple_conditions(devices, "tt", "; current read as i(vs)"))
+
+
+# --- IHP SG13G2 and SG13CMOS5L --------------------------------------------------
+
+# sanity/ihp_spec.py: the Idsat rows whose 10 um test structure the corners are checked at too.
+IHP_ROWS = (("lv", "IDSN013"), ("lv", "IDSP013"), ("hv", "IDSNHV045"), ("hv", "IDSPHV04"))
+
+# Match the command even if its argument is missing or malformed so that
+# such a directive cannot survive unchanged in a copied spiceinit.
+OSDI_COMMAND = re.compile(r"^([ \t]*)osdi\b([^\n]*)", re.I | re.M)
+OSDI_ARGUMENT = re.compile(r"[ \t]+" + FILE_ARGUMENT + r"[ \t]*")
+
+
+def local_osdi_spiceinit(path, prefix, osdi_dir, side, pdk):
+    """Point each bootstrap OSDI directive at a library in this install."""
+    real_prefix = os.path.realpath(prefix)
+
+    def redirect(command):
+        argument = OSDI_ARGUMENT.fullmatch(command[2])
+        if argument is None:
+            raise Invalid("%s: %s: cannot parse OSDI directive %s" % (side, path, command[0].strip()))
+        name = os.path.basename(next(value for value in argument.groups() if value is not None))
+        library = os.path.join(osdi_dir, name)
+        if (not name.endswith(".osdi") or not os.path.isfile(library)
+                or os.path.commonpath((real_prefix, os.path.realpath(library))) != real_prefix):
+            raise Invalid("%s: %s loads OSDI %s, which is not under %s (a copied install keeps the original's paths; "
+                          "bootstrap.sh --pdk %s writes the set it compiled)" % (side, path, name, osdi_dir, pdk))
+        if any(char in library for char in "'\r\n"):
+            raise Invalid("%s: %s: cannot quote OSDI path %s" % (side, path, library))
+        return "%sosdi '%s'" % (command[1], library)
+
+    return OSDI_COMMAND.sub(redirect, read_text(path, side, pdk + " ngspice/spiceinit"))
+
+
+def ihp(pdk):
+    spec = load("ihp_spec", "ihp_spec.py")
+    devices = []
+    for cls, row in IHP_ROWS:
+        r = next(r for r in (spec.MOS_ROWS if cls == "lv" else spec.HV_ROWS) if r[0] == row)
+        c = spec.CLASSES[cls]
+        dev = c["n"] if r[1] > 0 else c["p"]
+        devices.append(Device(dev, r[1], r[2], r[3], c["vdd"], c["vt_vds"], c["vdd"], spec.TEMP, 0.002, "i(vd)",
+                              "X1 d g s 0 %s w=%gu l=%gu ng=1" % (dev, r[2], r[3]), 0.0, c["lib"]))
+
+    def library(prefix, side, corners):
+        """The IHP-Open-PDK models of one bootstrap prefix: the commit and the
+        OpenVAF-reloaded version its stamp records, the MOS model files and
+        every compiled .osdi of the install with their SHA-256, and the
+        install's spiceinit with each OSDI load pointed at that install's own
+        ngspice/osdi (a copied prefix keeps the original's absolute paths in
+        its text). A missing model file, a spiceinit that loads an OSDI the
+        install does not hold, or a stamp without the commit and compiler
+        version, is Invalid."""
+        fields = stamp(prefix, side, pdk, 5, "the IHP-Open-PDK commit and the OpenVAF-reloaded version")
+        # The original SG13CMOS5L checkout was nested in a separately pinned IHP-Open-PDK.
+        revisions = ""
+        if pdk == "ihp-sg13cmos5l" and len(fields) == 6 and fields[3] == "openvaf-r":
+            revisions = "ihp-sg13cmos5l %s, " % fields.pop(1)
+        revisions += "IHP-Open-PDK %s" % fields[1]
+        legacy = len(fields) == 5 and fields[4] != "target"
+        has_target = len(fields) == 7 and fields[4] == "target"
+        if fields[2] != "openvaf-r" or not (legacy or has_target):
+            raise Invalid("%s: %s does not record the IHP-Open-PDK commit and the OpenVAF-reloaded version"
+                          % (side, os.path.join(prefix, pdk, ".bootstrap-stamp")))
+        target = "%s target" % fields[5] if has_target else "target not recorded"
+        tree = os.path.join(prefix, pdk, "IHP-Open-PDK")
+        models = os.path.join(tree, pdk, "libs.tech", "ngspice", "models")
+        libraries = (os.path.join(models, dev.section) for dev in devices)
+        ng = os.path.join(prefix, pdk, "ngspice")
+        osdi_dir = os.path.join(ng, "osdi")
+        osdi = sorted((n, os.path.join(osdi_dir, n)) for n in os.listdir(osdi_dir) if n.endswith(".osdi")) \
+            if os.path.isdir(osdi_dir) else []
+        init = local_osdi_spiceinit(os.path.join(ng, "spiceinit"), prefix, osdi_dir, side, pdk)
+        real_tree = os.path.realpath(tree)
+        files = corner_model_hashes(libraries, corners, side, pdk,
+                                    lambda path: os.path.relpath(os.path.realpath(path), real_tree))
+        return dict(prefix=prefix, files=files, osdi=hashed(osdi, side, pdk), spiceinit=init,
+                    revision=["%s, OpenVAF-reloaded %s (%s), libs.tech/ngspice/models"
+                              % (revisions, fields[3], target)],
+                    header=lambda dev, corner: '.lib "%s/%s" %s' % (models, dev.section, corner))
+
+    def conditions(devices):
+        groups = []
+        for d in devices:
+            if not groups or (groups[-1][0].vdd, groups[-1][0].vlin) != (d.vdd, d.vlin):
+                groups.append((d, []))
+            groups[-1][1].append(d)
+        d = devices[0]
+        lines = ["Conditions: mos_tt corner, %d C; source and bulk at 0 V; Vgs swept from %g V in %g mV steps"
+                 % (d.temp, d.vgstart, d.vstep * 1e3)]
+        for first, ds in groups:
+            names = " and ".join("%s at W/L = %g/%g um" % (x.name, x.w, x.l) for x in ds)
+            lines.append("  %s: Vgs to %g V, vg_lin at Vds = %g V, vg_sat at Vds = %g V"
+                         % (names, first.vdd, first.vlin, first.vdd))
+        lines[-1] += "; biases negative for the pFETs"
+        return lines
+
+    return dict(title="IHP-Open-PDK " + pdk, typical="mos_tt", corners=("mos_ss", "mos_ff"), devices=devices,
+                library=library, conditions=conditions)
+
+
+KITS = {"gf180mcu": gf180mcu, "sky130": sky130, "ihp-sg13g2": lambda: ihp("ihp-sg13g2"),
+        "ihp-sg13cmos5l": lambda: ihp("ihp-sg13cmos5l")}
 
 
 def simulator(path):
@@ -192,20 +538,37 @@ def compare(base, cand):
     return r
 
 
-def sweep(ng, work, side, dev, lib):
-    """Run one device's sweeps on one install and return {sweep: trace}. The
-    deck is decks/mos_iv.sp as the sanity checks render it, through vg_sat
-    and without vg_aux. A failed run is common.ngspice's SystemExit, which
-    comes after it has printed the log; it becomes Invalid here so the exit
-    status stays 2."""
-    c = conditions(dev)
-    deck, out, run = mos_deck(work, "%s_%s" % (side, dev), lib["header"], **c)
+def conditions(dev, corner, lib):
+    """One device's sweep conditions at one corner as mos_deck takes them: the
+    device's own geometry, supplies, temperature and step, through vg_sat
+    and without vg_aux, under the install's library corner."""
+    return dict(instance=dev.instance, pol=dev.pol, vdd=dev.vdd, vlin=dev.vlin, vaux=None, voff=dev.voff, temp=dev.temp,
+                vstep=dev.vstep, vgstart=dev.vgstart, imeas=dev.imeas, pre="set numdgt=%d" % NUMDGT, last=SWEEPS[-1],
+                header=lib["header"](dev, corner))
+
+
+def label(dev, corner, typical):
+    """A device at one corner as the report names it: the device alone at the
+    typical corner, the device and the corner elsewhere."""
+    return dev.name if corner == typical else "%s %s" % (dev.name, corner)
+
+
+def sweep(ng, work, side, dev, corner, lib, typical):
+    """Run one device's sweeps at one corner on one install and return
+    {sweep: trace}. The deck is decks/mos_iv.sp as the sanity checks render
+    it, through vg_sat and without vg_aux, under the install's spiceinit when
+    it has one. A failed run is common.ngspice's SystemExit, which comes
+    after it has printed the log; it becomes Invalid here so the exit status
+    stays 2."""
+    c = conditions(dev, corner, lib)
+    deck, out, run = mos_deck(work, "%s_%s_%s" % (side, dev.name, corner), **c)
     try:
-        ngspice(ng, deck, cwd=work)
+        ngspice(ng, deck, cwd=work, spiceinit=lib["spiceinit"])
     except SystemExit as failed:
-        raise Invalid("%s %s: %s (the ngspice log is above)" % (side, dev, failed)) from None
+        raise Invalid("%s %s: %s (the ngspice log is above)" % (side, label(dev, corner, typical), failed)) from None
     except (OSError, UnicodeError) as failed:
-        raise Invalid("%s %s: could not run %s with %s (%s)" % (side, dev, deck, ng, failed)) from None
+        raise Invalid("%s %s: could not run %s with %s (%s)"
+                      % (side, label(dev, corner, typical), deck, ng, failed)) from None
     traces = {}
     for s in run:
         path = "%s.%s" % (out, s)
@@ -215,38 +578,51 @@ def sweep(ng, work, side, dev, lib):
     return traces
 
 
-def run(baseline, candidate, ng):
+def corners_of(kit, corners):
+    """The corners compared: the typical one, then with --corners the slow and fast pair."""
+    return (kit["typical"],) + (kit["corners"] if corners else ())
+
+
+def run(kit, baseline, candidate, ng, corners):
     """Compare the two installs. Returns (report, number of sweeps that moved)."""
-    sides = (("baseline", library(baseline, "baseline")), ("candidate", library(candidate, "candidate")))
+    sides = (("baseline", kit["library"](baseline, "baseline", corners)),
+             ("candidate", kit["library"](candidate, "candidate", corners)))
     sim = simulator(ng)
     results = []
     with tempfile.TemporaryDirectory(prefix="pdkdiff-") as work:
-        for dev in DEVICES:
-            base, cand = [sweep(ng, work, side, dev, lib) for side, lib in sides]
-            results += [(dev, s, compare(base[s], cand[s])) for s in SWEEPS]
-    return report(sides, sim, results), sum(not r["identical"] for _, _, r in results)
+        for dev in kit["devices"]:
+            for corner in corners:
+                base, cand = [sweep(ng, work, side, dev, corner, lib, kit["typical"]) for side, lib in sides]
+                results += [(label(dev, corner, kit["typical"]), s, compare(base[s], cand[s])) for s in SWEEPS]
+    return report(kit, sides, sim, results, corners), sum(not r["identical"] for _, _, r in results)
 
 
-def report(sides, sim, results):
-    """The report as text: each install's path, gf180mcu_fd_pr commit, layout
-    and model-file SHA-256s; the simulator's path, version and SHA-256; the
-    conditions; one result per device and sweep; the totals."""
-    c = conditions(DEVICES[0])
-    p = ref.DEVICES[DEVICES[0]]
-    lines = ["GF180MCU re-pin comparison (sanity/pdkdiff.py), %s, %s"
-             % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), platform.platform()),
-             "Conditions: typical corner, %d C; source and bulk at 0 V; Vgs swept from %g to %g V in %g mV steps"
-             % (ref.TEMP, c["vgstart"], c["vdd"], c["vstep"] * 1e3),
-             "  vg_lin at Vds = %g V, vg_sat at Vds = %g V; %s at W/L = %g/%g um, biases negative for the pFET"
-             % (c["vlin"], c["vdd"], " and ".join(DEVICES), p["w"], p["l"]),
-             "  Deck sanity/decks/mos_iv.sp, wrdata with numdgt = %d; every bias and current sample compared exactly"
-             % NUMDGT,
-             ""]
+def report(kit, sides, sim, results, corners):
+    """The report as text: each install's path, stamp and model-file (and, for
+    the IHP kits, .osdi) SHA-256s; the simulator's path, version and SHA-256;
+    the conditions; one result per device, corner and sweep; the totals. A
+    differing .osdi hash is noted and changes no exit status."""
+    lines = ["%s re-pin comparison (sanity/pdkdiff.py), %s, %s"
+             % (kit["title"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), platform.platform())]
+    lines += kit["conditions"](kit["devices"])
+    if len(corners) > 1:
+        lines.append("Corners compared: %s" % ", ".join(corners))
+    lines.append("  Deck sanity/decks/mos_iv.sp, wrdata with numdgt = %d; every bias and current sample compared exactly"
+                 % NUMDGT)
+    lines.append("")
     for side, lib in sides:
         lines.append("%-10s %s" % (side, lib["prefix"]))
-        lines.append("%-10s gf180mcu_fd_pr %s, models/ngspice/*%s" % ("", lib["revision"], lib["ext"]))
-        for name, path in sorted(lib["files"].items()):
-            lines.append("%-10s   %-14s sha256 %s" % ("", name + lib["ext"], file_sha256(path)))
+        for line in lib["revision"]:
+            lines.append("%-10s %s" % ("", line))
+        for name, sha in lib["files"]:
+            lines.append("%-10s   %-14s sha256 %s" % ("", name, sha))
+        for name, sha in lib["osdi"]:
+            lines.append("%-10s   osdi %-14s sha256 %s" % ("", name, sha))
+    base, cand = (dict(lib["osdi"]) for _, lib in sides)
+    differ = sorted(name for name in base.keys() | cand.keys() if base.get(name) != cand.get(name))
+    if differ:
+        lines.append("%-10s compiled .osdi libraries that differ between the installs: %s "
+                     "(the sweeps decide the exit status)" % ("note", ", ".join(differ)))
     lines += ["%-10s %s" % ("ngspice", sim["path"]),
               "%-10s %s" % ("", sim["version"]),
               "%-10s sha256 %s" % ("", sim["sha256"]), ""]
@@ -264,13 +640,19 @@ def report(sides, sim, results):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--pdk", choices=tuple(KITS), default="gf180mcu", help="the PDK of both installs (default: gf180mcu)")
+    ap.add_argument("--corners", action="store_true",
+                    help="also compare the slow and fast corners (ss and ff; mos_ss and mos_ff for the IHP kits)")
     ap.add_argument("--baseline", required=True, help="bootstrap.sh --prefix holding the pin compared against")
     ap.add_argument("--candidate", required=True, help="bootstrap.sh --prefix holding the new pin")
     ap.add_argument("--ngspice", required=True,
                     help="the ngspice binary for every run, e.g. <prefix>/tools/ngspice/bin/ngspice")
     a = ap.parse_args(argv)
+    kit = KITS[a.pdk]()
+    corners = corners_of(kit, a.corners)
+    paths = [os.path.abspath(os.path.expanduser(p)) for p in (a.baseline, a.candidate, a.ngspice)]
     try:
-        text, changed = run(*(os.path.abspath(os.path.expanduser(p)) for p in (a.baseline, a.candidate, a.ngspice)))
+        text, changed = run(kit, *paths, corners)
     except (Invalid, OSError) as invalid:
         sys.stderr.write("pdkdiff: %s\n" % invalid)
         return 2

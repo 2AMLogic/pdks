@@ -654,16 +654,21 @@ The same search explained several deviations:
 
 A re-pin PR shows that the sanity checks still pass inside their windows,
 and a model change small enough to stay inside a window passes them
-unnoticed. `sanity/pdkdiff.py` answers the stricter question for GF180MCU:
+unnoticed. `sanity/pdkdiff.py --pdk <kit>` answers the stricter question:
 do the devices give the same numbers at two pins? It runs the typical-corner
-Id–Vg sweeps `vg_lin` (Vds = 0.05 V) and `vg_sat` (Vds = 3.3 V) of
-`nfet_03v3` and `pfet_03v3` on both installs with the conditions the sanity
-checks use (25 °C, W/L = 10/0.28 µm, Vgs from 0 to 3.3 V in 5 mV steps),
-with one ngspice binary, and compares every exported bias and current
-sample exactly (`numdgt = 17`, no tolerance). Every valid comparison gives a
-report for the PR: each sweep is `identical`, or `changed` with the number
-of points that moved and the largest shift's bias and size in amperes,
-inside a sanity window or not.
+Id–Vg sweeps `vg_lin` (low Vds) and `vg_sat` (Vds = VDD) of a kit's compared
+FETs on both installs, with the conditions the kit's own sanity checks use
+and one ngspice binary, and compares every exported bias and current sample
+exactly (`numdgt = 17`, no tolerance). Every valid comparison gives a report
+for the PR: each sweep is `identical`, or `changed` with the number of points
+that moved and the largest shift's bias and size in amperes, inside a sanity
+window or not.
+
+| Kit | Devices | Conditions (their sanity checks') | Corners |
+|---|---|---|---|
+| `gf180mcu` (default) | `nfet_03v3`, `pfet_03v3` at W/L = 10/0.28 µm | 25 °C, Vds 0.05 / 3.3 V, Vgs 0 to 3.3 V in 5 mV steps | `typical`, `ss`, `ff` |
+| `sky130` | `nfet_01v8`, `pfet_01v8` at 7/0.15 µm | 27 °C, Vds 0.05 / 1.8 V, 5 mV steps, current `i(vs)`, under the install's `spiceinit` | `tt`, `ss`, `ff` |
+| `ihp-sg13g2`, `ihp-sg13cmos5l` | `sg13_lv_nmos`, `sg13_lv_pmos` at 10/0.13 µm; `sg13_hv_nmos` at 10/0.45 µm and `sg13_hv_pmos` at 10/0.40 µm | 27 °C, Vds 0.05 V (LV) or 0.1 V (HV) and VDD 1.2 / 3.3 V, 2 mV steps, under the install's `spiceinit` | `mos_tt`, `mos_ss`, `mos_ff` |
 
 Prepare two prefixes, one per pin, and compare them with one binary:
 
@@ -675,31 +680,70 @@ git worktree add ../pdks-base <commit>
 ./bootstrap.sh --pdk gf180mcu --prefix ~/pdks-gf180mcu-new --skip-sanity
 python3 sanity/pdkdiff.py --baseline ~/pdks-gf180mcu-base --candidate ~/pdks-gf180mcu-new \
   --ngspice ~/pdks-gf180mcu-new/tools/ngspice/bin/ngspice > pdkdiff-gf180mcu.txt
+# Another kit, with its slow and fast corners added (--corners).
+python3 sanity/pdkdiff.py --pdk ihp-sg13g2 --corners --baseline ~/pdks-base --candidate ~/pdks-new \
+  --ngspice ~/pdks-new/tools/ngspice/bin/ngspice > pdkdiff-ihp-sg13g2.txt
 ```
 
-Attach `pdkdiff-gf180mcu.txt` to the re-pin PR next to the sanity results.
-It records each prefix's path, its `gf180mcu_fd_pr` commit (read from the
-prefix's `.bootstrap-stamp`) and the SHA-256 of the two model files the
-decks read, then the simulator's path, version and SHA-256, so a reviewer
-can check the inputs against `pdks/gf180mcu/files.sha256` at each pin. The
-historical `*.ngspice` model names and the current `*.spice` ones are both
-read, so a prefix from before the rename compares against one after it.
+Attach the report to the re-pin PR next to the sanity results. It records
+each prefix's path, what its bootstrap stamp holds (the `gf180mcu_fd_pr`
+commit; the IHP-Open-PDK commit and the OpenVAF-reloaded version; the
+SKY130 tarball SHA-256s, with the open_pdks and `sky130_fd_pr` commits read
+from the prefix's own `sky130A/.config/nodeinfo.json`, since its stamp holds
+no commit) and the SHA-256 of the model files the decks read, then the
+simulator's path, version and SHA-256, so a reviewer can check the inputs
+against `pdks/<pdk>/*.{sha256,lock}` at each pin. For SKY130 this includes each
+compared corner's selector, shared settings such as `all.spice`, and the model
+files for the compared devices.
+For the IHP kits, model paths are relative to the install's `IHP-Open-PDK`
+checkout. A linked SG13CMOS5L corner library can select cards in the SG13G2
+directory. The report gives the compiler's CPU target when the stamp records
+it. It also hashes every compiled `.osdi`, since the compiler can change
+the result; a differing `.osdi` hash is noted in the report and does not by
+itself give exit 1 — the sweeps decide. An IHP prefix's `spiceinit` loads its
+`.osdi` files by absolute path, so a copied prefix still names the original's
+files; the comparison points every load at the prefix's own `ngspice/osdi/`
+and refuses if one is missing. The historical GF180MCU `*.ngspice` model
+names and the current `*.spice` ones are both read, so a prefix from before
+the rename compares against one after it.
 
 The exit status follows `diff`: 0 when every sweep is identical, 1 when one
 moved (the report is complete either way), 2 when a comparison could not be
-made. A missing model, a failed simulation, a missing, incomplete, malformed
-or non-finite trace, and an invalid or different bias grid all exit 2 with
-a diagnostic on stderr and an empty report.
+made. A missing model file or OSDI, a failed simulation, a missing,
+incomplete, malformed or non-finite trace, and an invalid or different bias
+grid all exit 2 with a diagnostic on stderr and an empty report. `--corners`
+adds one header line, `Corners compared: ...`, and names each off-typical
+result by device and corner (`nfet_03v3 ss vg_lin`); without it the GF180MCU
+report is the one before the other kits were added, byte for byte apart from
+its timestamp.
 
-Scope: the two 3.3 V GF180MCU FETs at the typical corner, on one host; the
-report says which. Other PDKs, corners and analyses are not compared, and a
-result on one host says nothing about another host's arithmetic. The sanity
-checks stay in the re-pin workflow; this adds to them.
+Scope: the devices and corners above, on one host; the report says which.
+Mismatch, noise and passives are not compared, and a result on one host says
+nothing about another host's arithmetic. The sanity checks stay in the
+re-pin workflow; this adds to them.
 
-On 2026-12-21 (Linux x86_64, ngspice 47) the pair of the open_pdks
-`f6eeac7` re-pin (#16, PR #21), `gf180mcu_fd_pr` `faef89e8` against
-`b6866b82`, compared identical in all four sweeps, as did two installs of
-the same pin.
+Recorded comparisons (Linux x86_64, ngspice 47, 2026-12-28; the GF180MCU
+pair on 2026-12-21):
+
+| Kit | Current pin | Against | Result |
+|---|---|---|---|
+| GF180MCU | open_pdks `f6eeac7` (#16, PR #21), `gf180mcu_fd_pr` `b6866b82` | `faef89e8` | 4 sweeps identical, as were two installs of the same pin |
+| SKY130 | open_pdks `f6eeac7`, `sky130_fd_pr` `403964dc` | ciel release `d658698b` (2026-07-04, the release before the pin; `sky130_fd_pr` `403964dc`) | 4 identical. The main library and both device PM3 files matched byte for byte |
+| SKY130 | the same | ciel release `a492ff78` (2025-08-13, the nearest asset to the previous pin `c6d73a35` of 2025-08-09, which has none and no longer installs; `sky130_fd_pr` `1232782c`) | 4 identical: the 1.8 V devices' `tt` files did not change across that `sky130_fd_pr` move |
+| SG13G2 | IHP-Open-PDK v0.3.0 `5cccb161` | `737ab476` (2025-11-18, the dev commit before "Split ngspice simulation library for cmos and rf-cmos") | 8 changed. LV: 62–86 of 601 points per sweep move, by at most 2e-18 A (last-bit roundoff). HV: every point; the `vg_lin` shifts are at most 2e-17 A, `sg13_hv_nmos vg_sat` moves by −1.5e-6 A at Vgs = 1.804 V (0.08 %) and `sg13_hv_pmos vg_sat` by +5.2e-9 A at Vgs = −1.534 V (0.0014 %). `psp103.osdi` and `psp103_nqs.osdi` differ too (compiled from the two trees) and are noted. v0.2.0 `ae3c7428` cannot be installed: its tree has no `libs.tech/verilog-a` to compile |
+| SG13CMOS5L | IHP-Open-PDK dev `8e07a1f1` (2026-10-05) | `719b8fd6` (2026-09-18, the merge before the guard-ring work) | 8 identical: the six MOS model files and all six `.osdi` byte-identical |
+| SG13CMOS5L | the same | `a8ab5d4e` (2026-08-31, the commit that moved it into IHP-Open-PDK and fixed its osdi symlinks) | 8 identical, and the report notes that `psp103.osdi` and `psp103_nqs.osdi` differ: the model files are byte-identical, but `PSP103_module.include` changed in between, so the compiled models did. No commit since the move changes the six MOS model files |
+
+An install compared with itself reports every sweep identical for all four
+kits, with and without `--corners` (12 sweeps for GF180MCU and SKY130, 24
+for the IHP kits). CI runs that self-comparison for every kit, with
+`--corners` for GF180MCU and the IHP kits; SKY130's `ss`/`ff` libraries take
+minutes a sweep, so CI compares its corners only through the stand-in
+prefixes of `sanity/test_pdkdiff.py`. That suite also edits one parameter of
+a copied install per kit and checks that the copy's sweeps are the ones named
+and the copy's files the ones hashed; for the IHP kits CI does the same on
+the real install, and removes the copy's `psp103.osdi` to check that the
+comparison refuses rather than simulate the original's models.
 
 ## Licences
 
