@@ -11,6 +11,17 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-28
+
+- **Issue #226** (closed): Use the CSV gap status as the only sheet-resistance filter
+- **PR #229**: Drop the norsheet switch from interconnect_inc
+- **Issue #225** (closed): Run GT2N sanity once in the path-with-spaces CI step
+- **PR #228**: ci: run GT2N sanity once in the path-with-spaces step
+- **Issue #221** (closed): Extend the pin comparison to SKY130 and the IHP kits
+- **PR #222**: feat: extend the pin comparison to SKY130 and the IHP kits
+- **Issue #223** (closed): Reuse the shared ngspice runner for site sweeps
+- **PR #224**: site: reuse the shared ngspice runner for site sweeps
+
 ### 2026-12-25
 
 - **PR #215**: fix(site): include GT2N and validate audit counts against the repository

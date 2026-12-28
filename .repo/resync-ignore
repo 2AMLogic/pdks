@@ -1,0 +1,11 @@
+# Local update-tools backports for pdks#220. Remove these pins and their pin
+# assertions once a published release's own commands and guides pass the
+# overwrite-preview, staged-apply and staged-landing tests in scripts/test_update_tools.py.
+.claude/skills/repo/references/update-tools-versions.md
+.agents/skills/repo/references/update-tools-versions.md
+.claude/skills/repo/references/update-tools-update.md
+.agents/skills/repo/references/update-tools-update.md
+.claude/skills/repo/references/update-tools-landing.md
+.agents/skills/repo/references/update-tools-landing.md
+.claude/commands/repo/update-tools.md
+.agents/skills/repo-update-tools/SKILL.md

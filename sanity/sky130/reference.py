@@ -501,7 +501,8 @@ VT_SANITY_MARGIN = 0.25   # V
 MISMATCH_LIVE = 0.1       # mV um; the floor where vth0_slope is 0: a dead deck reads below it
 # The 3.3 V / 5 V devices' Vt windows, from the "Device Details" tables at
 # the same commit. Only their span enters VT_SANITY; the rows are not
-# checked against the models here.
+# checked against the models here (hv.py does that, from
+# hv_reference.py).
 #   nfet_03v3_nvt and nfet_05v0_nvt share docs/rules/device-details/
 #   nfet_03v3_nvt-and-nfet_05v0_nvt/nfet_03v3_nvt-and-nfet_05v0_nvt-table0.rst
 #   (SHA-256 24b94fa78cda3462d288d47cd6023b0c7fe9ab01ec099d9b7e12c521cccc1712):

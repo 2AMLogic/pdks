@@ -245,6 +245,10 @@ jobs:
           edited=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$parm")
           grep -q "sg13g2_moslv_parm.lib sha256 $edited" copy.txt
 
+      - name: SKY130 report rows are stored in the unit they name
+        if: matrix.pdk == 'sky130'
+        run: python3 -m unittest sanity.sky130.test_hv
+
       - name: Upload sanity results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -446,6 +450,9 @@ jobs:
 
       - name: The check fails on a wrong headline, row or results file
         run: python3 -m unittest scripts.test_check_readme_counts
+
+      - name: Test the installed update-tools workflows
+        run: python3 -m unittest scripts.test_update_tools
 
   site:
     name: site
