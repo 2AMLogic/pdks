@@ -144,7 +144,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
 
    Stage Repo Skills and full installers from their clean apply checkout.
    Verify the released output before reapplying any approved local patch.
-   Use this block for Repo Skills on `--no-commit` as well. Other direct
+   Use this block for Loom and Repo Skills on `--no-commit` as well. Other direct
    updates with a complete write plan stage from the checked write set.
    For Loom use the paths printed by its staged apply and verify that the
    resulting tree contains the confirmed release.
@@ -230,6 +230,22 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        || stop_landing "Could not stage the selected paths"
    fi
 
+   if [ -n "$loom_staged" ] || [ -n "$REPO_RUN" ]; then
+     tree=$(git -C "$APPLY" write-tree) && base=$(git -C "$APPLY" rev-parse --verify HEAD) \
+       || stop_landing "Could not read the candidate tree and base"
+     # Worktree removal also deletes ignored files. Check the actual output
+     # before disposing of it, including one-time changes a rerun may skip.
+     if [ -n "$loom_staged" ]; then
+       ignored=$(git -C "$APPLY" ls-files --others --ignored --exclude-standard) \
+         || stop_landing "Could not inspect ignored output"
+       [ -z "$ignored" ] || stop_landing "Ignored output omitted from the candidate: $ignored"
+     fi
+     if [ -n "$REPO_RUN" ] || [ "$LAND_SHAPE" = uncommitted ]; then
+       remainder=$(git -C "$APPLY" ls-files --others) && [ -z "$remainder" ] &&
+         git -C "$APPLY" diff --quiet --ignore-submodules=none || stop_landing "Candidate has unstaged output"
+     fi
+   fi
+
    if [ -n "$loom_staged" ]; then
      source="$stage_dir/source"
      source_sha=$(cat "$stage_dir/loom-source-sha") &&
@@ -237,8 +253,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        || stop_landing "Could not verify the pinned Loom source"
      version=$(set -o pipefail; git -C "$source" show "$source_sha:package.json" |
        jq -er '.version | strings | select(length > 0)') || stop_landing "Could not read the pinned Loom version"
-     tree=$(git -C "$APPLY" write-tree) &&
-       base_tree=$(git -C "$APPLY" rev-parse 'HEAD^{tree}') || stop_landing "Could not read the staged Loom tree"
+     base_tree=$(git -C "$APPLY" rev-parse "$base^{tree}") || stop_landing "Could not read the staged Loom tree"
      # A no-op resync can retain the last applied SHA for the same release.
      # A tree that will advance the branch must stamp the confirmed SHA.
      receipt_sha=$source_sha
@@ -250,28 +265,43 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
            ($sha == "" or .loom_commit == $sha)' >/dev/null
      ) || stop_landing "The staged Loom receipt differs from the confirmed release"
 
-     # Loom resolves its target through the primary checkout. Verify the
-     # exact staged tree in a standalone checkout so local hooks, an exclude
-     # rule or an untracked file from the apply cannot hide missing payload.
-     snapshot=$(git -C "$APPLY" -c commit.gpgSign=false commit-tree "$tree" -p HEAD \
+     # A successful dry run can still report generated changes, including
+     # the merge driver in .gitattributes. Apply to the exact staged tree in
+     # a standalone clone without the consumer's hooks or local excludes.
+     snapshot=$(git -C "$APPLY" -c commit.gpgSign=false commit-tree "$tree" -p "$base" \
        -m "chore(loom): resync installed Loom to v$version") \
        || stop_landing "Could not snapshot the staged Loom tree"
      verify=$(mktemp -d "$stage_dir/verify.XXXXXXXX") || stop_landing "Could not reserve a verification checkout"
      (export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
       git clone -q --shared --no-checkout --template= -- "$APPLY" "$verify" &&
-        git -C "$verify" -c core.hooksPath=/dev/null checkout -q --detach "$snapshot"
-     ) || stop_landing "Could not materialize $tree at $verify"
-     (cd "$verify" && ./.loom/scripts/resync-installed.sh --source "$source" --dry-run) \
+        git -C "$verify" -c core.hooksPath=/dev/null checkout -q --detach "$snapshot" &&
+        cd "$verify" || exit 1
+      rc=0
+      output=$(LOOM_RESYNC_SYNC_LABELS=0 ./.loom/scripts/resync-installed.sh \
+        --source "$source" --output "$verify/worktree" --base "$snapshot" 2>&1) || rc=$?
+      if [ "$rc" = 75 ] &&
+         [[ "${output##*$'\n'}" == '[resync] '*'. [label check FAILED TO RUN -- labels unverified]' ]] &&
+         [[ "$output" != *'BROKEN GUARD INSTALL'* ]] &&
+         "$verify/worktree/.loom/scripts/check-guards-installed.sh" --root "$verify/worktree" --quiet; then
+        rc=0
+      fi
+      if [ "$rc" != 0 ]; then
+        printf '%s\n' "$output" >&2
+        exit 1
+      fi
+      # The clean apply must leave every file alone, including ignored paths.
+      [ "$(git -C "$verify/worktree" rev-parse --verify HEAD)" = "$snapshot" ] || exit 1
+      remaining=$(git -C "$verify/worktree" status --porcelain=v1 --ignored -uall --ignore-submodules=none) || exit 1
+      if [ -n "$remaining" ]; then
+        printf 'A clean Loom apply still changes these paths:\n%s\n' "$remaining" >&2
+        exit 1
+      fi
+     ) \
        || stop_landing "The fresh Loom candidate at $verify differs from the confirmed release"
      rm -rf -- "$verify" || stop_landing "Could not remove the verification checkout at $verify"
    elif [ -n "${REPO_RUN:-}" ]; then
      source_sha=$(cat "$REPO_RUN/repo-source-sha") && version=$(git -C "$REPO_RUN/source" show "$source_sha:VERSION") \
        || stop_landing "Could not read the pinned release"
-     remainder=$(git -C "$APPLY" ls-files --others) && [ -z "$remainder" ] &&
-       git -C "$APPLY" diff --quiet --ignore-submodules=none || stop_landing "Candidate omits updater output"
-     tree=$(git -C "$APPLY" write-tree) && base=$(git -C "$APPLY" rev-parse HEAD) \
-       || stop_landing "Could not read the candidate tree and base"
-
      # Read the receipts and run the installed updater from the exact tree to
      # be reviewed. A clean filter, ignore rule or symlink can change which
      # files a fresh checkout actually contains.
@@ -297,7 +327,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      fi
      git -C "$verify" read-tree -m -u "$tree" "$base" &&
        git -C "$APPLY" worktree remove "$verify" || stop_landing "Inspect the verification checkout at $verify"
+   fi
 
+   if [ -n "$loom_staged" ] || [ -n "$REPO_RUN" ]; then
      # Check the actual paths against local work, including staged edits whose
      # working copy matches the base. Git's fast-forward checks again at land.
      [ "$(git -C "$LAND" rev-parse HEAD)" = "$base" ] || stop_landing "The destination moved"
@@ -317,6 +349,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        fi
        git -C "$APPLY" read-tree -m -u "$tree" "$base" &&
          git -C "$LAND" worktree remove "$APPLY" || stop_landing "Inspect the transferred checkout at $APPLY"
+       if [ -n "$loom_staged" ]; then
+         rm -f -- "$stage_dir/resync-apply.log" || stop_landing "Could not remove the apply log"
+       fi
      fi
    fi
    ```
@@ -327,9 +362,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    managed file. Start a fresh run from the same source SHA, select the
    release installer, preview its changes and confirm them before applying.
    The failed candidate remains available for comparison.
-   If Loom still reports drift, inspect the named paths and the staged
-   candidate. Resolve the cause and repeat the preview and apply before
-   advancing the destination.
+   If Loom produces ignored output or the clean apply changes any paths,
+   inspect those files in the candidate. Resolve the cause and repeat the
+   preview and apply before transferring changes or advancing the branch.
 
 2. **Cross-check the flagged set before committing.** Staging is the last point
    at which a dropped repo-local patch is still cheap to recover. Record the

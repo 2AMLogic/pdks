@@ -156,13 +156,13 @@ class LandingTest(unittest.TestCase):
         installed = "installed\n"
         self.loom_release(version, {"ci-principles.md": installed})
         self.loom_receipt = ".loom/install-metadata.json"
-        docs = self.land / ".loom/docs"
-        docs.mkdir(parents=True)
-        (docs / "ci-principles.md").write_text(installed)
+        self.docs = self.land / ".loom/docs"
+        self.docs.mkdir(parents=True)
+        (self.docs / "ci-principles.md").write_text(installed)
         (self.land / self.loom_receipt).write_text(json.dumps({
             "loom_version": version,
             "loom_commit": self.git(self.loom_source, "rev-parse", "HEAD").strip(),
-        }))
+        }, separators=(",", ":")) + "\n")
         self.install_loom_updater()
         (self.land / "retired").write_text("tracked\n")
         self.git(self.land, "add", "--", ".loom", "retired")
@@ -200,6 +200,11 @@ if [[ "${1:-}" = --output ]]; then
 fi
 if [[ "${1:-}" = --dry-run ]]; then
   drift=0
+  # The merge driver is a generated file. Loom reports the missing rule
+  # without counting it as drift in the dry-run exit status.
+  if [[ -f "$source/generate-attributes" && ! -f .gitattributes ]]; then
+    echo "  would add .loom/install-metadata.json merge=ours rule to .gitattributes"
+  fi
   for file in "$source"/defaults/docs/*; do
     rel="docs/${file##*/}"
     if ! cmp -s "$file" ".loom/$rel"; then
@@ -212,6 +217,9 @@ fi
 if [[ "$out" != "$PWD" ]]; then git worktree add --detach -q "$out" "$base"; fi
 hook_paths=$(git -C "$out" diff --name-only)
 for file in "$source"/defaults/docs/*; do cp "$file" "$out/.loom/docs/"; done
+if [[ -f "$source/generate-attributes" && ! -f "$out/.gitattributes" ]]; then
+  echo '.loom/install-metadata.json merge=ours' > "$out/.gitattributes"
+fi
 version=$(jq -r .version "$source/package.json")
 sha=$(git -C "$source" rev-parse HEAD)
 printf '{"loom_version":"%s","loom_commit":"%s"}\\n' "$version" "$sha" > "$out/.loom/install-metadata.json"
@@ -221,7 +229,7 @@ paths=()
 while IFS= read -r entry; do
   rel=${entry:3}
   case "$rel" in
-    .loom/docs/*|.loom/install-metadata.json)
+    .loom/docs/*|.loom/install-metadata.json|.gitattributes)
       if ! grep -Fxq -- "$rel" <<< "$hook_paths"; then paths+=("$rel"); fi ;;
   esac
 done < <(git -C "$out" status --porcelain -uall)
@@ -477,12 +485,102 @@ fi
         (self.land / ".git/info/exclude").write_text(path + "\n")
         result = self.loom_update(runtime=1)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("fresh Loom candidate", result.stderr)
+        self.assertIn("Ignored output omitted from the candidate", result.stderr)
+        self.assertIn(path, result.stderr)
         self.assertIn("would create docs/champion-pr-merge-rationale.md", result.stdout)
         self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
         self.assertEqual(self.git(self.land, "ls-tree", "HEAD", "--", path), "")
         candidate, = self.root.glob("update-tools-loom-*/worktree")
         self.assertEqual((candidate / path).read_text(), "new managed file\n")
+
+    def test_uncommitted_loom_preserves_ignored_local_note(self):
+        path = ".loom/docs/champion-pr-merge-rationale.md"
+        self.loom_release("0.20.197", {Path(path).name: "new managed file\n"})
+        (self.land / ".git/info").mkdir()
+        (self.land / ".git/info/exclude").write_text(path + "\n")
+        original = b"project note\r\nwith no final newline"
+        (self.land / path).write_bytes(original)
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        index = self.git(self.land, "write-tree")
+        result = self.loom_update(shape="uncommitted", runtime=1)
+        self.assertEqual((self.land / path).read_bytes(), original)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(path, result.stderr)
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual((self.docs / "ci-principles.md").read_text(), "installed\n")
+        self.assertEqual(json.loads((self.land / self.loom_receipt).read_text())["loom_version"], "0.20.192")
+
+    def test_uncommitted_loom_transfers_verified_changes_only(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n", "new.md": "new\n"})
+        note = self.land / "note"
+        note.write_text("staged\n")
+        self.git(self.land, "add", "note")
+        note.write_text("still editing\n")
+        index = self.git(self.land, "write-tree")
+        result = self.loom_update(shape="uncommitted")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(note.read_text(), "still editing\n")
+        self.assertEqual((self.docs / "ci-principles.md").read_text(), "updated\n")
+        self.assertEqual((self.docs / "new.md").read_text(), "new\n")
+        self.assertEqual(json.loads((self.land / self.loom_receipt).read_text())["loom_version"], "0.20.197")
+        self.assertFalse(list(self.root.glob("update-tools-loom-*")))
+        self.assertEqual(self.git(self.land, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_uncommitted_loom_rechecks_destinations_after_apply(self):
+        path = ".loom/docs/ci-principles.md"
+        self.loom_release("0.20.197", {Path(path).name: "updated\n"})
+        result = self.loom_update(shape="uncommitted", after_apply=(
+            f'echo local > "$LAND/{path}"\n'
+            f'git -C "$LAND" add -- "{path}"\n'
+            f'git -C "$LAND" restore --worktree --source=HEAD -- "{path}"'
+        ))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Local changes overlap the update", result.stderr)
+        self.assertEqual(self.git(self.land, "show", f":{path}"), "local\n")
+        self.assertEqual((self.land / path).read_text(), "installed\n")
+        self.assertEqual((self.land / self.loom_receipt).read_text(),
+                         self.git(self.land, "show", f"HEAD:{self.loom_receipt}"))
+
+    def prepare_loom_merge_rule(self):
+        (self.loom_source / "generate-attributes").touch()
+        self.git(self.loom_source, "add", "generate-attributes")
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+
+    def test_loom_lands_generated_merge_rule(self):
+        self.prepare_loom_merge_rule()
+        result = self.loom_update(runtime=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "show", "HEAD:.gitattributes"),
+                         ".loom/install-metadata.json merge=ours\n")
+
+    def test_loom_ignored_merge_rule_prevents_landing(self):
+        self.prepare_loom_merge_rule()
+        (self.land / ".git/info").mkdir()
+        (self.land / ".git/info/exclude").write_text(".gitattributes\n")
+        result = self.loom_update()
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".gitattributes", result.stderr)
+        self.assertFalse((self.land / ".gitattributes").exists())
+        candidate, = self.root.glob("update-tools-loom-*/worktree")
+        self.assertIn("merge=ours", (candidate / ".gitattributes").read_text())
+
+    def test_loom_clean_apply_detects_generated_file_missing_from_recipe(self):
+        self.prepare_loom_merge_rule()
+        # Model a staging recommendation that omitted a generated file even
+        # though it was visible to Git. Dry-run alone would return success.
+        result = self.loom_update(after_apply=r"""
+sed 's/ \.gitattributes$//' "$STAGING_ROOT/resync-apply.log" > "$STAGING_ROOT/recipe"
+mv "$STAGING_ROOT/recipe" "$STAGING_ROOT/resync-apply.log"
+""")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("A clean Loom apply still changes these paths", result.stderr)
+        self.assertIn("?? .gitattributes", result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertFalse((self.land / ".gitattributes").exists())
 
     def test_loom_checkout_hook_omission_prevents_landing(self):
         path = ".loom/docs/ci-principles.md"
@@ -812,8 +910,7 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
                 "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, landing), after_confirmation,
                 recipe("# apply after the confirmation", update), after_apply,
             ])
-            if shape != "uncommitted" or tool_root != ".loom":
-                blocks.append(recipe(STAGE, landing))
+            blocks.append(recipe(STAGE, landing))
             if shape != "uncommitted":
                 blocks.extend([recipe(REVIEW, landing), recipe(COMMIT, landing)])
         blocks.append(cleanup)

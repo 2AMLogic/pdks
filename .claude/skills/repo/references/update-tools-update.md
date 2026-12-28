@@ -234,7 +234,7 @@ APPLY="$LAND"
 The four shapes, and what each means for the rest of the run:
 
 - **`uncommitted`** — `--no-commit` / `--stage-only`. Nothing is landed, so
-  the destination is `<this-repo>`. Repo Skills transfers its verified changes
+  the destination is `<this-repo>`. Loom and Repo Skills transfer their verified changes
   there for review. A full installer without a write plan reports its private checkout.
 - **`feature`** — on a feature branch, and no `--branch`. The update is applied
   there. Step 5 fast-forwards the feature branch to the verified commit.
@@ -263,7 +263,7 @@ update the clean source clone first. For a Git-backed source run
 
 Bind these variables once per tool and keep them through confirmation and
 landing. Loom and Repo Skills use a private source checkout for preview,
-apply, and verification. Committed updates start from the previewed base.
+apply, and verification. Both modes start from the previewed base.
 
 ```bash
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -310,12 +310,9 @@ if [ "<tool-root>" = .loom ]; then
     || { echo "ERROR: could not reserve a Loom staging directory — stopping before any update." >&2; exit 1; }
   pin_source "$LOOM_SOURCE_CHECKOUT" "$STAGING_ROOT" loom-source-sha || exit 1
   echo "Previewing Loom $version ($source_sha) on $base in $STAGING_ROOT"
-  RESYNC+=(--source "$STAGING_ROOT/source")
-  if [ "$LAND_SHAPE" != uncommitted ]; then
-    APPLY="$STAGING_ROOT/worktree"
-    RESYNC+=(--output "$APPLY" --base "$base")
-    MSG="chore(loom): resync installed Loom to v$version"
-  fi
+  APPLY="$STAGING_ROOT/worktree"
+  RESYNC+=(--source "$STAGING_ROOT/source" --output "$APPLY" --base "$base")
+  MSG="chore(loom): resync installed Loom to v$version"
 fi
 ```
 
@@ -393,7 +390,7 @@ ship one today; Anvil and kicad-tools do not, so
 their rows re-run the installer (see the verified note below).
 
 Run the resync script installed in the consumer. Loom runs from `$LAND`
-and uses `--output` for committed updates. Repo Skills receives explicit
+and uses `--output` for every update. Repo Skills receives explicit
 `--source` and `--target` paths. A full installer takes the selected
 apply checkout as its positional destination.
 
@@ -406,12 +403,13 @@ apply checkout as its positional destination.
   over an existing `.loom/` and exits with an error, which is the only situation
   this step ever runs in.
 
-  **Use `--output <dir>` for each Loom update that will be committed.**
+  **Use `--output <dir>` for every Loom update, including `--no-commit`.**
   Invoke it from `$LAND` with the bound `--base` and `--source` arguments.
-  The apply prints the paths for the staging checkout. Step 5
-  stages those paths, checks the candidate receipt and re-runs the preview
-  from the staged tree against the pinned source, then fast-forwards the
-  branch to the reviewed commit.
+  The apply prints the paths for the staging checkout. Landing item 1
+  stages those paths, checks the receipt and applies the pinned release
+  again in a clean copy of the staged tree. Any further file changes stop
+  the update. On `--no-commit`, transfer the verified diff to `$LAND` after
+  checking its destinations. For a commit, continue to review and landing.
   Each invocation reserves a private parent with `mktemp -d`. If the output
   worktree already exists, keep it for inspection and start a new invocation.
   **The apply's exit status is a gate** (the apply block above). Exit `0`
@@ -430,11 +428,8 @@ apply checkout as its positional destination.
   away — bind a fresh staging path by re-running the staging block, re-run the
   apply there with `--force`, and repeat step 5; deal with the superseded
   `$APPLY` only after the update has landed.
-  `--allow-worktree` is the **fallback** for when you deliberately mean to write
-  the primary checkout from a linked worktree; it is unsafe while the fleet is
-  live, and it writes `.loom/install-metadata.json` there too, not on your
-  branch. For an uncommitted in-place update that refuses a linked checkout,
-  report the refusal. A committed update uses the staged flow above.
+  Always use the staged flow from linked worktrees. `--allow-worktree` writes
+  to the primary checkout, including its `.loom/install-metadata.json`.
 - **Repo Skills** previews and applies from the same committed destination
   base, using the source SHA printed during setup. Landing stages the actual
   output in that checkout, including updates made through supported symlinks.
@@ -556,7 +551,7 @@ it costs one `git diff --name-only` per candidate file:
    ```
 
    For Repo Skills the bound `--target` selects the private checkout even
-   when the preview runs from `$LAND`. For committed Loom updates the bound
+   when the preview runs from `$LAND`. For Loom the bound
    `--base` selects the same destination commit in preview and apply. The
    transcript includes stderr to capture updater refusals, and redirection
    disables ANSI colors.
@@ -629,7 +624,7 @@ choices for the affected tool**, not a bare yes/no:
 
 - **apply and re-patch** — run the resync and re-apply the approved local
   patch before final review. Run landing item 1’s verification first for
-  Repo Skills and committed Loom updates. Re-patch in the candidate, or in
+  Repo Skills and Loom updates. Re-patch in the candidate, or in
   `$LAND` after a `--no-commit` transfer.
 - **skip this tool** — leave it stale for this run and keep the local patch;
 - **abort** — stop the whole update run.
@@ -717,10 +712,10 @@ a reason to reach for `--confirm-reinstall`.
 If the source clone has local modifications or `--ff-only` fails, report it
 and skip that tool rather than resolving on your own.
 
-After updating, re-read each metadata file to confirm the new version and show
-a summary of what changed in the apply checkout (`git -C "$APPLY" status --short`).
-For Repo Skills, also run the staging block in landing item 1 on
+For Loom and Repo Skills, run the staging block in landing item 1 even on
 `--no-commit`. It verifies the output and transfers the patch to `$LAND`
-with its existing index intact. Then run the preview cleanup block.
+with its existing index intact. Read the updated metadata and show
+`git -C "$LAND" status --short` after transfer, or inspect `$APPLY` before
+committing. Then run the preview cleanup block.
 
 [contract]: https://github.com/2AMLogic/repo/blob/main/INSTALLER-CONTRACT.md

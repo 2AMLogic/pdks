@@ -266,15 +266,15 @@ in this order:
 5. **Apply the confirmed update.** Only now run the tool's own updater or
    installer against `$APPLY`. Never hand-copy files. If the operator chose
    **apply and re-patch**, restore the approved patch before final review.
-   For Repo Skills and committed Loom updates, first verify the release in
+   For Repo Skills and Loom updates, first verify the release in
    landing item 1. Re-patch in the candidate, or in `$LAND` after a
    `--no-commit` transfer.
 
-After updating, re-read each metadata file to confirm the new version and show
-a summary of what changed (`git -C "$APPLY" status --short`). Unless `--no-commit` was
-passed, complete step 5 for this tool before starting the next one. On
-`--no-commit`, run landing item 1’s staging block for Repo Skills to transfer
-the verified changes into `$LAND`. Run the preview cleanup block after success.
+On `--no-commit`, run landing item 1’s staging block for Loom and Repo Skills
+to transfer the verified diff into `$LAND`. Check the updated metadata and
+show `git -C "$LAND" status --short` after transfer. For committed updates,
+inspect `$APPLY` and complete step 5 before starting the next tool. Run the
+preview cleanup block after success.
 
 **Read before running this step:** `.claude/skills/repo/references/update-tools-update.md` (or `.agents/skills/repo/references/update-tools-update.md`) — the landing-checkout selection blocks, the per-tool update commands, the `layout_version` rule, the repo-local modification check and Loom's destructive fallback.
 
@@ -299,8 +299,9 @@ that step 4 selected**:
 1. **Stage the installer's output.** For Repo Skills and full installers,
    stage the actual changes in the private checkout. Verify Repo Skills receipts
    against the pinned source. Stop if Git would omit ignored payload.
-   For committed Loom updates, stage the paths in the `--output` recipe.
-   Verify the staged receipt and managed files against the confirmed source.
+   For Loom, stage the paths in the `--output` recipe. Verify the receipt and
+   require a clean apply of the confirmed source to produce no further file
+   changes, including ignored and generated files.
    Use the checked write set for other direct updates.
 2. **Record the destination ref, base and index tree, then review the diff.** **Any file from step 4's
    `LOCAL MODIFICATIONS` set whose net delta is negative must be called out by
