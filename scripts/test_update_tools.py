@@ -1,5 +1,6 @@
 """Run the installed update-tools recipes in scratch directories."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -33,6 +34,7 @@ def recipe(marker, guide=GUIDES[0]):
 def run_recipe(tmp, block, transcript, status, **env):
     # Feed a recorded updater response to the published Bash block.
     setup = """
+UPDATE_CONFIRMED=1
 LAND=$PWD
 APPLY=$PWD/worktree
 RESYNC=(bash -c 'printf "%s\\n" "$1"; exit "$2"' _ "$1" "$2")
@@ -138,7 +140,7 @@ class LandingTest(unittest.TestCase):
         self.env = os.environ.copy()
         for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).splitlines():
             self.env.pop(name, None)
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", TMPDIR=str(self.root))
         self.git(self.land, "init", "-q", "--template=", "-b", "main")
         self.git(self.land, "config", "user.name", "Fixture")
         self.git(self.land, "config", "user.email", "test@example.org")
@@ -168,13 +170,11 @@ class LandingTest(unittest.TestCase):
         block = recipe(marker, guide).replace("/tmp/", f"{self.root}/")
         setup = """LAND=$1 APPLY=$2 LAND_SHAPE=$3
 DEFAULT=main CUR=feature BRANCH=tooling PROTECTION_SOURCE=fixture MSG="update tools"
+UPDATE_CONFIRMED=${UPDATE_CONFIRMED:-1}
 UPDATE_PATHS=(update.txt)
 # One invocation keeps RUN_ID across its blocks.
 if [ -z "${RUN_ID+set}" ]; then
   RUN_ID=$(cat "$(git -C "$LAND" rev-parse --absolute-git-dir)/update-tools-run/owner" 2>/dev/null)
-fi
-if [ -x "$LAND/.claude/skills/repo/scripts/resync-installed.sh" ]; then
-  RESYNC=("$LAND/.claude/skills/repo/scripts/resync-installed.sh")
 fi
 """
         return subprocess.run(
@@ -190,7 +190,7 @@ fi
         transcript = (header + "    git status   # confirm only expected resync output is dirty\n"
                       + record + "\n[resync] 1 file(s) updated, 0 removed, 0 unchanged, 0 skipped.")
         apply = recipe("# apply after the confirmation").split("# (Loom's --output")[0]
-        setup = 'LAND=$1; APPLY=$2\n'
+        setup = 'LAND=$1 APPLY=$2 UPDATE_CONFIRMED=1\n'
         subprocess.run(
             ["bash", "-c", setup + 'RESYNC=(printf "%s\\n" "$3")\n' + apply,
              "_", self.land, self.stage, transcript],
@@ -291,46 +291,6 @@ fi
                 self.assertEqual(self.git(self.land, "diff", "--name-only", self.base, "HEAD"), "update.txt\n")
                 self.assertEqual(note.read_text(), "still editing\n")
 
-    def test_direct_update_preserves_dirty_managed_file(self):
-        resync = self.land / ".claude/skills/repo/scripts/resync-installed.sh"
-        resync.parent.mkdir(parents=True)
-        resync.write_text(
-            "#!/bin/sh\n"
-            "echo '  would sync .claude/commands/repo/handoff.md'\n"
-            "echo '  would drop .agents/skills/retired/  (retired)'\n"
-            "if test -f already-current.md && test \"$(cat already-current.md)\" = 'old release'; then\n"
-            "  echo '  would sync already-current.md'\n"
-            "else echo '  unchanged  already-current.md'; fi\nexit 2\n"
-        )
-        resync.chmod(0o755)
-        handoff = ".claude/commands/repo/handoff.md"
-        receipt = ".claude/skills/repo/install-metadata.json"
-        for path in (handoff, receipt, "already-current.md"):
-            (self.land / path).parent.mkdir(parents=True, exist_ok=True)
-            (self.land / path).write_text("old release\n")
-        self.git(self.land, "add", ".")
-        self.git(self.land, "commit", "-qm", "installed release")
-        start = self.git(self.land, "rev-parse", "HEAD")
-        for path in (handoff, receipt, "already-current.md", ".agents/skills/retired/note"):
-            local = self.land / path
-            local.parent.mkdir(parents=True, exist_ok=True)
-            original = local.read_bytes() if local.exists() else None
-            local.write_text("work in progress\n")
-            for guide in LANDING_GUIDES:
-                for shape in ("default", "uncommitted"):
-                    with self.subTest(path=path, guide=guide, shape=shape):
-                        result = self.direct_update(guide, shape)
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn(path, result.stderr)
-                        self.assertEqual(local.read_text(), "work in progress\n")
-                        self.assertFalse((self.land / "update.txt").exists())
-                        self.assertEqual(self.git(self.land, "rev-parse", "HEAD"), start)
-                        self.assertEqual(self.git(self.land, "diff", "--cached", "--name-only"), "")
-            if original is None:
-                local.unlink()
-            else:
-                local.write_bytes(original)
-
     def test_direct_hook_mismatch_preserves_destination_and_candidate(self):
         for shape, guide in zip(("feature", "tooling"), LANDING_GUIDES):
             with self.subTest(shape=shape):
@@ -430,7 +390,7 @@ fi
         setup = recipe("STAGING_ROOT=", GUIDES[0]).replace("<tool-root>", ".loom")
         script = "\n".join((
             'set -e', 'LAND=$PWD APPLY=$PWD LAND_SHAPE=feature CUR=feature MSG="update Loom"',
-            setup, recipe(PREFLIGHT, LANDING_GUIDES[0]), recipe("# apply after the confirmation"),
+            setup, "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, LANDING_GUIDES[0]), recipe("# apply after the confirmation"),
             recipe(STAGE, LANDING_GUIDES[0]), recipe(REVIEW, LANDING_GUIDES[0]), recipe(COMMIT, LANDING_GUIDES[0]),
         ))
         result = subprocess.run(["bash", "-c", script], cwd=self.land, capture_output=True, text=True,
@@ -544,7 +504,7 @@ fi
     def full_installer(self, content, *, shape="default"):
         # No write plan and no resync helper: the recipes choose APPLY.
         block = "UPDATE_PATHS=() RESYNC=()\n" + recipe(PREFLIGHT, LANDING_GUIDES[0]) + 'printf "APPLY_IS=%s\\n" "$APPLY"\n'
-        setup = 'LAND=$1 APPLY=$1 LAND_SHAPE=$2 DEFAULT=main MSG="update tools"\n'
+        setup = 'LAND=$1 APPLY=$1 LAND_SHAPE=$2 DEFAULT=main UPDATE_CONFIRMED=1 MSG="update tools"\n'
 
         def run(script, apply):
             return subprocess.run(
@@ -564,7 +524,7 @@ fi
         return result, apply
 
     def test_resync_with_unknown_write_set_stops_before_direct_apply(self):
-        script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=feature UPDATE_PATHS=() RESYNC=(resync)\n'
+        script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=feature UPDATE_CONFIRMED=1 UPDATE_PATHS=() RESYNC=(resync)\n'
                   + recipe(PREFLIGHT, LANDING_GUIDES[0]) + '\ntouch "$LAND/applied"')
         result = subprocess.run(["bash", "-c", script], cwd=self.land, env=self.env,
                                 capture_output=True, text=True)
@@ -592,7 +552,7 @@ fi
             with self.subTest(change=change):
                 hook.write_text("#!/bin/sh\n" + change + "\n")
                 hook.chmod(0o755)
-                script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=default UPDATE_PATHS=() RESYNC=()\n'
+                script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=default UPDATE_CONFIRMED=1 UPDATE_PATHS=() RESYNC=()\n'
                           + recipe(PREFLIGHT, LANDING_GUIDES[0]) + '\ntouch "$APPLY/installer-ran"')
                 result = subprocess.run(["bash", "-c", script], cwd=self.land, env=self.env,
                                         capture_output=True, text=True)
@@ -631,6 +591,14 @@ fi
         self.assertEqual(note.read_text(), "still editing\n")
         self.assertFalse(apply.parent.exists())
 
+    def test_pre_confirmation_check_does_not_reserve_direct_checkout(self):
+        for guide in LANDING_GUIDES:
+            result = self.run_landing(guide, PREFLIGHT, "default", direct=True, UPDATE_CONFIRMED="0")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((self.land / ".git/update-tools-run").exists())
+        result = self.direct_update(LANDING_GUIDES[0], "default")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_second_run_cannot_take_over_a_reserved_checkout(self):
         record = self.land / ".git/update-tools-run/update-tools-paths.z"
         first = self.run_landing(LANDING_GUIDES[0], PREFLIGHT, "default", direct=True)
@@ -648,3 +616,187 @@ fi
             result = self.run_landing(LANDING_GUIDES[0], marker, "default", direct=True, RUN_ID=owner)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(record.parent.exists())
+
+    def prepare_repo_resync(self):
+        """Two source revisions and a consumer with mirrored receipts and an instruction symlink."""
+        self.source = self.root / "Repo Skills"
+        self.git(self.land, "clone", "--quiet", str(self.land), str(self.source))
+        self.git(self.source, "config", "user.name", "Fixture")
+        self.git(self.source, "config", "user.email", "test@example.org")
+        for version in ("1.0", "2.0"):
+            (self.source / "VERSION").write_text(version + "\n")
+            self.git(self.source, "add", "VERSION")
+            self.git(self.source, "commit", "-qm", "release " + version)
+            self.git(self.source, "tag", "v" + version)
+        self.git(self.source, "switch", "-q", "--detach", "v1.0")
+
+        self.resync = self.land / ".claude/skills/repo/scripts/resync-installed.sh"
+        self.resync.parent.mkdir(parents=True)
+        # This updater reports CLAUDE.md but writes its target. It also
+        # writes a release-specific payload and a machine-local sidecar.
+        self.resync.write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$1" = --source && "$3" = --target ]]
+source_dir=$2
+cd "$4"
+version=$(cat "$source_dir/VERSION")
+stamp=$(git -C "$source_dir" rev-parse --short HEAD)
+if [[ "${5:-}" = --dry-run ]]; then
+  drift=0
+  for path in CLAUDE.md payload.md; do
+    if ! cmp -s "$source_dir/VERSION" "$path"; then echo "  would sync $path"; drift=2; fi
+  done
+  if [[ -e retired ]]; then echo '  would drop retired/  (retired)'; drift=2; fi
+  if [[ "$version" = 2.0 && ! -f extra ]]; then echo '  would add extra'; drift=2; fi
+  exit "$drift"
+fi
+cat "$source_dir/VERSION" > CLAUDE.md
+cp "$source_dir/VERSION" payload.md
+if ! grep -Fxq keep.md .repo/resync-ignore; then cp "$source_dir/VERSION" keep.md; fi
+[[ "$version" != 2.0 ]] || cp "$source_dir/VERSION" extra
+rm -f retired/note
+for receipt in .{claude,agents}/skills/repo/install-metadata.json; do
+  printf '{"version":"%s","commit":"%s"}\\n' "$version" "$stamp" > "$receipt"
+done
+printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
+""")
+        self.resync.chmod(0o755)
+        self.receipts = [f".{runtime}/skills/repo/install-metadata.json" for runtime in ("claude", "agents")]
+        for receipt in self.receipts:
+            file = self.land / receipt
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text('{"version":"0.9","commit":"deadcafe"}\n')
+        (self.land / "AGENTS.md").write_text("0.9\n")
+        (self.land / "CLAUDE.md").symlink_to("AGENTS.md")
+        (self.land / "payload.md").write_text("0.9\n")
+        (self.land / "retired").unlink()
+        (self.land / "retired").mkdir()
+        (self.land / "retired/note").write_text("installed\n")
+        (self.land / ".repo").mkdir()
+        (self.land / ".repo/resync-ignore").write_text("keep.md\n")
+        (self.land / "keep.md").write_text("consumer patch\n")
+        self.git(self.land, "add", "-A")
+        self.git(self.land, "commit", "-qm", "installed release")
+        self.base = self.git(self.land, "rev-parse", "HEAD").strip()
+
+    def repo_update(self, *, shape="default", runtime=0, after_confirmation="", after_apply="", skip=False):
+        update, landing = GUIDES[runtime], LANDING_GUIDES[runtime]
+        setup = recipe("STAGING_ROOT=", update).replace("<tool-root>", ".claude/skills/repo").replace("<source>", "$SOURCE")
+        cleanup = recipe('git -C "$REPO_SOURCE_CHECKOUT" worktree remove', update)
+        blocks = [
+            "set -eu", 'LAND=$PWD CUR=main DEFAULT=main MSG="update Repo Skills"', setup,
+            recipe('> "$PREVIEW_DIR/would-update.txt"', update), recipe(PREFLIGHT, landing),
+        ]
+        if not skip:
+            blocks.extend([
+                "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, landing), after_confirmation,
+                recipe("# apply after the confirmation", update), after_apply, recipe(STAGE, landing),
+            ])
+            if shape != "uncommitted":
+                blocks.extend([recipe(REVIEW, landing), recipe(COMMIT, landing)])
+        blocks.append(cleanup)
+        return subprocess.run(["bash", "-c", "\n".join(blocks)], cwd=self.land, capture_output=True, text=True,
+                              env={**self.env, "LAND_SHAPE": shape, "SOURCE": str(self.source)})
+
+    def test_source_move_cannot_change_confirmed_release_or_omit_symlink_target(self):
+        self.prepare_repo_resync()
+        result = self.repo_update(after_confirmation='git -C "$SOURCE" switch -q --detach v2.0')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        fresh = self.root / "fresh"
+        self.git(self.land, "clone", "-q", str(self.land), str(fresh))
+        self.assertTrue((fresh / "CLAUDE.md").is_symlink())
+        self.assertEqual((fresh / "AGENTS.md").read_text(), "1.0\n")
+        self.assertEqual((fresh / "payload.md").read_text(), "1.0\n")
+        self.assertFalse((fresh / "extra").exists())
+        self.assertFalse((fresh / "retired/note").exists())
+        for receipt in self.receipts:
+            meta = json.loads((fresh / receipt).read_text())
+            self.assertEqual(meta["version"], "1.0")
+            self.assertEqual(self.git(self.source, "rev-parse", meta["commit"]), self.git(self.source, "rev-parse", "v1.0"))
+        self.assertFalse(list((self.land / ".git").glob("update-tools-*")))
+
+    def test_ignored_repo_creation_prevents_landing(self):
+        self.prepare_repo_resync()
+        self.git(self.source, "switch", "-q", "--detach", "v2.0")
+        (self.land / ".git/info").mkdir(exist_ok=True)
+        (self.land / ".git/info/exclude").write_text("extra\n")
+        result = self.repo_update(runtime=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("extra is ignored", result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        self.assertFalse((self.land / "extra").exists())
+
+    def test_direct_update_preserves_dirty_managed_file(self):
+        self.prepare_repo_resync()
+        # Working content can coincide with the incoming release and hide an
+        # update. Include the symlink referent, a nested retirement and pins.
+        for path in ("payload.md", "AGENTS.md", "retired/note", self.receipts[0], ".repo/resync-ignore"):
+            local = self.land / path
+            previous = local.read_bytes()
+            local.write_text("1.0\n")
+            for shape, runtime in (("default", 0), ("uncommitted", 1)):
+                with self.subTest(path=path, shape=shape):
+                    result = self.repo_update(shape=shape, runtime=runtime)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Local change overlaps the update at " + path, result.stderr)
+                    self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+                    self.assertEqual(local.read_text(), "1.0\n")
+                    self.assertEqual(self.git(self.land, "diff", "--cached", "--name-only"), "")
+            local.write_bytes(previous)
+
+    def test_pin_edit_after_confirmation_preserves_the_committed_policy(self):
+        self.prepare_repo_resync()
+        result = self.repo_update(after_confirmation=': > "$LAND/.repo/resync-ignore"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "show", "HEAD:keep.md"), "consumer patch\n")
+        self.assertEqual(self.git(self.land, "show", "HEAD:.repo/resync-ignore"), "keep.md\n")
+        self.assertEqual((self.land / ".repo/resync-ignore").read_text(), "")
+
+    def test_repo_skip_releases_preview_for_the_next_update(self):
+        self.prepare_repo_resync()
+        result = self.repo_update(skip=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertFalse(list((self.land / ".git").glob("update-tools-*")))
+        self.assertEqual(self.git(self.source, "worktree", "list", "--porcelain").count("worktree "), 1)
+        result = self.repo_update(runtime=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_repo_requires_matching_staged_receipts(self):
+        self.prepare_repo_resync()
+        result = self.repo_update(after_apply='git -C "$APPLY" restore .agents/skills/repo/install-metadata.json')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Receipt " + self.receipts[1], result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+
+    def test_fresh_candidate_detects_omitted_content(self):
+        self.prepare_repo_resync()
+        # A clean filter can make the index agree with status while a fresh
+        # checkout has different bytes from those the updater just wrote.
+        (self.land / ".gitattributes").write_text("payload.md filter=oldrelease\n")
+        self.git(self.land, "add", ".gitattributes")
+        self.git(self.land, "commit", "-qm", "configure payload filter")
+        self.git(self.land, "config", "filter.oldrelease.clean", "sed s/1.0/0.9/")
+        base = self.git(self.land, "rev-parse", "HEAD")
+        result = self.repo_update()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fresh candidate", result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD"), base)
+
+    def test_uncommitted_repo_update_transfers_payload_and_preserves_index(self):
+        self.prepare_repo_resync()
+        note = self.land / "note"
+        note.write_text("staged\n")
+        self.git(self.land, "add", "note")
+        note.write_text("still editing\n")
+        index = self.git(self.land, "write-tree")
+        result = self.repo_update(shape="uncommitted", runtime=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual((self.land / "AGENTS.md").read_text(), "1.0\n")
+        self.assertEqual((self.land / "payload.md").read_text(), "1.0\n")
+        self.assertEqual(note.read_text(), "still editing\n")
+        self.assertFalse(list((self.land / ".git").glob("update-tools-*")))

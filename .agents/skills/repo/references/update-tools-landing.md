@@ -4,12 +4,11 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
 
 1. **Check for overlapping local work before applying.** Run this block after
    preview and again immediately before apply, including
-   `--no-commit`. Use the selected updater's full set of destinations. Repo
-   Skills checks the preview in the working tree and, when it has local
-   changes, at HEAD. Its install receipts are also part of the write set. For another updater with a complete write plan,
-   set `UPDATE_PATHS` to its repository-relative destinations (including
-   receipts, creations and retirements). Clear `RESYNC` for a full installer
-   and clear `UPDATE_PATHS` when selecting each new tool.
+   `--no-commit`. Use `UPDATE_CONFIRMED=0` on the first pass and set it
+   to `1` only after the operator chooses to apply. For Repo Skills, read
+   the preview of the committed base. For another updater with a complete
+   write plan, set `UPDATE_PATHS` to its repository-relative destinations,
+   including receipts, creations and retirements.
 
    - **Hidden paths stop the update.** `assume-unchanged`, `skip-worktree` and
      sparse checkouts hide local work from `git status`.
@@ -19,7 +18,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      installer with `"$APPLY"` as its target. Item 3 fast-forwards the result
      and refuses to overwrite local or ignored files. On `--no-commit`, leave
      the result in `$APPLY` and report that path.
-   - **One in-place run per checkout.** The block reserves
+   - **One confirmed in-place run per checkout.** After confirmation the block reserves
      `update-tools-run/` in the worktree's Git directory and prints `RUN_ID`.
      Keep that value bound for every later block of this run. Landing releases
      the reservation. If you abandon a run, inspect and remove the directory.
@@ -42,48 +41,28 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
        || stop_apply "The index has changes or could not be read"
    fi
-   if [ "$APPLY" = "$LAND" ]; then
+   if [ "$APPLY" = "$LAND" ] || [ -n "${REPO_RUN:-}" ]; then
      state_dir=$(git -C "$LAND" rev-parse --absolute-git-dir) || stop_apply "Could not locate the worktree"
      run_dir="$state_dir/update-tools-run"
      intended=("${UPDATE_PATHS[@]}")
-     # No write set and no resync helper means a full installer.
      isolate=
      if [ "${#intended[@]}" -eq 0 ] && [ -z "${RESYNC[0]:-}" ]; then isolate=1; fi
-     if [ -e "$run_dir" ]; then
+     if [ -e "$run_dir" ] || [ -n "${RUN_ID:-}" ]; then
        [ -n "${RUN_ID:-}" ] && [ "$(cat "$run_dir/owner")" = "$RUN_ID" ] \
          || stop_apply "Another update-tools run holds $run_dir"
-     elif [ -z "$isolate" ] && [ "$LAND_SHAPE" != uncommitted ]; then
-       mkdir "$run_dir" || stop_apply "Another update-tools run holds $run_dir"
-       reserved=$run_dir
-       RUN_ID="$$.$RANDOM$RANDOM"
-       printf '%s\n' "$RUN_ID" > "$run_dir/owner" || stop_apply "Could not reserve $run_dir"
-       echo "RUN_ID=$RUN_ID"
      fi
-     if [[ "${RESYNC[0]:-}" = "$LAND/.claude/skills/repo/scripts/resync-installed.sh" ]]; then
-       repo_preview() {
-         local rc=0
-         (cd "$1" && "${RESYNC[@]}" --dry-run) || rc=$?
-         [[ "$rc" = 0 || "$rc" = 2 ]]
-       }
-       preview=$(repo_preview "$LAND") || stop_apply "The Repo Skills preview failed"
-       local_status=$(git -C "$LAND" status --porcelain=v1 --no-renames -uall) || stop_apply "Could not read local changes"
-       if [ -n "$local_status" ]; then
-         # Local edits can also *hide* an update: the file may already match
-         # upstream, or a locally deleted file may be due for retirement.
-         probe=$(mktemp -d "$state_dir/update-tools-preview.XXXXXXXX") || stop_apply "Could not reserve a preview checkout"
-         git -C "$LAND" worktree add -q --detach --no-checkout "$probe" HEAD &&
-           git -C "$probe" read-tree -mu HEAD || stop_apply "Could not prepare the clean preview in $probe"
-         rc=0
-         clean_preview=$(repo_preview "$probe") || rc=$?
-         git -C "$LAND" worktree remove "$probe" || stop_apply "Inspect the preview checkout at $probe"
-         [ "$rc" = 0 ] || stop_apply "The Repo Skills preview of HEAD failed"
-         preview+=$'\n'"$clean_preview"
+     if [ -n "${REPO_RUN:-}" ]; then
+       isolate=1
+       source_sha=$(cat "$REPO_RUN/repo-source-sha") || stop_apply "Missing Repo Skills source revision"
+       [ "$(git -C "$REPO_RUN/source" rev-parse HEAD)" = "$source_sha" ] || stop_apply "Repo Skills source revision changed"
+       source_status=$(git -C "$REPO_RUN/source" status --porcelain --ignored -uall) || stop_apply "Could not read pinned source"
+       [ -z "$source_status" ] || stop_apply "Pinned Repo Skills source has local changes"
+       intended=(.repo/resync-ignore .claude/skills/repo/resync-ignore
+                 .claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
+       preview=
+       if [ "${#RESYNC[@]}" -gt 0 ]; then
+         preview=$(cat "${PREVIEW_DIR:?Missing confirmed preview}/dryrun.txt") || stop_apply "Could not read the Repo Skills preview"
        fi
-       intended=(.claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
-       # A visible host sidecar may contain local work. It does not belong in the commit.
-       sidecar=$(git -C "$LAND" status --porcelain -uall -- .claude/skills/repo/.install-local.json) || stop_apply "Could not read the sidecar status"
-       [ -z "$sidecar" ] \
-         || stop_apply "Local change in .claude/skills/repo/.install-local.json"
        record_re='^  would (sync|add|drop)[[:space:]]+(.+)$'
        while IFS= read -r line; do
          if [[ "$line" =~ $record_re ]]; then
@@ -92,6 +71,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
            # literal spelling too when a filename could itself end that way.
            if [[ "$path" = *'  ('*')' ]]; then intended+=("${path%  (*}"); fi
            intended+=("${path%/}")
+           if [[ "$path" = CLAUDE.md && -L "$APPLY/CLAUDE.md" && "$APPLY/CLAUDE.md" -ef "$APPLY/AGENTS.md" ]]; then
+             intended+=(AGENTS.md)
+           fi
          elif [[ "$line" = '  would '* ]]; then
            stop_apply "Unrecognized Repo Skills preview record: $line"
          fi
@@ -118,17 +100,26 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
          fi
        done
      done < <(git -C "$LAND" status --porcelain=v1 --no-renames -z -uall || printf '\0')
-     if [ -n "$isolate" ]; then
-       private=$(mktemp -d "$state_dir/update-tools-isolated.XXXXXXXX") || stop_apply "Could not reserve an isolated checkout"
-       base=$(git -C "$LAND" rev-parse --verify HEAD) || stop_apply "Could not read the installer base"
-       git -C "$LAND" worktree add -q --detach "$private/worktree" "$base" || stop_apply "Could not create $private/worktree"
-       : > "$private/isolated" || stop_apply "Could not mark $private"
-       APPLY="$private/worktree"
-       echo "APPLY=$APPLY"
-     elif [ "$LAND_SHAPE" != uncommitted ]; then
-       [ "${#intended[@]}" -gt 0 ] || stop_apply "A direct commit requires a known write set"
-       (cd "$run_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
-         mv -- update-tools-paths.next update-tools-paths.z) || stop_apply "Could not save the updater's paths"
+     if [ "${UPDATE_CONFIRMED:-0}" = 1 ] && [ "$APPLY" = "$LAND" ]; then
+       if [ -n "$isolate" ]; then
+         private=$(mktemp -d "$state_dir/update-tools-isolated.XXXXXXXX") || stop_apply "Could not reserve an isolated checkout"
+         base=$(git -C "$LAND" rev-parse --verify HEAD) || stop_apply "Could not read the installer base"
+         git -C "$LAND" worktree add -q --detach "$private/worktree" "$base" || stop_apply "Could not create $private/worktree"
+         : > "$private/isolated" || stop_apply "Could not mark $private"
+         APPLY="$private/worktree"
+         echo "APPLY=$APPLY"
+       elif [ "$LAND_SHAPE" != uncommitted ]; then
+         [ "${#intended[@]}" -gt 0 ] || stop_apply "A direct commit requires a known write set"
+         if [ -z "${RUN_ID:-}" ]; then
+           mkdir "$run_dir" || stop_apply "Another update-tools run holds $run_dir"
+           reserved=$run_dir
+           RUN_ID="$$.$RANDOM$RANDOM"
+           printf '%s\n' "$RUN_ID" > "$run_dir/owner" || stop_apply "Could not reserve $run_dir"
+           echo "RUN_ID=$RUN_ID"
+         fi
+         (cd "$run_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
+           mv -- update-tools-paths.next update-tools-paths.z) || stop_apply "Could not save the updater's paths"
+       fi
      fi
    fi
    if [ "$APPLY" != "$LAND" ] && [ -f "$(dirname "$APPLY")/isolated" ]; then
@@ -145,8 +136,11 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    fi
    ```
 
-   Stage direct updates from the checked write set. For Loom's staged
-   update, use the paths printed by its apply for that worktree.
+   Stage Repo Skills and full installers from their clean apply checkout.
+   Verify the released output before reapplying any approved local patch.
+   Use this block for Repo Skills on `--no-commit` as well. Other direct
+   updates with a complete write plan stage from the checked write set.
+   For Loom use the paths printed by its staged apply.
 
    ```bash
    stop_landing() { echo "ERROR: $1. Inspect the worktree at $APPLY." >&2; exit 1; }
@@ -156,19 +150,27 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      || stop_landing "The index has changes or could not be read"
 
    paths=()
+   REPO_RUN=
+   stage_dir=$(dirname "$APPLY") || stop_landing "Could not locate the staging directory"
+   if [ "$APPLY" != "$LAND" ] && [ -f "$stage_dir/repo-source-sha" ]; then REPO_RUN=$stage_dir; fi
    if [ "$APPLY" != "$LAND" ] && [ -e "$(dirname "$APPLY")/isolated" ]; then
-     # The private checkout started clean, so every change is the installer's.
-     # Every payload file must be eligible for staging. An ignored command
-     # would be missing from a fresh checkout even if $LAND has a local copy.
+     # A Repo Skills apply stamps a private host sidecar pointing to this
+     # run's source checkout. Only the generated, untracked file is disposable.
+     if [ -n "${REPO_RUN:-}" ]; then
+       sidecar=.claude/skills/repo/.install-local.json
+       if git -C "$APPLY" ls-files --error-unmatch -- "$sidecar" >/dev/null 2>&1; then
+         stop_landing "The machine-local sidecar $sidecar is tracked"
+       fi
+       rm -f -- "$APPLY/$sidecar" || stop_landing "Could not remove the temporary sidecar"
+     fi
      while IFS= read -r -d '' path; do
        [ -n "$path" ] || stop_landing "Could not list ignored output"
-       [[ "${path##*/}" = .install-local.json ]] && continue
+       if [ -z "${REPO_RUN:-}" ] && [[ "${path##*/}" = .install-local.json ]]; then continue; fi
        stop_landing "Installer output $path is ignored. Resolve the ignore rule before landing"
      done < <(git -C "$APPLY" ls-files --others --ignored --exclude-standard -z || printf '\0')
      git -C "$APPLY" add -A || stop_landing "Could not stage the installer's output"
    elif [ "$APPLY" != "$LAND" ]; then
      # Read the one recommendation for this checkout from the captured apply.
-     stage_dir=$(dirname "$APPLY")
      stage_record=$(STAGE_CD="$(printf '    cd %q' "$APPLY")" awk '
        $0 == ENVIRON["STAGE_CD"] {
          count++
@@ -217,6 +219,62 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    if [ "${#paths[@]}" -gt 0 ]; then
      printf '%s\0' "${paths[@]}" | git -C "$APPLY" --literal-pathspecs add --pathspec-from-file=- --pathspec-file-nul \
        || stop_landing "Could not stage the selected paths"
+   fi
+
+   if [ -n "${REPO_RUN:-}" ]; then
+     source_sha=$(cat "$REPO_RUN/repo-source-sha") && version=$(git -C "$REPO_RUN/source" show "$source_sha:VERSION") \
+       || stop_landing "Could not read the pinned release"
+     remainder=$(git -C "$APPLY" ls-files --others) && [ -z "$remainder" ] &&
+       git -C "$APPLY" diff --quiet --ignore-submodules=none || stop_landing "Candidate omits updater output"
+     tree=$(git -C "$APPLY" write-tree) && base=$(git -C "$APPLY" rev-parse HEAD) \
+       || stop_landing "Could not read the candidate tree and base"
+
+     # Read the receipts and run the installed updater from the exact tree to
+     # be reviewed. A clean filter, ignore rule or symlink can change which
+     # files a fresh checkout actually contains.
+     verify="$REPO_RUN/verify"
+     git -C "$APPLY" worktree add -q --detach --no-checkout "$verify" "$base" &&
+       git -C "$verify" read-tree -mu "$tree" || stop_landing "Could not materialize $tree at $verify"
+     receipts=0
+     for receipt in .{claude,agents}/skills/repo/install-metadata.json; do
+       if git -C "$APPLY" cat-file -e "$base:$receipt" 2>/dev/null || [ -e "$APPLY/$receipt" ]; then
+         stamp=$(jq -er --arg v "$version" 'select(.version == $v) | .commit | strings |
+           select(test("^[0-9a-f]{4,64}$"))' "$verify/$receipt") &&
+           [ "$(git -C "$REPO_RUN/source" rev-parse --verify "$stamp^{commit}")" = "$source_sha" ] \
+           || stop_landing "Receipt $receipt differs from the confirmed release"
+         receipts=$((receipts + 1))
+       fi
+     done
+     [ "$receipts" -gt 0 ] || stop_landing "Missing Repo Skills receipts"
+     helper=.claude/skills/repo/scripts/resync-installed.sh
+     if [ -e "$verify/$helper" ] || git -C "$APPLY" cat-file -e "$base:$helper" 2>/dev/null; then
+       (cd "$verify" && "./$helper" \
+         --source "$REPO_RUN/source" --target "$verify" --dry-run --quiet) \
+         || stop_landing "The fresh candidate at $verify differs from the confirmed release"
+     fi
+     git -C "$verify" read-tree -m -u "$tree" "$base" &&
+       git -C "$APPLY" worktree remove "$verify" || stop_landing "Inspect the verification checkout at $verify"
+
+     # Check the actual paths against local work, including staged edits whose
+     # working copy matches the base. Git's fast-forward checks again at land.
+     [ "$(git -C "$LAND" rev-parse HEAD)" = "$base" ] || stop_landing "The destination moved"
+     changed=()
+     while IFS= read -r -d '' path; do
+       [ -n "$path" ] || stop_landing "Could not list updated paths"
+       changed+=("$path")
+     done < <(git -C "$APPLY" diff --name-only --no-renames -z "$base" "$tree" || printf '\0')
+     if [ "${#changed[@]}" -gt 0 ]; then
+       local_status=$(git -C "$LAND" --literal-pathspecs status --porcelain --ignored -uall -- "${changed[@]}") &&
+         [ -z "$local_status" ] || stop_landing "Local changes overlap the update: $local_status"
+     fi
+     if [ "$LAND_SHAPE" = uncommitted ]; then
+       if [ "${#changed[@]}" -gt 0 ]; then
+         (set -o pipefail; git -C "$APPLY" diff --binary --full-index --no-renames --no-ext-diff --no-textconv "$base" "$tree" |
+           git -C "$LAND" apply --whitespace=nowarn) || stop_landing "Could not transfer the verified changes to $LAND"
+       fi
+       git -C "$APPLY" read-tree -m -u "$tree" "$base" &&
+         git -C "$LAND" worktree remove "$APPLY" || stop_landing "Inspect the transferred checkout at $APPLY"
+     fi
    fi
    ```
 

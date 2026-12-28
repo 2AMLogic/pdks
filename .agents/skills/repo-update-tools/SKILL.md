@@ -235,39 +235,45 @@ in this order:
 
 1. **Select the destination checkout and branch before preview.** Use step 4’s
    selection block to set `$LAND` for this tool. Stop if selection fails.
-2. **Update the source clone first, then preview the update in `$LAND`.**
+2. **Update the source clone, then preview the selected destination.**
+   For Repo Skills, bind its source revision and committed destination base
+   with the update guide’s private-checkout setup before the preview.
    If the source clone has local modifications or `--ff-only` fails, report it
    and skip that tool rather than resolving on your own. Prefer a tool's C7
    resync over its installer. A `layout_version` bump needs the installer
    re-run, not resync. Run the `--dry-run` where supported, report its output
-   and stop at the preview. **The resync rows resolve their target from cwd,
-   not from an argument**.
+   and stop at the preview. Run Loom from `$LAND`. For Repo Skills, pass the
+   private source and target paths selected by the setup block.
 3. **Check for local edits before confirmation.** Run the landing guide's
-   pre-apply checks. Stop on an overlap. Report the flagged set as its own block **before** the confirmation prompt, naming
-   what would be lost. **The confirmation prompt must list these files by name
-   and offer three choices for the affected tool**, not a bare yes/no:
+   pre-apply checks with `UPDATE_CONFIRMED=0`. Stop on an overlap. In the
+   confirmation prompt, name each file that would lose a local patch and
+   offer three choices for the affected tool:
    **apply and re-patch**, **skip this tool** or **abort**. Never fold a flagged
    tool into a blanket "update all?" confirmation: the operator cannot consent
    to losing a patch they were never shown.
-   Wait for the operator's choice. Skip this tool or abort the run as chosen.
+   Wait for the operator's choice. On skip or abort, run the update guide's
+   preview cleanup block before leaving this tool.
    When no files are flagged, still obtain confirmation before applying.
    For **Loom specifically**, `--confirm-reinstall` is the **destructive
    fallback**, used only when resync cannot resolve the drift. Confirm that
    separately with the user; do not escalate to it just because a resync pass
    exited non-zero — see the re-run caveat first.
-4. **Check the updater's write set against local changes.** Run item 1 of
-   the landing guide before apply, including `--no-commit`. Stop
-   if an intended destination has local changes. For a direct commit, also
-   require a clean index. The block saves the checked paths for step 5,
-   reserves the checkout for this run, and gives a full installer (no write
-   plan) a private worktree as `$APPLY`.
+4. **Check the updater's write set against local changes.** After confirmation
+   set `UPDATE_CONFIRMED=1` and repeat landing item 1, including for
+   `--no-commit`. Stop if an intended destination has local changes.
+   For a direct commit, require a clean index. Only confirmed in-place commits reserve the checkout.
+   A full installer without a write plan gets a private `$APPLY`.
 5. **Apply the confirmed update.** Only now run the tool's own updater or
    installer against `$APPLY`. Never hand-copy files. If the operator chose
-   **apply and re-patch**, re-apply the local modification immediately.
+   **apply and re-patch**, restore the approved patch before final review.
+   For Repo Skills, first verify the release in landing item 1. Re-patch in
+   the candidate, or in `$LAND` after a `--no-commit` transfer.
 
 After updating, re-read each metadata file to confirm the new version and show
 a summary of what changed (`git -C "$APPLY" status --short`). Unless `--no-commit` was
-passed, complete step 5 for this tool before starting the next one.
+passed, complete step 5 for this tool before starting the next one. On
+`--no-commit`, run landing item 1’s staging block for Repo Skills to transfer
+the verified changes into `$LAND`. Run the preview cleanup block after success.
 
 **Read before running this step:** `.claude/skills/repo/references/update-tools-update.md` (or `.agents/skills/repo/references/update-tools-update.md`) — the landing-checkout selection blocks, the per-tool update commands, the `layout_version` rule, the repo-local modification check and Loom's destructive fallback.
 
@@ -289,10 +295,10 @@ uncommitted for manual review instead (the old behavior).
 Land each tool's bump as its own commit, **in the landing checkout `$LAND`
 that step 4 selected**:
 
-1. **Isolate the installer's footprint.** Use step 4's checked write set
-   to select changed files after a direct update. A full installer with an
-   unknown footprint uses a clean private checkout. Stop if its payload includes
-   ignored files. For every committed Loom update, use `--output`, verify that
+1. **Stage the installer's output.** For Repo Skills and full installers,
+   stage the actual changes in the private checkout. Verify Repo Skills receipts
+   against the pinned source. Stop if Git would omit ignored payload.
+   Use the checked write set for other direct updates. For every committed Loom update, use `--output`, verify that
    the staging index matches HEAD, and stage the paths in the apply's recipe.
 2. **Record the destination ref, base and index tree, then review the diff.** **Any file from step 4's
    `LOCAL MODIFICATIONS` set whose net delta is negative must be called out by
