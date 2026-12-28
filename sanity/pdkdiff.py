@@ -316,6 +316,11 @@ def ihp(pdk):
         install does not hold, or a stamp without the commit and compiler
         version, is Invalid."""
         fields = stamp(prefix, side, pdk, 5, "the IHP-Open-PDK commit and the OpenVAF-reloaded version")
+        # The original SG13CMOS5L checkout was nested in a separately pinned IHP-Open-PDK.
+        revisions = ""
+        if pdk == "ihp-sg13cmos5l" and len(fields) == 6 and fields[3] == "openvaf-r":
+            revisions = "ihp-sg13cmos5l %s, " % fields.pop(1)
+        revisions += "IHP-Open-PDK %s" % fields[1]
         legacy = len(fields) == 5 and fields[4] != "target"
         has_target = len(fields) == 7 and fields[4] == "target"
         if fields[2] != "openvaf-r" or not (legacy or has_target):
@@ -330,8 +335,8 @@ def ihp(pdk):
         init = local_osdi_spiceinit(os.path.join(ng, "spiceinit"), prefix, osdi_dir, side, pdk)
         return dict(prefix=prefix, files=hashed([(n, os.path.join(models, n)) for n in IHP_MODEL_FILES], side, pdk),
                     osdi=hashed(osdi, side, pdk), spiceinit=init,
-                    revision=["IHP-Open-PDK %s, OpenVAF-reloaded %s (%s), libs.tech/ngspice/models"
-                              % (fields[1], fields[3], target)],
+                    revision=["%s, OpenVAF-reloaded %s (%s), libs.tech/ngspice/models"
+                              % (revisions, fields[3], target)],
                     header=lambda dev, corner: '.lib "%s/%s" %s' % (models, dev.section, corner))
 
     def conditions(devices):

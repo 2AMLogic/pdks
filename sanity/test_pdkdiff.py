@@ -851,6 +851,19 @@ class InstallTest(unittest.TestCase):
                 self.assertIn("IHP-Open-PDK %s, OpenVAF-reloaded v24.0.2mob (target not recorded)" % IHP_COMMIT, report)
                 self.assertIn("8 comparisons: 8 identical, 0 changed", report)
 
+    def test_original_sg13cmos5l_stamp_records_both_repositories(self):
+        pdk = "ihp-sg13cmos5l"
+        prefix = self.ihp(pdk, "original")
+        cmos = "607e18d4bd9214a52575c194b4181ef449f9252f"
+        base = "34fd0c727ad066a7785e19e2f578fc2b324c8592"
+        write(os.path.join(prefix, pdk, ".bootstrap-stamp"),
+              "%s %s %s openvaf-r v24.0.2mob %s\n" % (pdk, cmos, base, HEX))
+        status, report, err = self.diff(prefix, prefix, "--pdk", pdk)
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(report.count("ihp-sg13cmos5l %s, IHP-Open-PDK %s, "
+                                      "OpenVAF-reloaded v24.0.2mob (target not recorded)" % (cmos, base)), 2)
+        self.assertIn("8 comparisons: 8 identical, 0 changed", report)
+
     def test_ihp_without_an_osdi_the_spiceinit_loads_a_model_file_or_a_loadable_card_fails(self):
         for pdk in IHP_PKGS:
             with self.subTest(pdk=pdk):
