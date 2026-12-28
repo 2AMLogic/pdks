@@ -9,19 +9,51 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    changes, at HEAD. Its install receipts are also part of the write set. For another updater with a complete write plan,
    set `UPDATE_PATHS` to its repository-relative destinations (including
    receipts, creations and retirements). Clear `RESYNC` for a full installer
-   and clear `UPDATE_PATHS` when selecting each new tool. If a dirty checkout
-   has no complete plan, use a clean checkout or Loom's staged update.
+   and clear `UPDATE_PATHS` when selecting each new tool.
+
+   - **Hidden paths stop the update.** `assume-unchanged`, `skip-worktree` and
+     sparse checkouts hide local work from `git status`.
+   - **A full installer has no write plan**, so it never writes `$LAND`. This
+     block creates a private worktree at HEAD and rebinds `APPLY` to it. Run the
+     installer with `"$APPLY"` as its target. Item 3 fast-forwards the result
+     and refuses to overwrite local or ignored files. On `--no-commit`, leave
+     the result in `$APPLY` and report that path.
+   - **One in-place run per checkout.** The block reserves
+     `update-tools-run/` in the worktree's Git directory and prints `RUN_ID`.
+     Keep that value bound for every later block of this run. Landing releases
+     the reservation. If you abandon a run, inspect and remove the directory.
 
    ```bash
    if [ "$APPLY" = "$LAND" ]; then
-     stop_apply() { echo "ERROR: $1. Inspect $LAND before applying the update." >&2; exit 1; }
+     reserved=
+     stop_apply() {
+       # Give back only a reservation made by this attempt.
+       [ -z "$reserved" ] || { rm -f -- "$reserved/owner" "$reserved/update-tools-paths.z"; rmdir "$reserved"; }
+       echo "ERROR: $1. Inspect $LAND before applying the update." >&2; exit 1
+     }
      unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+     hidden=$(set -o pipefail; git -C "$LAND" ls-files -v | awk '/^[a-zS] /') || stop_apply "Could not read the index flags"
+     [ -z "$hidden" ] || stop_apply "Hidden paths (clear assume-unchanged/skip-worktree or disable sparse checkout): $hidden"
      if [ "$LAND_SHAPE" != uncommitted ]; then
        git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
          || stop_apply "The index has changes or could not be read"
      fi
      state_dir=$(git -C "$LAND" rev-parse --absolute-git-dir) || stop_apply "Could not locate the worktree"
+     run_dir="$state_dir/update-tools-run"
      intended=("${UPDATE_PATHS[@]}")
+     # No write set and no resync helper means a full installer.
+     isolate=
+     if [ "${#intended[@]}" -eq 0 ] && [ -z "${RESYNC[0]:-}" ]; then isolate=1; fi
+     if [ -e "$run_dir" ]; then
+       [ -n "${RUN_ID:-}" ] && [ "$(cat "$run_dir/owner")" = "$RUN_ID" ] \
+         || stop_apply "Another update-tools run holds $run_dir"
+     elif [ -z "$isolate" ] && [ "$LAND_SHAPE" != uncommitted ]; then
+       mkdir "$run_dir" || stop_apply "Another update-tools run holds $run_dir"
+       reserved=$run_dir
+       RUN_ID="$$.$RANDOM$RANDOM"
+       printf '%s\n' "$RUN_ID" > "$run_dir/owner" || stop_apply "Could not reserve $run_dir"
+       echo "RUN_ID=$RUN_ID"
+     fi
      if [[ "${RESYNC[0]:-}" = "$LAND/.claude/skills/repo/scripts/resync-installed.sh" ]]; then
        repo_preview() {
          local rc=0
@@ -74,17 +106,21 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      while IFS= read -r -d '' entry; do
        [ -n "$entry" ] || stop_apply "Could not read local changes"
        local_path=${entry:3}
-       [ "${#intended[@]}" -gt 0 ] || stop_apply "The updater's write set is unknown in a dirty checkout"
+       [ "${#intended[@]}" -gt 0 ] || [ -n "$isolate" ] || stop_apply "The updater's write set is unknown in a dirty checkout"
        for target in "${intended[@]}"; do
          if [[ "$local_path" = "$target" || "$local_path" = "$target/"* || "$target" = "$local_path/"* ]]; then
            stop_apply "Local change overlaps the update at $local_path"
          fi
        done
      done < <(git -C "$LAND" status --porcelain=v1 --no-renames -z -uall || printf '\0')
-     if [ "$LAND_SHAPE" != uncommitted ]; then
-       # Only a verified clean checkout may stage a full installer footprint.
-       if [ "${#intended[@]}" -eq 0 ]; then intended=(.); fi
-       (cd "$state_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
+     if [ -n "$isolate" ]; then
+       private=$(mktemp -d "$state_dir/update-tools-isolated.XXXXXXXX") || stop_apply "Could not reserve an isolated checkout"
+       git -C "$LAND" worktree add -q --detach "$private/worktree" HEAD || stop_apply "Could not create $private/worktree"
+       : > "$private/isolated" || stop_apply "Could not mark $private"
+       APPLY="$private/worktree"
+       echo "APPLY=$APPLY"
+     elif [ "$LAND_SHAPE" != uncommitted ]; then
+       (cd "$run_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
          mv -- update-tools-paths.next update-tools-paths.z) || stop_apply "Could not save the updater's paths"
      fi
    fi
@@ -101,7 +137,19 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      || stop_landing "The index has changes or could not be read"
 
    paths=()
-   if [ "$APPLY" != "$LAND" ]; then
+   if [ "$APPLY" != "$LAND" ] && [ -e "$(dirname "$APPLY")/isolated" ]; then
+     # The private checkout started clean, so every change is the installer's.
+     # Ignored output cannot be committed. Stop if $LAND has its own copy;
+     # landing would record an upgrade without the file. Host sidecars differ
+     # by design and are only reported.
+     while IFS= read -r -d '' path; do
+       [ -n "$path" ] || stop_landing "Could not list ignored output"
+       [[ "${path##*/}" = .install-local.json ]] && continue
+       [[ ! -e "$LAND/$path" ]] || cmp -s -- "$APPLY/$path" "$LAND/$path" \
+         || stop_landing "The installer's $path differs from the ignored local file in $LAND"
+     done < <(git -C "$APPLY" ls-files --others --ignored --exclude-standard -z || printf '\0')
+     git -C "$APPLY" add -A || stop_landing "Could not stage the installer's output"
+   elif [ "$APPLY" != "$LAND" ]; then
      # Read the one recommendation for this checkout from the captured apply.
      stage_dir=$(dirname "$APPLY")
      stage_record=$(STAGE_CD="$(printf '    cd %q' "$APPLY")" awk '
@@ -135,9 +183,12 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      fi
    else
      state_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
-     [ -f "$state_dir/update-tools-paths.z" ] || stop_landing "Missing pre-apply path list"
+     run_dir="$state_dir/update-tools-run"
+     [ -n "${RUN_ID:-}" ] && [ "$(cat "$run_dir/owner" 2>/dev/null)" = "$RUN_ID" ] \
+       || stop_landing "This run does not hold $run_dir"
+     [ -f "$run_dir/update-tools-paths.z" ] || stop_landing "Missing pre-apply path list"
      intended=()
-     while IFS= read -r -d '' path; do intended+=("$path"); done < "$state_dir/update-tools-paths.z"
+     while IFS= read -r -d '' path; do intended+=("$path"); done < "$run_dir/update-tools-paths.z"
      [ "${#intended[@]}" -gt 0 ] || stop_landing "Empty pre-apply path list"
      while IFS= read -r -d '' entry; do
        [ -n "$entry" ] || stop_landing "Could not read the updater's footprint"
@@ -169,7 +220,13 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    esac
    [ "$(git -C "$LAND" symbolic-ref -q HEAD)" = "$dest" ] || stop_landing "The selected branch changed before review"
    review_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
-   if [ "$APPLY" != "$LAND" ]; then review_dir=$(dirname "$APPLY"); fi
+   if [ "$APPLY" != "$LAND" ]; then
+     review_dir=$(dirname "$APPLY")
+   else
+     review_dir="$review_dir/update-tools-run"
+     [ -n "${RUN_ID:-}" ] && [ "$(cat "$review_dir/owner" 2>/dev/null)" = "$RUN_ID" ] \
+       || stop_landing "This run does not hold $review_dir"
+   fi
    base=$(git -C "$APPLY" rev-parse --verify HEAD) || stop_landing "Could not read HEAD"
    [ "$(git -C "$LAND" rev-parse --verify "$dest")" = "$base" ] || stop_landing "The destination moved before review"
    tree=$(git -C "$APPLY" write-tree) || stop_landing "Could not read the index tree"
@@ -259,7 +316,13 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    stop_landing() { echo "ERROR: $1. Inspect $candidate (destination $LAND)." >&2; exit 1; }
    unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
    review_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
-   if [ "$APPLY" != "$LAND" ]; then review_dir=$(dirname "$APPLY"); fi
+   if [ "$APPLY" != "$LAND" ]; then
+     review_dir=$(dirname "$APPLY")
+   else
+     review_dir="$review_dir/update-tools-run"
+     [ -n "${RUN_ID:-}" ] && [ "$(cat "$review_dir/owner" 2>/dev/null)" = "$RUN_ID" ] \
+       || stop_landing "This run does not hold $review_dir"
+   fi
    read -r dest base tree slot verified < "$review_dir/update-tools-review.txt" || stop_landing "Missing review record"
    case "$LAND_SHAPE" in
      default) branch=$DEFAULT ;;
@@ -310,17 +373,26 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      echo "Landed $commit on $branch in $LAND."
    fi
 
-   if [ "$candidate" != "$LAND" ]; then
+   kept=
+   if [ -e "$review_dir/isolated" ]; then
+     # Removing a worktree silently deletes ignored files the installer wrote.
+     kept=$(git -C "$candidate" ls-files --others --ignored --exclude-standard) || stop_landing "Could not list ignored output"
+   fi
+   if [ -n "$kept" ]; then
+     echo "Kept $candidate: copy what you need of these ignored files, then remove the worktree:"
+     echo "$kept"
+   elif [ "$candidate" != "$LAND" ]; then
      git -C "$LAND" -c status.showUntrackedFiles=normal worktree remove "$candidate" \
        || stop_landing "Inspect the uncommitted files before removing the candidate"
    fi
    (cd -- "$review_dir" && rm -f -- update-tools-review.txt)
    if [ "$APPLY" != "$LAND" ]; then
      (cd -- "$review_dir" && rm -f -- resync-apply.log)
-     rmdir "$review_dir" 2>/dev/null || true
+     if [ -z "$kept" ]; then rm -f -- "$review_dir/isolated"; fi
    else
-     (cd -- "$review_dir" && rm -f -- update-tools-paths.z)
+     (cd -- "$review_dir" && rm -f -- update-tools-paths.z owner)
    fi
+   rmdir "$review_dir" 2>/dev/null || true
    ```
 
    On a refused commit, inspect the candidate index and retry against the

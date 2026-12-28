@@ -156,6 +156,10 @@ class LandingTest(unittest.TestCase):
         setup = """LAND=$1 APPLY=$2 LAND_SHAPE=$3
 DEFAULT=main CUR=feature BRANCH=tooling PROTECTION_SOURCE=fixture MSG="update tools"
 UPDATE_PATHS=(update.txt)
+# One invocation keeps RUN_ID across its blocks.
+if [ -z "${RUN_ID+set}" ]; then
+  RUN_ID=$(cat "$(git -C "$LAND" rev-parse --absolute-git-dir)/update-tools-run/owner" 2>/dev/null)
+fi
 if [ -x "$LAND/.claude/skills/repo/scripts/resync-installed.sh" ]; then
   RESYNC=("$LAND/.claude/skills/repo/scripts/resync-installed.sh")
 fi
@@ -475,3 +479,85 @@ fi
         result = self.landing("    git --literal-pathspecs add -- retired")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.git(self.stage, "diff", "--cached", "--name-only"), "")
+
+    def test_direct_preflight_refuses_hidden_paths(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            with self.subTest(flag=flag):
+                self.git(self.land, "update-index", flag, "retired")
+                (self.land / "retired").write_text("local\n")
+                result = self.run_landing(LANDING_GUIDES[0], PREFLIGHT, "default", direct=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("retired", result.stderr)
+                self.assertEqual((self.land / "retired").read_text(), "local\n")
+                self.assertFalse((self.land / ".git/update-tools-run").exists())
+                self.git(self.land, "update-index", flag.replace("--", "--no-"), "retired")
+
+    def full_installer(self, content, *, shape="default"):
+        # No write plan and no resync helper: the recipes choose APPLY.
+        block = "UPDATE_PATHS=() RESYNC=()\n" + recipe(PREFLIGHT, LANDING_GUIDES[0]) + 'printf "APPLY_IS=%s\\n" "$APPLY"\n'
+        setup = 'LAND=$1 APPLY=$1 LAND_SHAPE=$2 DEFAULT=main MSG="update tools"\n'
+
+        def run(script, apply):
+            return subprocess.run(
+                ["bash", "-c", setup.replace("APPLY=$1", "APPLY=$3") + script, "_", self.land, shape, apply],
+                cwd=self.land, capture_output=True, text=True, env=self.env,
+            )
+
+        result = run(block, self.land)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        apply = Path(result.stdout.rsplit("APPLY_IS=", 1)[1].strip())
+        self.assertNotEqual(apply, self.land)
+        (apply / "update.txt").write_text(content)
+        for marker in (STAGE, REVIEW, COMMIT):
+            result = run(recipe(marker, LANDING_GUIDES[0]), apply)
+            if result.returncode:
+                break
+        return result, apply
+
+    def test_full_installer_preserves_ignored_local_file(self):
+        (self.land / ".git/info").mkdir(exist_ok=True)
+        (self.land / ".git/info/exclude").write_text("update.txt\n")
+        target = self.land / "update.txt"
+        target.write_text("local\n")
+        result, apply = self.full_installer("release\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("update.txt", result.stderr)
+        self.assertEqual(target.read_text(), "local\n")
+        self.assertEqual((apply / "update.txt").read_text(), "release\n")
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+
+    def test_full_installer_preserves_untracked_local_file(self):
+        target = self.land / "update.txt"
+        target.write_text("local\n")
+        result, apply = self.full_installer("release\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(target.read_text(), "local\n")
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(apply, "show", "HEAD:update.txt"), "release\n")
+
+    def test_full_installer_lands_from_private_checkout(self):
+        note = self.land / "review-note.txt"
+        note.write_text("still editing\n")
+        result, apply = self.full_installer("release\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "diff", "--name-only", self.base, "HEAD"), "update.txt\n")
+        self.assertEqual(note.read_text(), "still editing\n")
+        self.assertFalse(apply.parent.exists())
+
+    def test_second_run_cannot_take_over_a_reserved_checkout(self):
+        record = self.land / ".git/update-tools-run/update-tools-paths.z"
+        first = self.run_landing(LANDING_GUIDES[0], PREFLIGHT, "default", direct=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        owner = first.stdout.strip().removeprefix("RUN_ID=")
+        saved = record.read_bytes()
+        # A second invocation has no RUN_ID. It may not preview over, or land, the first.
+        for marker in (PREFLIGHT, STAGE, REVIEW, COMMIT):
+            with self.subTest(marker=marker):
+                result = self.run_landing(LANDING_GUIDES[1], marker, "default", direct=True, RUN_ID="")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(record.read_bytes(), saved)
+        (self.land / "update.txt").write_text("updater\n")
+        for marker in (STAGE, REVIEW, COMMIT):
+            result = self.run_landing(LANDING_GUIDES[0], marker, "default", direct=True, RUN_ID=owner)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(record.parent.exists())

@@ -229,8 +229,8 @@ if [ "$LAND_SHAPE" = "tooling" ]; then
 fi
 # $APPLY is the checkout the updater writes into, where step 5 identifies
 # and stages the update: $LAND for every tool but Loom's on the tooling
-# shape (the resync block below rebinds it there). Bound here, once, so no
-# later block meets it unset.
+# shape (the resync block below rebinds it there) and full installers (the
+# landing guide's item 1 rebinds it). Bound here, so no later block meets it unset.
 APPLY="$LAND"
 ```
 
@@ -330,7 +330,7 @@ also changed the file. For a direct commit, the index must also be clean.
 For staged Loom, step 5 checks the separate staging index. Never hand-copy files.
 
 ```bash
-if [ "$APPLY" != "$LAND" ]; then
+if [ "$APPLY" != "$LAND" ] && [ "${#RESYNC[@]}" -gt 0 ]; then
   # Loom uses 75 for a failed label check, broken guards, or both. Capture
   # the uncolored summary from this run and verify the staged hooks directly.
   rc=0; output=$("${RESYNC[@]}" 2>&1) || rc=$?
@@ -354,11 +354,12 @@ else
 fi
 # (Loom's --output staging form was selected once, in the resync block above —
 # never --allow-worktree, which writes the primary checkout.)
-# Installer-only tools — the landing checkout is the positional target:
-# Anvil:       <source>/scripts/install-anvil.sh "$LAND"
-# kicad-tools: <source>/scripts/install-kct.sh "$LAND"
+# Installer-only tools — $APPLY is the positional target. Without a write plan
+# the landing guide's item 1 has rebound it to a private worktree, never $LAND:
+# Anvil:       <source>/scripts/install-anvil.sh "$APPLY"
+# kicad-tools: <source>/scripts/install-kct.sh "$APPLY"
 # squad:       <source>/scripts/release-install.sh                      # in the source clone, builds the release
-#              bash <SQUAD_HOME>/current/install.sh [--no-codex] [--no-link] "$LAND"
+#              bash <SQUAD_HOME>/current/install.sh [--no-codex] [--no-link] "$APPLY"
 #              (squad ships no C7 resync-installed.sh)
 # Unknown tools: look for <tool-root>/scripts/resync-installed.sh first (contract
 #                C7); failing that, install.sh / scripts/install-*.sh in the source

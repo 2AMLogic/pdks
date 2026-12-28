@@ -251,9 +251,11 @@ in this order:
 4. **Check the updater's write set against local changes.** Run item 1 of
    the landing guide before a direct apply, including `--no-commit`. Stop
    if an intended destination has local changes. For a direct commit, also
-   require a clean index. The block saves the checked paths for step 5.
+   require a clean index. The block saves the checked paths for step 5,
+   reserves the checkout for this run, and gives a full installer (no write
+   plan) a private worktree as `$APPLY`.
 5. **Apply the confirmed update.** Only now run the tool's own updater or
-   installer in `$LAND`. Never hand-copy files. If the operator chose
+   installer against `$APPLY`. Never hand-copy files. If the operator chose
    **apply and re-patch**, re-apply the local modification immediately.
 
 After updating, re-read each metadata file to confirm the new version and show
