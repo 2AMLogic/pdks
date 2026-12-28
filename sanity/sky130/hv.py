@@ -40,10 +40,14 @@ def simulate(ng, work, lib, corner, sizes, spiceinit):
 
 
 def judge(rep, key, label, value, lo, hi, unit, scale, note):
+    """One report row. `value`, `lo` and `hi` come in SI units; `scale` turns
+    them into `unit` here, because Report stores the numbers it is given (its
+    own scale only affects printing) and the site shows them with that unit."""
+    value, lo, hi = value * scale, lo * scale, hi * scale
     if key in ref.KNOWN_DEVIATIONS:
-        rep.known(label, value, lo, hi, unit, scale, ref.KNOWN_DEVIATIONS[key])
+        rep.known(label, value, lo, hi, unit, 1, ref.KNOWN_DEVIATIONS[key])
     else:
-        rep.check(label, "published", value, lo, hi, unit, scale, note)
+        rep.check(label, "published", value, lo, hi, unit, 1, note)
 
 
 def run(rep, data, lib, ng, work, spiceinit):
