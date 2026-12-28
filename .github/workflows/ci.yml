@@ -442,6 +442,9 @@ jobs:
       - name: The check fails on a wrong headline, row or results file
         run: python3 -m unittest scripts.test_check_readme_counts
 
+      - name: Test the installed update-tools workflows
+        run: python3 -m unittest scripts.test_update_tools
+
   site:
     name: site
     runs-on: ubuntu-24.04
