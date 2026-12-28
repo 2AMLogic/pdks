@@ -529,6 +529,81 @@ fi
         self.assertFalse(list(self.root.glob("update-tools-loom-*")))
         self.assertEqual(self.git(self.land, "worktree", "list", "--porcelain").count("worktree "), 1)
 
+    def test_uncommitted_loom_uses_repository_relative_paths(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        self.git(self.land, "config", "diff.noprefix", "true")
+        # Both stripped paths exist and contain the old blobs. A misdirected
+        # patch can therefore report success while updating these copies.
+        copies = {}
+        for managed in (self.docs / "ci-principles.md", self.land / self.loom_receipt):
+            copy = self.land / managed.relative_to(self.land / ".loom")
+            copy.parent.mkdir(exist_ok=True)
+            copies[copy] = managed.read_bytes()
+            copy.write_bytes(copies[copy])
+
+        index = self.git(self.land, "write-tree")
+        result = self.loom_update(shape="uncommitted", runtime=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for copy, original in copies.items():
+            self.assertEqual(copy.read_bytes(), original, copy)
+        self.assertEqual((self.docs / "ci-principles.md").read_text(), "updated\n")
+        receipt = json.loads((self.land / self.loom_receipt).read_text())
+        self.assertEqual(receipt["loom_commit"], self.git(self.loom_source, "rev-parse", "HEAD").strip())
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+
+    def test_uncommitted_transfer_checks_the_received_tree(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        (self.land / ".git/info").mkdir()
+        (self.land / ".git/info/attributes").write_text(".loom/docs/ci-principles.md filter=local\n")
+        # A destination-only smudge filter changes the bytes during checkout.
+        self.git(self.land, "config", "filter.local.smudge",
+                 'if [ "$PWD" = "$FILTER_DESTINATION" ]; then sed s/updated/different/; else cat; fi')
+        self.env["FILTER_DESTINATION"] = str(self.land)
+        index = self.git(self.land, "write-tree")
+        result = self.loom_update(shape="uncommitted")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differ from the verified tree", result.stderr)
+        candidate, = self.root.glob("update-tools-loom-*/worktree")
+        self.assertEqual((candidate / ".loom/docs/ci-principles.md").read_bytes(), b"updated\n")
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+
+    def test_loom_refuses_a_local_pin_before_confirmation(self):
+        pins = self.land / ".loom/resync-ignore"
+        pins.write_text("# Project pins\n")
+        self.git(self.land, "add", "--", ".loom/resync-ignore")
+        self.git(self.land, "commit", "-qm", "record Loom pin policy")
+        pins.write_text("# Project pins\ndocs/ci-principles.md\n")
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        receipt = (self.land / self.loom_receipt).read_bytes()
+        for skip in (True, False):
+            with self.subTest(skip=skip):
+                result = self.loom_update(shape="uncommitted", skip=skip)
+                self.assertEqual((self.docs / "ci-principles.md").read_bytes(), b"installed\n")
+                self.assertEqual((self.land / self.loom_receipt).read_bytes(), receipt)
+                self.assertIn("docs/ci-principles.md", pins.read_text())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(".loom/resync-ignore", result.stderr)
+
+    def test_loom_rechecks_pin_changes_before_apply_and_transfer(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        (self.land / ".git/info").mkdir()
+        (self.land / ".git/info/exclude").write_text(".loom/resync-ignore\n")
+        receipt = (self.land / self.loom_receipt).read_bytes()
+        for timing in ("before_apply_check", "after_apply"):
+            with self.subTest(timing=timing):
+                result = self.loom_update(
+                    shape="uncommitted", runtime=1,
+                    **{timing: 'echo docs/ci-principles.md > "$LAND/.loom/resync-ignore"'},
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(".loom/resync-ignore", result.stderr)
+                self.assertEqual((self.docs / "ci-principles.md").read_bytes(), b"installed\n")
+                self.assertEqual((self.land / self.loom_receipt).read_bytes(), receipt)
+                self.assertEqual(any(self.root.glob("update-tools-loom-*/resync-apply.log")), timing == "after_apply")
+                (self.land / ".loom/resync-ignore").unlink()
+
     def test_uncommitted_loom_rechecks_destinations_after_apply(self):
         path = ".loom/docs/ci-principles.md"
         self.loom_release("0.20.197", {Path(path).name: "updated\n"})
@@ -897,7 +972,7 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
         self.base = self.git(self.land, "rev-parse", "HEAD").strip()
 
     def tool_update(self, tool_root, source, *, shape="default", runtime=0,
-                    after_confirmation="", after_apply="", skip=False):
+                    before_apply_check="", after_confirmation="", after_apply="", skip=False):
         update, landing = GUIDES[runtime], LANDING_GUIDES[runtime]
         setup = recipe("STAGING_ROOT=", update).replace("<tool-root>", tool_root).replace("<source>", "$SOURCE")
         cleanup = recipe('git -C "$REPO_SOURCE_CHECKOUT" worktree remove', update)
@@ -907,7 +982,7 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
         ]
         if not skip:
             blocks.extend([
-                "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, landing), after_confirmation,
+                "UPDATE_CONFIRMED=1", before_apply_check, recipe(PREFLIGHT, landing), after_confirmation,
                 recipe("# apply after the confirmation", update), after_apply,
             ])
             blocks.append(recipe(STAGE, landing))
@@ -1023,5 +1098,7 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
         self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
         self.assertEqual((self.land / "AGENTS.md").read_text(), "1.0\n")
         self.assertEqual((self.land / "payload.md").read_text(), "1.0\n")
+        self.assertTrue((self.land / "CLAUDE.md").is_symlink())
+        self.assertFalse((self.land / "retired/note").exists())
         self.assertEqual(note.read_text(), "still editing\n")
         self.assertFalse(list((self.land / ".git").glob("update-tools-*")))

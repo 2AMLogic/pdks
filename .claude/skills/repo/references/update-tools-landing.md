@@ -10,6 +10,8 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    write plan, set `UPDATE_PATHS` to its repository-relative destinations,
    including receipts, creations and retirements.
 
+   - **Loom reads pins from the committed base.** Reconcile any local change
+     to `.loom/resync-ignore` and rerun the preview before confirming it.
    - **Hidden paths stop the update.** `assume-unchanged`, `skip-worktree` and
      sparse checkouts hide local work from `git status`.
    - **A full installer has no write plan**, so it never writes `$LAND`. This
@@ -46,7 +48,13 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    }
    check_visible_index "$LAND"
    if [ -n "${REPO_RUN:-}" ]; then check_pinned_source "$REPO_RUN" repo-source-sha; fi
-   if [ -n "${STAGING_ROOT:-}" ]; then check_pinned_source "$STAGING_ROOT" loom-source-sha; fi
+   if [ -n "${STAGING_ROOT:-}" ]; then
+     check_pinned_source "$STAGING_ROOT" loom-source-sha
+     # The isolated Loom checkout reads the pins in the committed base.
+     pins=$(git -C "$LAND" status --porcelain=v1 --ignored -uall -- .loom/resync-ignore) \
+       || stop_apply "Could not inspect the destination's Loom pins"
+     [ -z "$pins" ] || stop_apply "Resolve local pin changes before updating Loom: $pins"
+   fi
    if [ "$LAND_SHAPE" != uncommitted ]; then
      git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
        || stop_apply "The index has changes or could not be read"
@@ -338,14 +346,29 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        [ -n "$path" ] || stop_landing "Could not list updated paths"
        changed+=("$path")
      done < <(git -C "$APPLY" diff --name-only --no-renames -z "$base" "$tree" || printf '\0')
-     if [ "${#changed[@]}" -gt 0 ]; then
-       local_status=$(git -C "$LAND" --literal-pathspecs status --porcelain --ignored -uall -- "${changed[@]}") &&
+     check_paths=("${changed[@]}")
+     if [ -n "$loom_staged" ]; then check_paths+=(.loom/resync-ignore); fi
+     if [ "${#check_paths[@]}" -gt 0 ]; then
+       local_status=$(git -C "$LAND" --literal-pathspecs status --porcelain --ignored -uall -- "${check_paths[@]}") &&
          [ -z "$local_status" ] || stop_landing "Local changes overlap the update: $local_status"
      fi
      if [ "$LAND_SHAPE" = uncommitted ]; then
        if [ "${#changed[@]}" -gt 0 ]; then
-         (set -o pipefail; git -C "$APPLY" diff --binary --full-index --no-renames --no-ext-diff --no-textconv "$base" "$tree" |
-           git -C "$LAND" apply --whitespace=nowarn) || stop_landing "Could not transfer the verified changes to $LAND"
+         # Transfer repository-relative tree entries with a private index.
+         # Index hooks belong to the operator's real staging area.
+         (cd "$LAND" || exit 1
+          export GIT_INDEX_FILE="$stage_dir/transfer.index"
+          transfer_git() { git -c core.hooksPath=/dev/null "$@"; }
+          transfer_git read-tree "$base" && transfer_git update-index -q --refresh &&
+            transfer_git read-tree -m -u "$base" "$tree" \
+            || stop_landing "Could not transfer the verified changes to $LAND"
+          # Rebuild from the received files to check additions, removals,
+          # modes and contents before disposing of the candidate.
+          transfer_git read-tree "$base" && transfer_git --literal-pathspecs add -A -- "${changed[@]}" &&
+            [ "$(transfer_git write-tree)" = "$tree" ] \
+            || stop_landing "Transferred files in $LAND differ from the verified tree"
+         ) || exit 1
+         rm -f -- "$stage_dir/transfer.index" || stop_landing "Could not remove the transfer index"
        fi
        git -C "$APPLY" read-tree -m -u "$tree" "$base" &&
          git -C "$LAND" worktree remove "$APPLY" || stop_landing "Inspect the transferred checkout at $APPLY"
