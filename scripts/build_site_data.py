@@ -31,7 +31,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -39,7 +38,7 @@ from collections import Counter
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "sanity"))
 
-from common import at, read_xy, ss_decade, ss_min, vt_cc, vt_max_gm  # noqa: E402
+from common import at, ngspice, read_xy, ss_decade, ss_min, vt_cc, vt_max_gm  # noqa: E402
 
 # Use the same Markdown parser as the CI sanity jobs.
 _spec = importlib.util.spec_from_file_location(
@@ -542,18 +541,7 @@ def run_ngspice(ng, deck_text, work, spiceinit=None):
     sp = os.path.join(work, "run.sp")
     with open(sp, "w") as f:
         f.write(deck_text)
-    if spiceinit is None:
-        args = [ng, "-b", "-n", sp]
-    else:
-        with open(os.path.join(work, ".spiceinit"), "w") as f:
-            f.write(spiceinit)
-        args = [ng, "-b", sp]
-    p = subprocess.run(args, capture_output=True, text=True, cwd=work)
-    out = p.stdout + p.stderr
-    if p.returncode != 0 or re.search(r"^\s*Error", out, re.M):
-        sys.stderr.write(out)
-        raise SystemExit(f"ngspice failed on {sp}")
-    return out
+    return ngspice(ng, sp, cwd=work, spiceinit=spiceinit)
 
 
 def sweep_mos_device(ng, spec):
