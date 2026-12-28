@@ -695,8 +695,10 @@ simulator's path, version and SHA-256, so a reviewer can check the inputs
 against `pdks/<pdk>/*.{sha256,lock}` at each pin. For SKY130 this includes each
 compared corner's selector, shared settings such as `all.spice`, and the model
 files for the compared devices.
-For the IHP kits the report gives the compiler's CPU target when the stamp
-records it. It also hashes every compiled `.osdi`, since the compiler can change
+For the IHP kits, model paths are relative to the install's `IHP-Open-PDK`
+checkout. A linked SG13CMOS5L corner library can select cards in the SG13G2
+directory. The report gives the compiler's CPU target when the stamp records
+it. It also hashes every compiled `.osdi`, since the compiler can change
 the result; a differing `.osdi` hash is noted in the report and does not by
 itself give exit 1 — the sweeps decide. An IHP prefix's `spiceinit` loads its
 `.osdi` files by absolute path, so a copied prefix still names the original's

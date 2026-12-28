@@ -209,7 +209,16 @@ jobs:
           python3 sanity/pdkdiff.py --pdk "$PDK" --baseline "$PREFIX" --candidate "$copy" \
             --ngspice "$PREFIX/tools/ngspice/bin/ngspice" >copy.txt
           test "$(tail -1 copy.txt)" = "8 comparisons: 8 identical, 0 changed"
-          parm="$copy/$PDK/IHP-Open-PDK/$PDK/libs.tech/ngspice/models/sg13g2_moslv_parm.lib"
+          tree="$copy/$PDK/IHP-Open-PDK"
+          card="libs.tech/ngspice/models/sg13g2_moslv_parm.lib"
+          parm="$tree/$PDK/$card"
+          if [ "$PDK" = ihp-sg13cmos5l ]; then
+            # Keep the old bytes under the CMOS5L name. Its linked corner
+            # library selects the SG13G2 card, which must supply the hash.
+            cp -L "$parm" "$parm.local"
+            mv "$parm.local" "$parm"
+            parm="$tree/ihp-sg13g2/$card"
+          fi
           python3 - "$parm" <<'PY'
           import re
           import sys

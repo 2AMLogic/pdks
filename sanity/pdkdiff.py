@@ -171,11 +171,9 @@ def gf180mcu():
                 conditions=lambda devices: simple_conditions(devices, "typical"))
 
 
-# --- SKY130 ---------------------------------------------------------------------
+# --- Corner library inputs (SKY130 and IHP) -------------------------------------
 
-SKY_NGSPICE = os.path.join("sky130", "sky130A", "libs.tech", "ngspice")
-SKY_CARDS = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
-SKY_SECTION = re.compile(r"^[ \t]*\.lib[ \t]+(\S+)[ \t]*\n(.*?)^[ \t]*\.endl\b", re.I | re.M | re.S)
+SPICE_SECTION = re.compile(r"^[ \t]*\.lib[ \t]+(\S+)[ \t]*\r?\n(.*?)^[ \t]*\.endl\b", re.I | re.M | re.S)
 SPICE_INCLUDE = re.compile(r"^[ \t]*\.(?:include|inc)[ \t]+" + FILE_ARGUMENT, re.I | re.M)
 
 
@@ -186,35 +184,62 @@ def spice_includes(path, text):
         yield os.path.normpath(os.path.join(os.path.dirname(path), filename))
 
 
-def sky130_model_hashes(prefix, lib, side, corners, devices):
-    """Follow the active library sections through the binned MOS selectors
-    to shared settings and the compared devices' model files."""
-    models = os.path.dirname(lib)
-    cards = os.path.join(prefix, SKY_CARDS)
-    device_prefixes = tuple("sky130_fd_pr__%s__" % d.name for d in devices)
-    files = {lib: "sky130.lib.spice"}
-    text = read_text(lib, side, "SKY130 library")
-    sections = {name.lower(): body for name, body in SKY_SECTION.findall(text)}
+def corner_model_hashes(libraries, corners, side, pdk, model_label):
+    """Hash the selected library sections' inputs. A kit can omit unrelated
+    devices by returning None for their file labels."""
+    files = {}
 
-    def record(path):
+    def record(path, selected=()):
         if path in files:
             return
+        name = model_label(path)
+        if name is None:
+            return
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, path, e)) from None
+        files[path] = (name, hashlib.sha256(data).hexdigest())
+        # Include operands are filesystem paths. Comments need not be UTF-8.
+        text = os.fsdecode(data)
+        if selected:
+            sections = {key.lower(): body for key, body in SPICE_SECTION.findall(text)}
+            for corner in selected:
+                if corner not in sections:
+                    raise Invalid("%s: %s has no %s corner section" % (side, path, corner))
+            text = "\n".join(sections[corner] for corner in selected)
+        for included in spice_includes(path, text):
+            record(included)
+
+    for lib in libraries:
+        # ngspice anchors .lib at its symlink target. For nested .includes
+        # it keeps the directory of the path by which it opened the file.
+        record(os.path.realpath(lib), corners)
+    return list(files.values())
+
+
+# --- SKY130 ---------------------------------------------------------------------
+
+SKY_NGSPICE = os.path.join("sky130", "sky130A", "libs.tech", "ngspice")
+SKY_CARDS = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
+
+
+def sky130_model_hashes(prefix, lib, side, corners, devices):
+    models = os.path.realpath(os.path.dirname(lib))
+    cards = os.path.realpath(os.path.join(prefix, SKY_CARDS))
+    device_prefixes = tuple("sky130_fd_pr__%s__" % d.name for d in devices)
+
+    def model_label(path):
         # Selectors mix shared settings (e.g. all.spice sets the geometry
         # scale) with device-specific cards for the entire process.
         name = os.path.basename(path)
         if name.startswith("sky130_fd_pr__") and not name.startswith(device_prefixes):
-            return
+            return None
         root = cards if path.startswith(cards + os.sep) else models
-        files[path] = os.path.relpath(path, root)
-        for included in spice_includes(path, read_text(path, side, "SKY130 model file")):
-            record(included)
+        return os.path.relpath(path, root)
 
-    for corner in corners:
-        if corner not in sections:
-            raise Invalid("%s: %s has no %s corner section" % (side, lib, corner))
-        for path in spice_includes(lib, sections[corner]):
-            record(path)
-    return hashed([(label, path) for path, label in files.items()], side, "sky130")
+    return corner_model_hashes([lib], corners, side, "sky130", model_label)
 
 
 def sky130():
@@ -261,11 +286,6 @@ def sky130():
 
 # --- IHP SG13G2 and SG13CMOS5L --------------------------------------------------
 
-# The MOS model files the corner libraries read (ihp-sg13g2/libs.tech/ngspice/models,
-# which ihp-sg13cmos5l links to): the corner libraries and, per class, the
-# subcircuit wrappers and the PSP parameter file they include.
-IHP_MODEL_FILES = ("cornerMOSlv.lib", "sg13g2_moslv_mod.lib", "sg13g2_moslv_parm.lib",
-                   "cornerMOShv.lib", "sg13g2_moshv_mod.lib", "sg13g2_moshv_parm.lib")
 # sanity/ihp_spec.py: the Idsat rows whose 10 um test structure the corners are checked at too.
 IHP_ROWS = (("lv", "IDSN013"), ("lv", "IDSP013"), ("hv", "IDSNHV045"), ("hv", "IDSPHV04"))
 
@@ -327,14 +347,18 @@ def ihp(pdk):
             raise Invalid("%s: %s does not record the IHP-Open-PDK commit and the OpenVAF-reloaded version"
                           % (side, os.path.join(prefix, pdk, ".bootstrap-stamp")))
         target = "%s target" % fields[5] if has_target else "target not recorded"
-        models = os.path.join(prefix, pdk, "IHP-Open-PDK", pdk, "libs.tech", "ngspice", "models")
+        tree = os.path.join(prefix, pdk, "IHP-Open-PDK")
+        models = os.path.join(tree, pdk, "libs.tech", "ngspice", "models")
+        libraries = (os.path.join(models, dev.section) for dev in devices)
         ng = os.path.join(prefix, pdk, "ngspice")
         osdi_dir = os.path.join(ng, "osdi")
         osdi = sorted((n, os.path.join(osdi_dir, n)) for n in os.listdir(osdi_dir) if n.endswith(".osdi")) \
             if os.path.isdir(osdi_dir) else []
         init = local_osdi_spiceinit(os.path.join(ng, "spiceinit"), prefix, osdi_dir, side, pdk)
-        return dict(prefix=prefix, files=hashed([(n, os.path.join(models, n)) for n in IHP_MODEL_FILES], side, pdk),
-                    osdi=hashed(osdi, side, pdk), spiceinit=init,
+        real_tree = os.path.realpath(tree)
+        files = corner_model_hashes(libraries, corners, side, pdk,
+                                    lambda path: os.path.relpath(os.path.realpath(path), real_tree))
+        return dict(prefix=prefix, files=files, osdi=hashed(osdi, side, pdk), spiceinit=init,
                     revision=["%s, OpenVAF-reloaded %s (%s), libs.tech/ngspice/models"
                               % (revisions, fields[3], target)],
                     header=lambda dev, corner: '.lib "%s/%s" %s' % (models, dev.section, corner))

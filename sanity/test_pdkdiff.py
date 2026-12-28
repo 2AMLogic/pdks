@@ -25,6 +25,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from sanity import pdkdiff
@@ -356,7 +357,7 @@ class KitTest(unittest.TestCase):
         os.remove(victim)
         with self.assertRaises(pdkdiff.Invalid) as refused:
             kit("sky130")["library"](root, "candidate", ("tt", "ss", "ff"))
-        self.assertIn(victim, str(refused.exception))
+        self.assertIn(os.path.realpath(victim), str(refused.exception))
         files = dict(kit("sky130")["library"](root, "candidate", ("tt",))["files"])
         self.assertIn("sky130_fd_pr__pfet_01v8__tt.pm3.spice", files)
         self.assertNotIn("corners/ss.spice", files)
@@ -374,12 +375,14 @@ class KitTest(unittest.TestCase):
     # --- IHP prefixes ---
 
     def ihp(self, pdk, name, spiceinit="* stand-in: BSIM4 cards, no OSDI\n", osdi=("psp103.osdi", "r3_cmc.osdi"),
-            stamp=None, models=True):
+            stamp=None):
         root = os.path.join(self.tmp, name)
         write(os.path.join(root, pdk, ".bootstrap-stamp"), stamp or ihp_stamp(pdk))
-        if models:
-            for n in pdkdiff.IHP_MODEL_FILES:
-                write(ihp_model(pdk, root, n), "* stand-in\n")
+        for cls in ("lv", "hv"):
+            write(ihp_model(pdk, root, "cornerMOS%s.lib" % cls),
+                  ".LIB mos_tt\n.include sg13g2_mos%s_mod.lib\n.ENDL\n" % cls)
+            write(ihp_model(pdk, root, "sg13g2_mos%s_mod.lib" % cls), ".include sg13g2_mos%s_parm.lib\n" % cls)
+            write(ihp_model(pdk, root, "sg13g2_mos%s_parm.lib" % cls), "* stand-in\n")
         write(os.path.join(root, pdk, "ngspice", "spiceinit"), spiceinit)
         for n in osdi or ():
             write(ihp_osdi(pdk, root, n), "stand-in %s\n" % n)
@@ -392,8 +395,9 @@ class KitTest(unittest.TestCase):
                 lib = kit(pdk)["library"](root, "baseline", ("mos_tt",))
                 self.assertEqual(lib["revision"], ["IHP-Open-PDK %s, OpenVAF-reloaded v24.0.2mob (generic target), "
                                                    "libs.tech/ngspice/models" % IHP_COMMIT])
-                self.assertEqual(lib["files"], [(n, pdkdiff.file_sha256(ihp_model(pdk, root, n)))
-                                                 for n in pdkdiff.IHP_MODEL_FILES])
+                tree = Path(root) / pdk / "IHP-Open-PDK"
+                self.assertEqual(dict(lib["files"]), {str(path.relative_to(tree)): pdkdiff.file_sha256(path)
+                                                      for path in tree.rglob("*.lib")})
                 self.assertEqual(lib["osdi"], [(n, pdkdiff.file_sha256(ihp_osdi(pdk, root, n)))
                                                for n in ("psp103.osdi", "r3_cmc.osdi")])
                 dev = kit(pdk)["devices"][3]
@@ -455,8 +459,7 @@ class KitTest(unittest.TestCase):
         os.remove(victim)
         with self.assertRaises(pdkdiff.Invalid) as refused:
             kit("ihp-sg13cmos5l")["library"](root, "baseline", ("mos_tt",))
-        self.assertEqual(str(refused.exception), "baseline: no ihp-sg13cmos5l model file(s) %s "
-                                                 "(install with bootstrap.sh --pdk ihp-sg13cmos5l --prefix ...)" % victim)
+        self.assertIn("baseline: cannot read ihp-sg13cmos5l model file " + os.path.realpath(victim), str(refused.exception))
 
     def test_ihp_with_a_stamp_of_another_pdk_or_without_the_compiler_is_refused(self):
         for stamp in (ihp_stamp("ihp-sg13g2").replace("ihp-sg13g2", "gf180mcu", 1),
@@ -468,6 +471,24 @@ class KitTest(unittest.TestCase):
                     kit("ihp-sg13g2")["library"](root, "baseline", ("mos_tt",))
                 self.assertIn("does not record the IHP-Open-PDK commit", str(refused.exception))
                 self.assertIn(os.path.join(root, "ihp-sg13g2", ".bootstrap-stamp"), str(refused.exception))
+
+    def test_ihp_hashes_the_includes_of_only_the_requested_corners(self):
+        pdk = "ihp-sg13g2"
+        root = self.ihp(pdk, "corners")
+        for cls in ("lv", "hv"):
+            corner = ihp_model(pdk, root, "cornerMOS%s.lib" % cls)
+            with open(corner, "a") as f:
+                f.write('.lib mos_ss\n.inc "slow/%s card.lib"\n.endl\n' % cls)
+        library = kit(pdk)["library"]
+        typical = library(root, "baseline", ("mos_tt",))
+        self.assertEqual(len(typical["files"]), 6)
+        tree = Path(root) / pdk / "IHP-Open-PDK"
+        extra = {}
+        for cls in ("lv", "hv"):
+            path = Path(write(ihp_model(pdk, root, "slow/%s card.lib" % cls), "* slow %s\n" % cls))
+            extra[str(path.relative_to(tree))] = pdkdiff.file_sha256(path)
+        slow = library(root, "baseline", ("mos_tt", "mos_ss"))
+        self.assertEqual(dict(slow["files"]), dict(typical["files"], **extra))
 
 
 @unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
@@ -739,7 +760,7 @@ class InstallTest(unittest.TestCase):
         os.remove(victim)
         status, report, err = self.diff(original, nomodel, "--pdk", "sky130")
         self.assertEqual((status, report), (2, ""))
-        self.assertIn(victim, err)
+        self.assertIn(os.path.realpath(victim), err)
         broken = self.copy(original, "broken")
         self.edit(sky130_card(broken, "nfet_01v8", "tt"), "sky130_fd_pr__nfet_01v8 d", "sky130_fd_pr__nfet_01v8_x d")
         status, report, err = self.diff(broken, original, "--pdk", "sky130")
@@ -819,6 +840,35 @@ class InstallTest(unittest.TestCase):
                 self.assertIn("psp103.osdi    sha256 %s" % pdkdiff.file_sha256(ihp_osdi(pdk, edited)), cand)
                 self.assertIn(NOTE, report)
 
+    def test_sg13cmos5l_hashes_the_card_selected_through_linked_models(self):
+        pdk = "ihp-sg13cmos5l"
+        baseline = self.ihp(pdk, "original")
+        candidate = self.copy(baseline, "copy")
+        tree = Path(candidate) / pdk / "IHP-Open-PDK"
+        models = Path("libs.tech/ngspice/models")
+        cmos, g2 = tree / pdk / models, tree / "ihp-sg13g2" / models
+        shutil.copytree(cmos, g2)
+        card = "sg13g2_moslv_parm.lib"
+        self.edit(g2 / card, "vth0=0.45", "vth0=0.46")
+
+        # A linked .include keeps the wrapper's include directory. Linking
+        # the .lib too switches that directory to the SG13G2 corner's tree.
+        for name, active, inactive, status in (
+                ("sg13g2_moslv_mod.lib", cmos, g2, 0), ("cornerMOSlv.lib", g2, cmos, 1)):
+            with self.subTest(link=name):
+                (cmos / name).unlink()
+                (cmos / name).symlink_to(os.path.relpath(g2 / name, cmos))
+                result, report, err = self.diff(baseline, candidate, "--pdk", pdk)
+                self.assertEqual((result, err), (status, ""))
+                rows = self.rows(report)
+                changed = {s for s, value in rows.items() if value.startswith("changed")}
+                self.assertEqual(changed, {"sg13_lv_nmos vg_lin", "sg13_lv_nmos vg_sat"} if status else set())
+                self.assertEqual(len(rows), 8)
+                candidate_report = report.split("\ncandidate  ")[1]
+                self.assertIn(str((active / card).relative_to(tree)) + " sha256 " + pdkdiff.file_sha256(active / card),
+                              candidate_report)
+                self.assertNotIn(pdkdiff.file_sha256(inactive / card), candidate_report)
+
     def test_a_recompiled_osdi_alone_is_shown_and_changes_no_exit_status(self):
         original = self.ihp("ihp-sg13g2", "original")
         recompiled = self.copy(original, "recompiled")
@@ -883,7 +933,7 @@ class InstallTest(unittest.TestCase):
                 os.remove(victim)
                 status, report, err = self.diff(original, nomodel, "--pdk", pdk)
                 self.assertEqual((status, report), (2, ""))
-                self.assertIn(victim, err)
+                self.assertIn(os.path.realpath(victim), err)
                 broken = self.copy(original, "broken_" + pdk)
                 self.edit(ihp_model(pdk, broken, "sg13g2_moshv_parm.lib"), "sg13_hv_pmos_hv pmos", "sg13_hv_pmos_x pmos")
                 status, report, err = self.diff(broken, original, "--pdk", pdk)
