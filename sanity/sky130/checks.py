@@ -201,16 +201,27 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
 
 def resistor_deck(ng, work, lib, spiceinit, corner):
     """Every resistor of reference.RES_PRECISION and RES_SHEET in one
-    operating point under `corner`: {key: end-to-end resistance in ohm}."""
+    operating point under `corner`: {key: end-to-end resistance in ohm}.
+    Resistance is signed, from one terminal's source alone: a negative or
+    open resistor does not read as a good one."""
     v = ref.RES_V
     deck, reads = [], {}
 
     def add(key, device, bulk=None, read_high=False):
         k = len(reads)
         deck.extend(["Vh%d h%d 0 %g" % (k, k, v), "Vl%d l%d 0 0" % (k, k)])
-        nodes = "h%d l%d" % (k, k) + ("" if bulk is None else " %s" % bulk.replace("high", "h%d" % k))
+        nodes = "h%d l%d" % (k, k)
+        if bulk == "high":
+            # A source of its own, so the bulk's current is not read as the
+            # resistor's.
+            deck.append("Vb%d b%d 0 %g" % (k, k, v))
+            nodes += " b%d" % k
+        elif bulk is not None:
+            nodes += " %s" % bulk
         deck.append(device % (k, nodes))
-        reads[key] = "v%s%d" % ("h" if read_high else "l", k)
+        # ngspice's i(V) flows from + through the source: a positive resistor
+        # gives i < 0 at the driven end and i > 0 at the 0 V end.
+        reads[key] = "-i(vh%d)" % k if read_high else "i(vl%d)" % k
 
     for width, tag, rows in ref.RES_PRECISION:
         for sq in rows:
@@ -230,12 +241,14 @@ def resistor_deck(ng, work, lib, spiceinit, corner):
     text = ["SKY130 resistors, corner " + corner, '.lib "%s" %s' % (lib, corner), ".option temp=%g" % ref.RES_TEMP]
     text += deck + [".control", "op"]
     for k, source in enumerate(reads.values()):
-        text += ["let r = %g/abs(i(%s))" % (v, source), "echo RESULT r%d $&r" % k]
+        # Divided below: ngspice stops the whole deck on a zero current.
+        text += ["let amps = %s" % source, "echo RESULT r%d $&amps" % k]
     path = os.path.join(work, "resistors_%s.sp" % corner)
     with open(path, "w") as f:
         f.write("\n".join(text + [".endc", ".end"]) + "\n")
     out = results(ngspice(ng, path, cwd=work, spiceinit=spiceinit))
-    return {key: out.get("r%d" % k, float("nan")) for k, key in enumerate(reads)}
+    amps = {key: out.get("r%d" % k, float("nan")) for k, key in enumerate(reads)}
+    return {key: v / i if i else float("nan") for key, i in amps.items()}
 
 
 def resistors(rep, data, ng, work, lib, spiceinit):
@@ -246,12 +259,12 @@ def resistors(rep, data, ng, work, lib, spiceinit):
     r = {c: resistor_deck(ng, work, lib, spiceinit, c) for c in ref.RES_CORNERS}
     library = "sky130/sky130A/libs.tech/ngspice/sky130.lib.spice"
 
-    def row_checks(row, model, value, nom, lsl, usl, unit, quantity, **how):
+    def row_checks(row, model, value, nom, lsl, usl, unit, quantity, chosen, **how):
         """`value` is {corner: simulated quantity in `unit`}."""
         data["resistor " + row] = dict(
             model="sky130_fd_pr__" + model, row=row, library=library, quantity=quantity, unit=unit,
             nominal=nom, lsl=lsl, usl=usl, temperature_C=ref.RES_TEMP, bias_V=ref.RES_V,
-            chosen=["temperature", "bias", "bulk", "geometry"], limit_corner="tt", values=value, **how)
+            chosen=["temperature", "bias", "bulk"] + chosen, limit_corner="tt", values=value, **how)
         name = "%s %s" % (row, model)
         tt = value["tt"]
         note = "(NOM %g, %+.1f %%)" % (nom, 100 * (tt / nom - 1))
@@ -262,7 +275,7 @@ def resistors(rep, data, ng, work, lib, spiceinit):
                       card * (1 + ref.RES_CARD_TOL), unit, 1, "(card %g)" % card)
         else:
             rep.check(name, "published", tt, lsl, usl, unit, 1, note)
-        ordered = value["ll"] < value["tt"] < value["hh"]
+        ordered = 0 < value["ll"] < value["tt"] < value["hh"] < math.inf
         rep.check("%s R(ll) < R(tt) < R(hh)" % row, "derived", float(ordered), 1, 1, "", 1,
                   "(%s %s)" % (", ".join("%.4g" % value[c] for c in ref.RES_CORNERS), unit))
 
@@ -270,13 +283,13 @@ def resistors(rep, data, ng, work, lib, spiceinit):
         for sq, (nom, lsl, usl) in rows.items():
             row = "RP%sX%sSQ" % (("%.2f" % width).replace(".", "P"), "P5" if sq == 0.5 else "%d" % sq)
             row_checks(row, "res_high_po_" + tag, {c: r[c][(tag, sq)] for c in r}, nom, lsl, usl, "ohm",
-                       "end-to-end resistance", table_width_um=width, l_um=width * sq, bulk="0 V",
+                       "end-to-end resistance", [], table_width_um=width, l_um=width * sq, bulk="0 V",
                        extraction="V/I between r0 and r1 (end/contact resistance included)")
     for row, model, nom, lsl, usl, form in ref.RES_SHEET:
         w = ref.RES_PW_W if form == "pw" else ref.RES_W
         bulk = {"nd": "0 V", "pd": "driven end", "pw": "0 V"}.get(form, "none")
         row_checks(row, model, {c: r[c][row] * w / ref.RES_L for c in r}, nom, lsl, usl, "ohm/sq",
-                   "sheet resistance", w_um=w, l_um=ref.RES_L, bulk=bulk,
+                   "sheet resistance", ["geometry"], w_um=w, l_um=ref.RES_L, bulk=bulk,
                    extraction="(V/I) x drawn W / drawn L")
     w, dw = ref.RES_UNIT_W, ref.RES_M5_DW
     ratio = (r["tt"]["unit"] * w / ref.RES_UNIT_L) / (r["tt"]["RSM5"] * ref.RES_W / ref.RES_L)

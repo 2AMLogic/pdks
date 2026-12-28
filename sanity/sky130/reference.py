@@ -931,7 +931,8 @@ RES_PRECISION = [
 # um: it keeps its default w = 2.65, and dl = 0.52 um is 0.05 % of l.
 # The diffusion wrappers carry junction diodes to the bulk. Current is read at
 # a terminal whose diodes are at 0 V: n+ has bulk 0 V and is read at the 0 V
-# end; p+ has bulk at the driven end's potential and is read there.
+# end; p+ has bulk at the driven end's potential, from a separate source, and
+# is read at the driven end.
 RES_W, RES_L, RES_PW_W = 100.0, 1000.0, 2.65
 # (row, model without the sky130_fd_pr__ prefix, NOM, LSL, USL ohm/sq,
 #  form): "nd"/"pd" 3-terminal diffusion wrappers, "pw" the isolated P-well
