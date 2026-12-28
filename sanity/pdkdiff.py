@@ -67,6 +67,7 @@ from common import include_path, mos_deck, ngspice  # noqa: E402
 SWEEPS = ("vg_lin", "vg_sat")
 VSTEP = 0.005
 NUMDGT = 17
+FILE_ARGUMENT = r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"']+))"""
 
 # A compared FET in device terms (positive = on for either polarity; pol = -1
 # for a pFET): the deck's instance line, supply, linear-region and Ioff drain
@@ -173,9 +174,48 @@ def gf180mcu():
 # --- SKY130 ---------------------------------------------------------------------
 
 SKY_NGSPICE = os.path.join("sky130", "sky130A", "libs.tech", "ngspice")
-# The directory holding the device files the binned library includes.
 SKY_CARDS = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
-OSDI_LINE = re.compile(r"(?m)^(\s*osdi\s+)(['\"]?)(\S+?)\2[ \t]*$")
+SKY_SECTION = re.compile(r"^[ \t]*\.lib[ \t]+(\S+)[ \t]*\n(.*?)^[ \t]*\.endl\b", re.I | re.M | re.S)
+SPICE_INCLUDE = re.compile(r"^[ \t]*\.(?:include|inc)[ \t]+" + FILE_ARGUMENT, re.I | re.M)
+
+
+def spice_includes(path, text):
+    """Paths of .include directives, relative to the SPICE file containing them."""
+    for match in SPICE_INCLUDE.finditer(text):
+        filename = next(value for value in match.groups() if value is not None)
+        yield os.path.normpath(os.path.join(os.path.dirname(path), filename))
+
+
+def sky130_model_hashes(prefix, lib, side, corners, devices):
+    """Follow the active library sections through the binned MOS selectors
+    to the compared devices' files and their includes."""
+    models = os.path.dirname(lib)
+    selectors = os.path.join(models, "corners")
+    cards = os.path.join(prefix, SKY_CARDS)
+    device_prefixes = tuple("sky130_fd_pr__%s__" % d.name for d in devices)
+    files = {lib: "sky130.lib.spice"}
+    text = read_text(lib, side, "SKY130 library")
+    sections = {name.lower(): body for name, body in SKY_SECTION.findall(text)}
+
+    def record_card(path):
+        if path not in files:
+            files[path] = os.path.relpath(path, cards)
+            for included in spice_includes(path, read_text(path, side, "SKY130 model file")):
+                record_card(included)
+
+    for corner in corners:
+        if corner not in sections:
+            raise Invalid("%s: %s has no %s corner section" % (side, lib, corner))
+        for path in spice_includes(lib, sections[corner]):
+            if os.path.dirname(path) == selectors:
+                files[path] = os.path.relpath(path, models)
+                included = spice_includes(path, read_text(path, side, "SKY130 corner selector"))
+            else:
+                included = (path,)
+            for card in included:
+                if os.path.basename(card).startswith(device_prefixes):
+                    record_card(card)
+    return hashed([(label, path) for path, label in files.items()], side, "sky130")
 
 
 def sky130():
@@ -190,14 +230,11 @@ def sky130():
         """The SKY130 models of one bootstrap prefix: the tarball SHA-256s its
         stamp records, the open_pdks and sky130_fd_pr commits of the build
         (sky130A/.config/nodeinfo.json; the stamp holds no commit), the
-        binned library and, per compared corner, the two devices' model files,
-        with their SHA-256, and the install's spiceinit. A missing file, or a
-        stamp without the tarball SHA-256s, is Invalid."""
+        binned library, its compared corner selectors and the two devices'
+        model files they include, with their SHA-256, and the install's
+        spiceinit. A missing file or stamp without the tarball SHA-256s is
+        Invalid."""
         fields = stamp(prefix, side, "sky130", 3, "the common.tar.zst and sky130_fd_pr.tar.zst SHA-256s")
-        files = [("sky130.lib.spice", os.path.join(prefix, SKY_NGSPICE, "sky130.lib.spice"))]
-        files += [("sky130_fd_pr__%s__%s.pm3.spice" % (d.name, c),
-                   os.path.join(prefix, SKY_CARDS, "sky130_fd_pr__%s__%s.pm3.spice" % (d.name, c)))
-                  for c in corners for d in devices]
         # nodeinfo.json: the build's open_pdks commit under "commit" and the
         # primitive library's under "reference" (also "primitive").
         info = {}
@@ -206,11 +243,13 @@ def sky130():
                 info = json.load(f)
         except (OSError, UnicodeError, ValueError):
             pass
-        commits = [info.get(k, {}) for k in ("commit", "reference") if isinstance(info.get(k), dict)]
+        if not isinstance(info, dict):
+            info = {}
+        commits = [info[k] for k in ("commit", "reference") if isinstance(info.get(k), dict)]
         open_pdks = next((c["open_pdks"] for c in commits if isinstance(c.get("open_pdks"), str)), "not recorded")
         fd_pr = next((c["sky130_fd_pr"] for c in commits if isinstance(c.get("sky130_fd_pr"), str)), "not recorded")
         lib = os.path.join(prefix, SKY_NGSPICE, "sky130.lib.spice")
-        return dict(prefix=prefix, files=hashed(files, side, "sky130"), osdi=[],
+        return dict(prefix=prefix, files=sky130_model_hashes(prefix, lib, side, corners, devices), osdi=[],
                     spiceinit=read_text(os.path.join(prefix, "sky130", "ngspice", "spiceinit"), side,
                                         "sky130 ngspice/spiceinit"),
                     revision=["open_pdks %s, sky130_fd_pr %s (sky130A/.config/nodeinfo.json)" % (open_pdks, fd_pr),
@@ -230,6 +269,32 @@ IHP_MODEL_FILES = ("cornerMOSlv.lib", "sg13g2_moslv_mod.lib", "sg13g2_moslv_parm
                    "cornerMOShv.lib", "sg13g2_moshv_mod.lib", "sg13g2_moshv_parm.lib")
 # sanity/ihp_spec.py: the Idsat rows whose 10 um test structure the corners are checked at too.
 IHP_ROWS = (("lv", "IDSN013"), ("lv", "IDSP013"), ("hv", "IDSNHV045"), ("hv", "IDSPHV04"))
+
+# Match the command even if its argument is missing or malformed so that
+# such a directive cannot survive unchanged in a copied spiceinit.
+OSDI_COMMAND = re.compile(r"^([ \t]*)osdi\b([^\n]*)", re.I | re.M)
+OSDI_ARGUMENT = re.compile(r"[ \t]+" + FILE_ARGUMENT + r"[ \t]*")
+
+
+def local_osdi_spiceinit(path, prefix, osdi_dir, side, pdk):
+    """Point each bootstrap OSDI directive at a library in this install."""
+    real_prefix = os.path.realpath(prefix)
+
+    def redirect(command):
+        argument = OSDI_ARGUMENT.fullmatch(command[2])
+        if argument is None:
+            raise Invalid("%s: %s: cannot parse OSDI directive %s" % (side, path, command[0].strip()))
+        name = os.path.basename(next(value for value in argument.groups() if value is not None))
+        library = os.path.join(osdi_dir, name)
+        if (not name.endswith(".osdi") or not os.path.isfile(library)
+                or os.path.commonpath((real_prefix, os.path.realpath(library))) != real_prefix):
+            raise Invalid("%s: %s loads OSDI %s, which is not under %s (a copied install keeps the original's paths; "
+                          "bootstrap.sh --pdk %s writes the set it compiled)" % (side, path, name, osdi_dir, pdk))
+        if any(char in library for char in "'\r\n"):
+            raise Invalid("%s: %s: cannot quote OSDI path %s" % (side, path, library))
+        return "%sosdi '%s'" % (command[1], library)
+
+    return OSDI_COMMAND.sub(redirect, read_text(path, side, pdk + " ngspice/spiceinit"))
 
 
 def ihp(pdk):
@@ -251,29 +316,23 @@ def ihp(pdk):
         its text). A missing model file, a spiceinit that loads an OSDI the
         install does not hold, or a stamp without the commit and compiler
         version, is Invalid."""
-        fields = stamp(prefix, side, pdk, 7, "the IHP-Open-PDK commit and the OpenVAF-reloaded version")
-        if fields[2] != "openvaf-r" or fields[4] != "target":
+        fields = stamp(prefix, side, pdk, 5, "the IHP-Open-PDK commit and the OpenVAF-reloaded version")
+        legacy = len(fields) == 5 and fields[4] != "target"
+        has_target = len(fields) == 7 and fields[4] == "target"
+        if fields[2] != "openvaf-r" or not (legacy or has_target):
             raise Invalid("%s: %s does not record the IHP-Open-PDK commit and the OpenVAF-reloaded version"
                           % (side, os.path.join(prefix, pdk, ".bootstrap-stamp")))
+        target = "%s target" % fields[5] if has_target else "target not recorded"
         models = os.path.join(prefix, pdk, "IHP-Open-PDK", pdk, "libs.tech", "ngspice", "models")
         ng = os.path.join(prefix, pdk, "ngspice")
         osdi_dir = os.path.join(ng, "osdi")
         osdi = sorted((n, os.path.join(osdi_dir, n)) for n in os.listdir(osdi_dir) if n.endswith(".osdi")) \
             if os.path.isdir(osdi_dir) else []
-        init = read_text(os.path.join(ng, "spiceinit"), side, pdk + " ngspice/spiceinit")
-
-        def redirect(m):
-            name = os.path.basename(m.group(3))
-            if not os.path.isfile(os.path.join(osdi_dir, name)):
-                raise Invalid("%s: %s loads OSDI %s, which is not under %s (a copied install keeps the original's paths; "
-                              "bootstrap.sh --pdk %s writes the set it compiled)"
-                              % (side, os.path.join(ng, "spiceinit"), name, osdi_dir, pdk))
-            return "%s'%s'" % (m.group(1), os.path.join(osdi_dir, name))
-
+        init = local_osdi_spiceinit(os.path.join(ng, "spiceinit"), prefix, osdi_dir, side, pdk)
         return dict(prefix=prefix, files=hashed([(n, os.path.join(models, n)) for n in IHP_MODEL_FILES], side, pdk),
-                    osdi=hashed(osdi, side, pdk), spiceinit=OSDI_LINE.sub(redirect, init),
-                    revision=["IHP-Open-PDK %s, OpenVAF-reloaded %s (%s target), libs.tech/ngspice/models"
-                              % (fields[1], fields[3], fields[5])],
+                    osdi=hashed(osdi, side, pdk), spiceinit=init,
+                    revision=["IHP-Open-PDK %s, OpenVAF-reloaded %s (%s), libs.tech/ngspice/models"
+                              % (fields[1], fields[3], target)],
                     header=lambda dev, corner: '.lib "%s/%s" %s' % (models, dev.section, corner))
 
     def conditions(devices):

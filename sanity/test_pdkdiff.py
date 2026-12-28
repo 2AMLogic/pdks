@@ -62,6 +62,21 @@ def sky130_card(root, dev, corner):
                        "sky130_fd_pr__%s__%s.pm3.spice" % (dev, corner))
 
 
+def sky130_libraries(root):
+    """Write the top-level and corner selectors shared by the stand-ins."""
+    models = os.path.join(root, pdkdiff.SKY_NGSPICE)
+    write(os.path.join(models, "sky130.lib.spice"),
+          "".join('.lib %s\n.include "corners/%s.spice"\n.endl %s\n' % (c, c, c) for c in ("tt", "ss", "ff")))
+    for corner in ("tt", "ss", "ff"):
+        selector = os.path.join(models, "corners", corner + ".spice")
+        nfet = sky130_card(root, "nfet_01v8", corner)
+        pfet = sky130_card(root, "pfet_01v8", corner)
+        wrapper = pfet.replace(".pm3.spice", ".corner.spice")
+        write(wrapper, '.include "%s"\n' % os.path.basename(pfet))
+        write(selector, "".join('.include "%s"\n' % os.path.relpath(path, os.path.dirname(selector))
+                                for path in (nfet, wrapper)))
+
+
 def ihp_model(pdk, root, name):
     """A stand-in MOS model file of an IHP prefix."""
     return os.path.join(root, pdk, "IHP-Open-PDK", pdk, "libs.tech", "ngspice", "models", name)
@@ -293,7 +308,7 @@ class KitTest(unittest.TestCase):
               json.dumps(dict(commit=dict(open_pdks=OPEN_PDKS), reference=dict(sky130_fd_pr=commit))))
         if spiceinit:
             write(os.path.join(root, "sky130", "ngspice", "spiceinit"), "set ngbehavior=hsa\nset ng_nomodcheck\n")
-        write(os.path.join(a, "libs.tech", "ngspice", "sky130.lib.spice"), "* stand-in library\n")
+        sky130_libraries(root)
         if pm3:
             for dev in ("nfet_01v8", "pfet_01v8"):
                 for corner in ("tt", "ss", "ff"):
@@ -307,21 +322,30 @@ class KitTest(unittest.TestCase):
             "open_pdks %s, sky130_fd_pr %s (sky130A/.config/nodeinfo.json)" % (OPEN_PDKS, FD_PR),
             "stamp: common.tar.zst %s, sky130_fd_pr.tar.zst %s" % ("5" * 64, "6" * 64)])
         library = os.path.join(root, "sky130", "sky130A", "libs.tech", "ngspice", "sky130.lib.spice")
-        self.assertEqual(lib["files"], [("sky130.lib.spice", pdkdiff.file_sha256(library))]
-                         + [("sky130_fd_pr__%s__%s.pm3.spice" % (d, c), pdkdiff.file_sha256(sky130_card(root, d, c)))
-                            for c in ("tt", "ss", "ff") for d in ("nfet_01v8", "pfet_01v8")])
+        expected = {"sky130.lib.spice": pdkdiff.file_sha256(library)}
+        for corner in ("tt", "ss", "ff"):
+            selector = "corners/%s.spice" % corner
+            expected[selector] = pdkdiff.file_sha256(os.path.join(os.path.dirname(library), selector))
+            nfet = sky130_card(root, "nfet_01v8", corner)
+            pfet = sky130_card(root, "pfet_01v8", corner)
+            for path in (nfet, pfet, pfet.replace(".pm3.spice", ".corner.spice")):
+                expected[os.path.basename(path)] = pdkdiff.file_sha256(path)
+        self.assertEqual(dict(lib["files"]), expected)
         self.assertEqual(lib["spiceinit"], "set ngbehavior=hsa\nset ng_nomodcheck\n")
         self.assertEqual(lib["osdi"], [])
         self.assertEqual(lib["header"](kit("sky130")["devices"][0], "ss"), '.lib "%s" ss' % library)
 
     def test_sky130_without_nodeinfo_says_so_and_still_compares(self):
         root = self.sky130("a")
-        os.remove(os.path.join(root, "sky130", "sky130A", ".config", "nodeinfo.json"))
-        lib = kit("sky130")["library"](root, "baseline", ("tt",))
-        self.assertEqual(lib["revision"][0], "open_pdks not recorded, sky130_fd_pr not recorded "
-                                               "(sky130A/.config/nodeinfo.json)")
-        write(os.path.join(root, "sky130", "sky130A", ".config", "nodeinfo.json"), "not json")
-        self.assertIn("sky130_fd_pr not recorded", kit("sky130")["library"](root, "baseline", ("tt",))["revision"][0])
+        nodeinfo = os.path.join(root, "sky130", "sky130A", ".config", "nodeinfo.json")
+        os.remove(nodeinfo)
+        for content in (None, "not json", "null", "[]", '"metadata"'):
+            with self.subTest(content=content):
+                if content is not None:
+                    write(nodeinfo, content)
+                lib = kit("sky130")["library"](root, "baseline", ("tt",))
+                self.assertEqual(lib["revision"][0], "open_pdks not recorded, sky130_fd_pr not recorded "
+                                                       "(sky130A/.config/nodeinfo.json)")
 
     def test_sky130_without_a_model_file_or_the_spiceinit_is_refused(self):
         root = self.sky130("a")
@@ -329,11 +353,10 @@ class KitTest(unittest.TestCase):
         os.remove(victim)
         with self.assertRaises(pdkdiff.Invalid) as refused:
             kit("sky130")["library"](root, "candidate", ("tt", "ss", "ff"))
-        self.assertEqual(str(refused.exception), "candidate: no sky130 model file(s) %s "
-                                                 "(install with bootstrap.sh --pdk sky130 --prefix ...)" % victim)
-        self.assertEqual([n for n, _ in kit("sky130")["library"](root, "candidate", ("tt",))["files"]],
-                         ["sky130.lib.spice", "sky130_fd_pr__nfet_01v8__tt.pm3.spice",
-                          "sky130_fd_pr__pfet_01v8__tt.pm3.spice"])
+        self.assertIn(victim, str(refused.exception))
+        files = dict(kit("sky130")["library"](root, "candidate", ("tt",))["files"])
+        self.assertIn("sky130_fd_pr__pfet_01v8__tt.pm3.spice", files)
+        self.assertNotIn("corners/ss.spice", files)
         os.remove(os.path.join(root, "sky130", "ngspice", "spiceinit"))
         with self.assertRaises(pdkdiff.Invalid) as refused:
             kit("sky130")["library"](root, "candidate", ("tt",))
@@ -376,9 +399,9 @@ class KitTest(unittest.TestCase):
 
     def test_ihp_points_every_osdi_load_at_the_prefixes_own_models(self):
         # A copied prefix keeps the original's absolute paths in its spiceinit text.
-        root = self.ihp("ihp-sg13g2", "copy",
-                        spiceinit="* copy\nosdi '/original/ihp-sg13g2/ngspice/osdi/psp103.osdi'\n"
-                                  "osdi \"/original/ihp-sg13g2/ngspice/osdi/r3_cmc.osdi\"\nosdi /elsewhere/r3_cmc.osdi\n"
+        root = self.ihp("ihp-sg13g2", "copied install",
+                        spiceinit="* copy\nosdi '/original install/ihp-sg13g2/ngspice/osdi/psp103.osdi'\n"
+                                  "osdi \"/original install/ihp-sg13g2/ngspice/osdi/r3_cmc.osdi\"\nosdi /elsewhere/r3_cmc.osdi\n"
                                   "set noaskquit\n")
         own = os.path.join(root, "ihp-sg13g2", "ngspice", "osdi")
         lib = kit("ihp-sg13g2")["library"](root, "candidate", ("mos_tt",))
@@ -407,6 +430,21 @@ class KitTest(unittest.TestCase):
                       % os.path.join(bare, "ihp-sg13g2", "ngspice", "spiceinit"), str(refused.exception))
         empty = self.ihp("ihp-sg13g2", "c", osdi=())
         self.assertEqual(kit("ihp-sg13g2")["library"](empty, "baseline", ("mos_tt",))["osdi"], [])
+
+    def test_unparseable_osdi_directive_is_refused(self):
+        for line in ("osdi", "osdi '/original install/psp103.osdi", "osdi psp103.osdi second.osdi"):
+            with self.subTest(line=line):
+                root = self.ihp("ihp-sg13g2", "bad", spiceinit=line + "\n")
+                with self.assertRaisesRegex(pdkdiff.Invalid, "cannot parse OSDI"):
+                    kit("ihp-sg13g2")["library"](root, "candidate", ("mos_tt",))
+
+    def test_an_osdi_symlink_to_the_original_prefix_is_refused(self):
+        pdk = "ihp-sg13g2"
+        original = self.ihp(pdk, "original")
+        copy = self.ihp(pdk, "copy", spiceinit="osdi '%s'\n" % ihp_osdi(pdk, original), osdi=("r3_cmc.osdi",))
+        os.symlink(ihp_osdi(pdk, original), ihp_osdi(pdk, copy))
+        with self.assertRaisesRegex(pdkdiff.Invalid, "loads OSDI psp103.osdi"):
+            kit(pdk)["library"](copy, "candidate", ("mos_tt",))
 
     def test_ihp_without_a_model_file_is_refused(self):
         root = self.ihp("ihp-sg13cmos5l", "a")
@@ -597,12 +635,8 @@ class InstallTest(unittest.TestCase):
         write(os.path.join(a, ".config", "nodeinfo.json"),
               json.dumps(dict(commit=dict(open_pdks=OPEN_PDKS), reference=dict(sky130_fd_pr=FD_PR))))
         write(os.path.join(root, "sky130", "ngspice", "spiceinit"), "set ngbehavior=hsa\nset ng_nomodcheck\n")
-        write(os.path.join(a, "libs.tech", "ngspice", "sky130.lib.spice"),
-              "".join(".lib %s\n.include \"corners/%s.spice\"\n.endl %s\n" % (c, c, c) for c in ("tt", "ss", "ff")))
+        sky130_libraries(root)
         for corner, dv in (("tt", 0.0), ("ss", 0.05), ("ff", -0.05)):
-            write(os.path.join(a, "libs.tech", "ngspice", "corners", corner + ".spice"),
-                  "\n".join('.include "../../../libs.ref/sky130_fd_pr/spice/sky130_fd_pr__%s__%s.pm3.spice"' % (dev, corner)
-                            for dev in ("nfet_01v8", "pfet_01v8")) + "\n")
             for dev, kind, vt in (("nfet_01v8", "nmos", 0.45), ("pfet_01v8", "pmos", -0.45)):
                 card = CARD % dict(m="%s_%s" % (dev, corner), kind=kind, vt=vt + (dv if kind == "nmos" else -dv))
                 write(sky130_card(root, dev, corner),
@@ -641,6 +675,27 @@ class InstallTest(unittest.TestCase):
         self.assertIn(line % original_hash, head)
         self.assertNotIn(line % original_hash, cand)
         self.assertNotIn(line % edited_hash, head)
+
+    def test_sky130_reports_the_corner_selector_and_the_cards_it_includes(self):
+        original = self.sky130("original")
+        edited = self.copy(original, "edited")
+        selector = os.path.join(pdkdiff.SKY_NGSPICE, "corners", "tt.spice")
+        tt = sky130_card(edited, "nfet_01v8", "tt")
+        ff = sky130_card(edited, "nfet_01v8", "ff")
+        self.edit(os.path.join(edited, selector), os.path.basename(tt), os.path.basename(ff))
+
+        status, report, err = self.diff(original, edited, "--pdk", "sky130")
+        self.assertEqual((status, err), (1, ""))
+        self.assertEqual(self.rows(report), {"nfet_01v8 vg_lin": "changed: 361 of 361 points",
+                                             "nfet_01v8 vg_sat": "changed: 361 of 361 points",
+                                             "pfet_01v8 vg_lin": "identical (361 points)",
+                                             "pfet_01v8 vg_sat": "identical (361 points)"})
+        baseline, candidate = report.split("\ncandidate  ")
+        self.assertIn("corners/tt.spice sha256 %s" % pdkdiff.file_sha256(os.path.join(original, selector)), baseline)
+        self.assertIn("corners/tt.spice sha256 %s" % pdkdiff.file_sha256(os.path.join(edited, selector)), candidate)
+        self.assertIn(os.path.basename(tt) + " sha256", baseline)
+        self.assertIn("%s sha256 %s" % (os.path.basename(ff), pdkdiff.file_sha256(ff)), candidate)
+        self.assertNotIn(os.path.basename(tt) + " sha256", candidate)
 
     def test_a_corner_card_edited_in_a_copied_sky130_install_moves_that_corner_only(self):
         original = self.sky130("original")
@@ -757,17 +812,31 @@ class InstallTest(unittest.TestCase):
         self.assertIn(NOTE, report)
         self.assertIn("8 comparisons: 8 identical, 0 changed", report)
 
+    def test_ihp_compares_a_baseline_with_a_stamp_from_before_target_was_recorded(self):
+        for pdk in IHP_PKGS:
+            with self.subTest(pdk=pdk):
+                baseline = self.ihp(pdk, "baseline")
+                write(os.path.join(baseline, pdk, ".bootstrap-stamp"),
+                      "%s %s openvaf-r v24.0.2mob %s\n" % (pdk, IHP_COMMIT, HEX))
+                status, report, err = self.diff(baseline, self.ihp(pdk, "candidate"), "--pdk", pdk)
+                self.assertEqual((status, err), (0, ""))
+                self.assertIn("IHP-Open-PDK %s, OpenVAF-reloaded v24.0.2mob (target not recorded)" % IHP_COMMIT, report)
+                self.assertIn("8 comparisons: 8 identical, 0 changed", report)
+
     def test_ihp_without_an_osdi_the_spiceinit_loads_a_model_file_or_a_loadable_card_fails(self):
         for pdk in IHP_PKGS:
             with self.subTest(pdk=pdk):
-                original = self.ihp(pdk, "original_" + pdk)
+                original = self.ihp(pdk, "original install " + pdk)
                 noosdi = self.copy(original, "noosdi_" + pdk)
                 write(os.path.join(noosdi, pdk, "ngspice", "spiceinit"),
-                      "osdi '%s'\n" % ihp_osdi(pdk, noosdi, "psp103_nqs.osdi"))
-                status, report, err = self.diff(original, noosdi, "--pdk", pdk)
+                      "osdi '%s'\n" % ihp_osdi(pdk, original))
+                os.remove(ihp_osdi(pdk, noosdi))
+                with mock.patch.object(pdkdiff, "sweep", wraps=pdkdiff.sweep) as sweep:
+                    status, report, err = self.diff(original, noosdi, "--pdk", pdk)
                 self.assertEqual((status, report), (2, ""))
-                self.assertIn("candidate", err)
-                self.assertIn("psp103_nqs.osdi", err)
+                self.assertIn("candidate:", err)
+                self.assertIn("loads OSDI psp103.osdi", err)
+                sweep.assert_not_called()
                 nomodel = self.copy(original, "nomodel_" + pdk)
                 victim = ihp_model(pdk, nomodel, "cornerMOSlv.lib")
                 os.remove(victim)
