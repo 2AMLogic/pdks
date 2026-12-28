@@ -236,14 +236,14 @@ in this order:
 1. **Select the destination checkout and branch before preview.** Use step 4’s
    selection block to set `$LAND` for this tool. Stop if selection fails.
 2. **Update the source clone, then preview the selected destination.**
-   For Repo Skills, bind its source revision and committed destination base
-   with the update guide’s private-checkout setup before the preview.
+   For Loom and Repo Skills, use the update guide’s private-checkout setup
+   to bind the source revision and destination base before previewing.
    If the source clone has local modifications or `--ff-only` fails, report it
    and skip that tool rather than resolving on your own. Prefer a tool's C7
    resync over its installer. A `layout_version` bump needs the installer
    re-run, not resync. Run the `--dry-run` where supported, report its output
-   and stop at the preview. Run Loom from `$LAND`. For Repo Skills, pass the
-   private source and target paths selected by the setup block.
+   and stop at the preview. Use the bound updater command from the setup
+   block so preview and apply use the same source and destination.
 3. **Check for local edits before confirmation.** Run the landing guide's
    pre-apply checks with `UPDATE_CONFIRMED=0`. Stop on an overlap. In the
    confirmation prompt, name each file that would lose a local patch and
@@ -266,8 +266,9 @@ in this order:
 5. **Apply the confirmed update.** Only now run the tool's own updater or
    installer against `$APPLY`. Never hand-copy files. If the operator chose
    **apply and re-patch**, restore the approved patch before final review.
-   For Repo Skills, first verify the release in landing item 1. Re-patch in
-   the candidate, or in `$LAND` after a `--no-commit` transfer.
+   For Repo Skills and committed Loom updates, first verify the release in
+   landing item 1. Re-patch in the candidate, or in `$LAND` after a
+   `--no-commit` transfer.
 
 After updating, re-read each metadata file to confirm the new version and show
 a summary of what changed (`git -C "$APPLY" status --short`). Unless `--no-commit` was
@@ -298,8 +299,9 @@ that step 4 selected**:
 1. **Stage the installer's output.** For Repo Skills and full installers,
    stage the actual changes in the private checkout. Verify Repo Skills receipts
    against the pinned source. Stop if Git would omit ignored payload.
-   Use the checked write set for other direct updates. For every committed Loom update, use `--output`, verify that
-   the staging index matches HEAD, and stage the paths in the apply's recipe.
+   For committed Loom updates, stage the paths in the `--output` recipe.
+   Verify the staged receipt and managed files against the confirmed source.
+   Use the checked write set for other direct updates.
 2. **Record the destination ref, base and index tree, then review the diff.** **Any file from step 4's
    `LOCAL MODIFICATIONS` set whose net delta is negative must be called out by
    name in the landing summary** — never let it land silently. If the operator

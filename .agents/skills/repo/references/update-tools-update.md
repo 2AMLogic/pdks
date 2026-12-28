@@ -262,8 +262,8 @@ update the clean source clone first. For a Git-backed source run
 `layout_version` to select resync or the full installer.
 
 Bind these variables once per tool and keep them through confirmation and
-landing. For Repo Skills the preview, updater, receipts and candidate all use
-the same detached source revision and the destination's committed policy.
+landing. Loom and Repo Skills use a private source checkout for preview,
+apply, and verification. Committed updates start from the previewed base.
 
 ```bash
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -274,6 +274,12 @@ INSTALL_ARGS=()
 REPO_RUN=
 APPLY="$LAND"
 RESYNC=("$LAND/<tool-root>/scripts/resync-installed.sh")
+pin_source() {
+  local checkout="$1" run="$2" pin="$3"
+  git -C "$checkout" worktree add -q --detach --no-checkout "$run/source" "$source_sha" &&
+    git -C "$run/source" read-tree -mu HEAD &&
+    printf '%s\n' "$source_sha" > "$run/$pin"
+}
 if [ "<tool-root>" = .claude/skills/repo ]; then
   REPO_SOURCE_CHECKOUT=$(git -C "<source>" rev-parse --show-toplevel) || exit 1
   source_sha=$(git -C "$REPO_SOURCE_CHECKOUT" rev-parse --verify 'HEAD^{commit}') || exit 1
@@ -283,27 +289,33 @@ if [ "<tool-root>" = .claude/skills/repo ]; then
   APPLY="$REPO_RUN/worktree"
   version=$(git -C "$REPO_SOURCE_CHECKOUT" show "$source_sha:VERSION") || exit 1
   echo "Previewing Repo Skills $version ($source_sha) on $base in $REPO_RUN"
-  git -C "$REPO_SOURCE_CHECKOUT" worktree add -q --detach --no-checkout "$REPO_RUN/source" "$source_sha" &&
-    git -C "$REPO_RUN/source" read-tree -mu HEAD &&
+  pin_source "$REPO_SOURCE_CHECKOUT" "$REPO_RUN" repo-source-sha &&
     git -C "$LAND" worktree add -q --detach --no-checkout "$APPLY" "$base" &&
     git -C "$APPLY" read-tree -mu HEAD &&
-    printf '%s\n' "$source_sha" > "$REPO_RUN/repo-source-sha" &&
     touch "$REPO_RUN/isolated" || exit 1
   RESYNC=("$APPLY/.claude/skills/repo/scripts/resync-installed.sh" --source "$REPO_RUN/source" --target "$APPLY")
 fi
 # For a full installer, set RESYNC=(). For Repo Skills also set INSTALL_ARGS
 # to the existing installation's options (for example --no-codex or --skills=...).
 # Preview that invocation with --dry-run before confirmation.
-if [ "<tool-root>" = .loom ] && [ "$LAND_SHAPE" != uncommitted ]; then
-  # For every Loom commit, ask the updater to stage in its own worktree.
-  # Its apply prints the exact paths to commit, including the receipt.
-  # Preview and apply share this output path. Dry-run removes the worktree.
+if [ "<tool-root>" = .loom ]; then
+  LOOM_SOURCE_CHECKOUT=$(git -C "<source>" rev-parse --show-toplevel) || exit 1
+  source_sha=$(git -C "$LOOM_SOURCE_CHECKOUT" rev-parse --verify 'HEAD^{commit}') || exit 1
+  base=$(git -C "$LAND" rev-parse --verify 'HEAD^{commit}') || exit 1
+  version=$(set -o pipefail; git -C "$LOOM_SOURCE_CHECKOUT" show "$source_sha:package.json" |
+    jq -er '.version | strings | select(length > 0)') || exit 1
   # Wired hooks must be executable here. If /tmp is mounted noexec, set
   # TMPDIR to an absolute path on a filesystem that permits execution.
   STAGING_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/update-tools-loom-XXXXXXXX")" \
     || { echo "ERROR: could not reserve a Loom staging directory — stopping before any update." >&2; exit 1; }
-  APPLY="$STAGING_ROOT/worktree"
-  RESYNC+=("--output" "$APPLY")
+  pin_source "$LOOM_SOURCE_CHECKOUT" "$STAGING_ROOT" loom-source-sha || exit 1
+  echo "Previewing Loom $version ($source_sha) on $base in $STAGING_ROOT"
+  RESYNC+=(--source "$STAGING_ROOT/source")
+  if [ "$LAND_SHAPE" != uncommitted ]; then
+    APPLY="$STAGING_ROOT/worktree"
+    RESYNC+=(--output "$APPLY" --base "$base")
+    MSG="chore(loom): resync installed Loom to v$version"
+  fi
 fi
 ```
 
@@ -395,9 +407,11 @@ apply checkout as its positional destination.
   this step ever runs in.
 
   **Use `--output <dir>` for each Loom update that will be committed.**
-  Invoke it from `$LAND` so the staging worktree starts at the selected
-  branch's HEAD. The apply prints the paths for that checkout. Step 5
-  stages those paths, verifies the commit, and fast-forwards the branch.
+  Invoke it from `$LAND` with the bound `--base` and `--source` arguments.
+  The apply prints the paths for the staging checkout. Step 5
+  stages those paths, checks the candidate receipt and re-runs the preview
+  from the staged tree against the pinned source, then fast-forwards the
+  branch to the reviewed commit.
   Each invocation reserves a private parent with `mktemp -d`. If the output
   worktree already exists, keep it for inspection and start a new invocation.
   **The apply's exit status is a gate** (the apply block above). Exit `0`
@@ -446,6 +460,8 @@ if [ -n "${PREVIEW_DIR:-}" ]; then
   rmdir "$PREVIEW_DIR" || exit 1
 fi
 if [ -n "${STAGING_ROOT:-}" ] && [ -d "$STAGING_ROOT" ] && [ ! -e "$STAGING_ROOT/worktree" ]; then
+  git -C "$LOOM_SOURCE_CHECKOUT" worktree remove "$STAGING_ROOT/source" || exit 1
+  rm -f -- "$STAGING_ROOT/loom-source-sha"
   rmdir "$STAGING_ROOT" || exit 1
 fi
 ```
@@ -540,8 +556,9 @@ it costs one `git diff --name-only` per candidate file:
    ```
 
    For Repo Skills the bound `--target` selects the private checkout even
-   when the preview runs from `$LAND`. The transcript includes stderr so it
-   captures Loom’s refusal message. Redirecting output to the file also
+   when the preview runs from `$LAND`. For committed Loom updates the bound
+   `--base` selects the same destination commit in preview and apply. The
+   transcript includes stderr to capture updater refusals, and redirection
    disables ANSI colors.
 
    Keep the printed `PREVIEW_DIR` with this tool and checkout through
@@ -568,6 +585,7 @@ it costs one `git diff --name-only` per candidate file:
    source_for_diff="<source>"
    source_ref=origin/HEAD
    if [ -n "${REPO_RUN:-}" ]; then source_for_diff="$REPO_RUN/source"; source_ref=HEAD; fi
+   if [ -n "${STAGING_ROOT:-}" ]; then source_for_diff="$STAGING_ROOT/source"; source_ref=HEAD; fi
    git -C "$source_for_diff" diff --name-only "<installed-commit>..$source_ref" -- <source-path>
    ```
 
@@ -610,8 +628,9 @@ git diff --no-index -- "$source_for_diff/<source-path>" "$LAND/<installed-path>"
 choices for the affected tool**, not a bare yes/no:
 
 - **apply and re-patch** — run the resync and re-apply the approved local
-  patch before final review. For Repo Skills, run landing item 1’s verification
-  first. Re-patch in the candidate, or in `$LAND` after a `--no-commit` transfer.
+  patch before final review. Run landing item 1’s verification first for
+  Repo Skills and committed Loom updates. Re-patch in the candidate, or in
+  `$LAND` after a `--no-commit` transfer.
 - **skip this tool** — leave it stale for this run and keep the local patch;
 - **abort** — stop the whole update run.
 

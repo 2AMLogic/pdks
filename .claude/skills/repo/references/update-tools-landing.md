@@ -36,7 +36,17 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      hidden=$(set -o pipefail; git -C "$1" ls-files -v | awk '/^[a-zS] /') || stop_apply "Could not read the index flags in $1"
      [ -z "$hidden" ] || stop_apply "Hidden paths in $1 (clear assume-unchanged/skip-worktree or disable sparse checkout): $hidden"
    }
+   check_pinned_source() {
+     local run="$1" pin="$2" sha status
+     sha=$(cat "$run/$pin") || stop_apply "Missing source revision in $run"
+     [ "$(git -C "$run/source" rev-parse HEAD)" = "$sha" ] || stop_apply "Pinned source revision changed in $run"
+     check_visible_index "$run/source"
+     status=$(git -C "$run/source" status --porcelain --ignored -uall) || stop_apply "Could not read pinned source in $run"
+     [ -z "$status" ] || stop_apply "Pinned source has local changes in $run"
+   }
    check_visible_index "$LAND"
+   if [ -n "${REPO_RUN:-}" ]; then check_pinned_source "$REPO_RUN" repo-source-sha; fi
+   if [ -n "${STAGING_ROOT:-}" ]; then check_pinned_source "$STAGING_ROOT" loom-source-sha; fi
    if [ "$LAND_SHAPE" != uncommitted ]; then
      git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
        || stop_apply "The index has changes or could not be read"
@@ -53,10 +63,6 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      fi
      if [ -n "${REPO_RUN:-}" ]; then
        isolate=1
-       source_sha=$(cat "$REPO_RUN/repo-source-sha") || stop_apply "Missing Repo Skills source revision"
-       [ "$(git -C "$REPO_RUN/source" rev-parse HEAD)" = "$source_sha" ] || stop_apply "Repo Skills source revision changed"
-       source_status=$(git -C "$REPO_RUN/source" status --porcelain --ignored -uall) || stop_apply "Could not read pinned source"
-       [ -z "$source_status" ] || stop_apply "Pinned Repo Skills source has local changes"
        intended=(.repo/resync-ignore .claude/skills/repo/resync-ignore
                  .claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
        preview=
@@ -140,7 +146,8 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    Verify the released output before reapplying any approved local patch.
    Use this block for Repo Skills on `--no-commit` as well. Other direct
    updates with a complete write plan stage from the checked write set.
-   For Loom use the paths printed by its staged apply.
+   For Loom use the paths printed by its staged apply and verify that the
+   resulting tree contains the confirmed release.
 
    ```bash
    stop_landing() { echo "ERROR: $1. Inspect the worktree at $APPLY." >&2; exit 1; }
@@ -151,6 +158,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
 
    paths=()
    REPO_RUN=
+   loom_staged=
    stage_dir=$(dirname "$APPLY") || stop_landing "Could not locate the staging directory"
    if [ "$APPLY" != "$LAND" ] && [ -f "$stage_dir/repo-source-sha" ]; then REPO_RUN=$stage_dir; fi
    if [ "$APPLY" != "$LAND" ] && [ -e "$(dirname "$APPLY")/isolated" ]; then
@@ -170,6 +178,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      done < <(git -C "$APPLY" ls-files --others --ignored --exclude-standard -z || printf '\0')
      git -C "$APPLY" add -A || stop_landing "Could not stage the installer's output"
    elif [ "$APPLY" != "$LAND" ]; then
+     loom_staged=1
      # Read the one recommendation for this checkout from the captured apply.
      stage_record=$(STAGE_CD="$(printf '    cd %q' "$APPLY")" awk '
        $0 == ENVIRON["STAGE_CD"] {
@@ -221,7 +230,41 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        || stop_landing "Could not stage the selected paths"
    fi
 
-   if [ -n "${REPO_RUN:-}" ]; then
+   if [ -n "$loom_staged" ]; then
+     source="$stage_dir/source"
+     source_sha=$(cat "$stage_dir/loom-source-sha") &&
+       [ "$(git -C "$source" rev-parse HEAD)" = "$source_sha" ] \
+       || stop_landing "Could not verify the pinned Loom source"
+     version=$(set -o pipefail; git -C "$source" show "$source_sha:package.json" |
+       jq -er '.version | strings | select(length > 0)') || stop_landing "Could not read the pinned Loom version"
+     tree=$(git -C "$APPLY" write-tree) &&
+       base_tree=$(git -C "$APPLY" rev-parse 'HEAD^{tree}') || stop_landing "Could not read the staged Loom tree"
+     # A no-op resync can retain the last applied SHA for the same release.
+     # A tree that will advance the branch must stamp the confirmed SHA.
+     receipt_sha=$source_sha
+     if [ "$tree" = "$base_tree" ]; then receipt_sha=; fi
+     (set -o pipefail
+      git -C "$APPLY" show "$tree:.loom/install-metadata.json" |
+        jq -e --arg v "$version" --arg sha "$receipt_sha" \
+          '.loom_version == $v and (.held_back // []) == [] and
+           ($sha == "" or .loom_commit == $sha)' >/dev/null
+     ) || stop_landing "The staged Loom receipt differs from the confirmed release"
+
+     # Loom resolves its target through the primary checkout. Verify the
+     # exact staged tree in a standalone checkout so local hooks, an exclude
+     # rule or an untracked file from the apply cannot hide missing payload.
+     snapshot=$(git -C "$APPLY" -c commit.gpgSign=false commit-tree "$tree" -p HEAD \
+       -m "chore(loom): resync installed Loom to v$version") \
+       || stop_landing "Could not snapshot the staged Loom tree"
+     verify=$(mktemp -d "$stage_dir/verify.XXXXXXXX") || stop_landing "Could not reserve a verification checkout"
+     (export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+      git clone -q --shared --no-checkout --template= -- "$APPLY" "$verify" &&
+        git -C "$verify" -c core.hooksPath=/dev/null checkout -q --detach "$snapshot"
+     ) || stop_landing "Could not materialize $tree at $verify"
+     (cd "$verify" && ./.loom/scripts/resync-installed.sh --source "$source" --dry-run) \
+       || stop_landing "The fresh Loom candidate at $verify differs from the confirmed release"
+     rm -rf -- "$verify" || stop_landing "Could not remove the verification checkout at $verify"
+   elif [ -n "${REPO_RUN:-}" ]; then
      source_sha=$(cat "$REPO_RUN/repo-source-sha") && version=$(git -C "$REPO_RUN/source" show "$source_sha:VERSION") \
        || stop_landing "Could not read the pinned release"
      remainder=$(git -C "$APPLY" ls-files --others) && [ -z "$remainder" ] &&
@@ -284,6 +327,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    managed file. Start a fresh run from the same source SHA, select the
    release installer, preview its changes and confirm them before applying.
    The failed candidate remains available for comparison.
+   If Loom still reports drift, inspect the named paths and the staged
+   candidate. Resolve the cause and repeat the preview and apply before
+   advancing the destination.
 
 2. **Cross-check the flagged set before committing.** Staging is the last point
    at which a dropped repo-local patch is still cheap to recover. Record the

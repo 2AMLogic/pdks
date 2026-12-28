@@ -147,13 +147,93 @@ class LandingTest(unittest.TestCase):
         self.hooks = self.land / ".git/hooks"
         self.hooks.mkdir()
         self.git(self.land, "config", "core.hooksPath", str(self.hooks))
+        self.loom_source = self.root / "source"
+        self.loom_source.mkdir()
+        self.git(self.loom_source, "init", "-q", "--template=", "-b", "main")
+        self.git(self.loom_source, "config", "user.name", "Fixture")
+        self.git(self.loom_source, "config", "user.email", "test@example.org")
+        version = "0.20.192"
+        installed = "installed\n"
+        self.loom_release(version, {"ci-principles.md": installed})
+        self.loom_receipt = ".loom/install-metadata.json"
+        docs = self.land / ".loom/docs"
+        docs.mkdir(parents=True)
+        (docs / "ci-principles.md").write_text(installed)
+        (self.land / self.loom_receipt).write_text(json.dumps({
+            "loom_version": version,
+            "loom_commit": self.git(self.loom_source, "rev-parse", "HEAD").strip(),
+        }))
+        self.install_loom_updater()
         (self.land / "retired").write_text("tracked\n")
-        self.git(self.land, "add", "--", "retired")
+        self.git(self.land, "add", "--", ".loom", "retired")
         self.git(self.land, "commit", "-qm", "base")
         self.base = self.git(self.land, "rev-parse", "HEAD").strip()
 
     def git(self, checkout, *args):
         return subprocess.check_output(["git", "-C", checkout, *args], text=True, env=self.env)
+
+    def loom_release(self, version, docs):
+        (self.loom_source / "package.json").write_text(json.dumps({"version": version}))
+        source_docs = self.loom_source / "defaults/docs"
+        source_docs.mkdir(parents=True, exist_ok=True)
+        for name, contents in docs.items():
+            (source_docs / name).write_text(contents)
+        self.git(self.loom_source, "add", "--", "package.json", "defaults")
+        self.git(self.loom_source, "commit", "-qm", f"Loom {version}")
+        self.git(self.loom_source, "tag", f"v{version}")
+
+    def install_loom_updater(self):
+        # Model the released command's source, base, receipt and path recipe.
+        path = self.land / ".loom/scripts/resync-installed.sh"
+        path.parent.mkdir()
+        path.write_text("""#!/bin/bash
+set -eu
+[[ "$1" = --source ]]
+source=$2
+shift 2
+out=$PWD
+if [[ "${1:-}" = --output ]]; then
+  out=$2
+  [[ "$3" = --base ]]
+  base=$4
+  shift 4
+fi
+if [[ "${1:-}" = --dry-run ]]; then
+  drift=0
+  for file in "$source"/defaults/docs/*; do
+    rel="docs/${file##*/}"
+    if ! cmp -s "$file" ".loom/$rel"; then
+      if [[ -e ".loom/$rel" ]]; then echo "  would update $rel"; else echo "  would create $rel"; fi
+      drift=2
+    fi
+  done
+  exit "$drift"
+fi
+if [[ "$out" != "$PWD" ]]; then git worktree add --detach -q "$out" "$base"; fi
+hook_paths=$(git -C "$out" diff --name-only)
+for file in "$source"/defaults/docs/*; do cp "$file" "$out/.loom/docs/"; done
+version=$(jq -r .version "$source/package.json")
+sha=$(git -C "$source" rev-parse HEAD)
+printf '{"loom_version":"%s","loom_commit":"%s"}\\n' "$version" "$sha" > "$out/.loom/install-metadata.json"
+if [[ "$out" = "$PWD" ]]; then exit 0; fi
+printf '    cd %q\\n    git status\\n' "$out"
+paths=()
+while IFS= read -r entry; do
+  rel=${entry:3}
+  case "$rel" in
+    .loom/docs/*|.loom/install-metadata.json)
+      if ! grep -Fxq -- "$rel" <<< "$hook_paths"; then paths+=("$rel"); fi ;;
+  esac
+done < <(git -C "$out" status --porcelain -uall)
+if (( ${#paths[@]} )); then
+  printf '    git --literal-pathspecs add --'
+  printf ' %q' "${paths[@]}"
+  printf '\\n'
+else
+  echo '    (no resync output to commit)'
+fi
+""")
+        path.chmod(0o755)
 
     def checkout_with_hook(self, stage_note):
         hook = self.hooks / "post-checkout"
@@ -196,6 +276,7 @@ fi
              "_", self.land, self.stage, transcript],
             cwd=self.land, capture_output=True, text=True, env=self.env, check=True,
         )
+        (self.root / "loom-source-sha").write_text(self.git(self.loom_source, "rev-parse", "HEAD"))
         return self.run_landing(guide, STAGE, **git_overrides)
 
     def prepare_review(self, guide):
@@ -364,41 +445,79 @@ fi
         self.assertEqual(self.git(self.land, "show", "feature:update.txt"), "updater\n")
         self.assertEqual(self.git(self.land, "rev-parse", "main").strip(), self.base)
 
-    def test_loom_update_lands_reported_paths_on_primary_feature_branch(self):
+    def test_loom_update_lands_the_confirmed_source_on_primary_feature_branch(self):
         self.git(self.land, "switch", "-qc", "feature")
-        payload = [
-            ".loom/docs/private-session-dispatch.md",
-            ".loom/docs/token-pool.md",
-            ".loom/install-metadata.json",
-            ".loom/scripts/tests/test-ci-suite-manifest-installed-layout.sh",
-        ]
-        resync = self.land / ".loom/scripts/resync-installed.sh"
-        resync.parent.mkdir(parents=True)
-        # Match the released updater's --output contract, including the receipt.
-        resync.write_text(
-            "#!/bin/bash\nset -eu\n"
-            '[[ "$1" = --output ]]\nout=$2\n'
-            'git worktree add --detach -q "$out" HEAD\n'
-            'for p in ' + " ".join(payload) + '; do mkdir -p "$out/${p%/*}"; echo update > "$out/$p"; done\n'
-            'printf "    cd %q\\n    git status\\n" "$out"\n'
-            'echo "    git --literal-pathspecs add -- ' + " ".join(payload) + '"\n'
+        payload = {"ci-principles.md": "confirmed\n", "private-session-dispatch.md": "new\n"}
+        self.loom_release("0.20.193", payload)
+        self.loom_release("0.20.194", {"ci-principles.md": "later\n", "later.md": "later\n"})
+        self.git(self.loom_source, "switch", "-q", "--detach", "v0.20.193")
+        result = self.loom_update(
+            shape="feature", after_confirmation='git -C "$SOURCE" switch -q --detach v0.20.194',
         )
-        resync.chmod(0o755)
-        self.git(self.land, "add", ".loom")
-        self.git(self.land, "commit", "-qm", "installed Loom")
-        start = self.git(self.land, "rev-parse", "HEAD").strip()
-        setup = recipe("STAGING_ROOT=", GUIDES[0]).replace("<tool-root>", ".loom")
-        script = "\n".join((
-            'set -e', 'LAND=$PWD APPLY=$PWD LAND_SHAPE=feature CUR=feature MSG="update Loom"',
-            setup, "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, LANDING_GUIDES[0]), recipe("# apply after the confirmation"),
-            recipe(STAGE, LANDING_GUIDES[0]), recipe(REVIEW, LANDING_GUIDES[0]), recipe(COMMIT, LANDING_GUIDES[0]),
-        ))
-        result = subprocess.run(["bash", "-c", script], cwd=self.land, capture_output=True, text=True,
-                                env={**self.env, "TMPDIR": str(self.root)})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.git(self.land, "diff", "--name-only", start, "HEAD").splitlines(), payload)
+        self.assertEqual(
+            self.git(self.land, "diff", "--name-only", self.base, "HEAD").splitlines(),
+            [".loom/docs/" + path for path in payload] + [self.loom_receipt],
+        )
+        for path, contents in payload.items():
+            self.assertEqual(self.git(self.land, "show", f"HEAD:.loom/docs/{path}"), contents)
+        meta = json.loads(self.git(self.land, "show", f"HEAD:{self.loom_receipt}"))
+        self.assertEqual(meta["loom_version"], "0.20.193")
+        self.assertEqual(meta["loom_commit"], self.git(self.loom_source, "rev-parse", "v0.20.193").strip())
+        self.assertEqual(self.git(self.land, "log", "-1", "--format=%s").strip(),
+                         "chore(loom): resync installed Loom to v0.20.193")
         self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
         self.assertEqual(self.git(self.land, "rev-parse", "main").strip(), self.base)
+        self.assertEqual(self.git(self.loom_source, "worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_loom_ignored_creation_prevents_landing(self):
+        path = ".loom/docs/champion-pr-merge-rationale.md"
+        self.loom_release("0.20.197", {Path(path).name: "new managed file\n"})
+        (self.land / ".git/info").mkdir()
+        (self.land / ".git/info/exclude").write_text(path + "\n")
+        result = self.loom_update(runtime=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fresh Loom candidate", result.stderr)
+        self.assertIn("would create docs/champion-pr-merge-rationale.md", result.stdout)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.land, "ls-tree", "HEAD", "--", path), "")
+        candidate, = self.root.glob("update-tools-loom-*/worktree")
+        self.assertEqual((candidate / path).read_text(), "new managed file\n")
+
+    def test_loom_checkout_hook_omission_prevents_landing(self):
+        path = ".loom/docs/ci-principles.md"
+        self.loom_release("0.20.197", {Path(path).name: "updated principles\n"})
+        hook = self.hooks / "post-checkout"
+        hook.write_text(f"#!/bin/sh\necho note >> {path}\n")
+        hook.chmod(0o755)
+        result = self.loom_update()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fresh Loom candidate", result.stderr)
+        self.assertIn("would update docs/ci-principles.md", result.stdout)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.land, "show", f"HEAD:{path}"), "installed\n")
+        candidate, = self.root.glob("update-tools-loom-*/worktree")
+        self.assertEqual((candidate / path).read_text(), "updated principles\n")
+        self.assertEqual(self.git(candidate, "show", f":{path}"), "installed\n")
+
+    def test_loom_wrong_receipt_prevents_landing(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated principles\n"})
+        result = self.loom_update(after_apply=(
+            'jq --arg old "$(git -C "$SOURCE" rev-parse v0.20.192)" '
+            '\'.loom_commit = $old\' "$APPLY/.loom/install-metadata.json" > "$STAGING_ROOT/receipt"\n'
+            'mv "$STAGING_ROOT/receipt" "$APPLY/.loom/install-metadata.json"'
+        ))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("staged Loom receipt differs", result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+
+    def test_loom_skip_releases_the_pinned_source(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated principles\n"})
+        skipped = self.loom_update(skip=True)
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertFalse(list(self.root.glob("update-tools-loom-*")))
+        self.assertEqual(self.git(self.loom_source, "worktree", "list", "--porcelain").count("worktree "), 1)
 
     def test_direct_preflight_preserves_ignored_target(self):
         (self.land / ".git/info/exclude").parent.mkdir(exist_ok=True)
@@ -679,24 +798,33 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
         self.git(self.land, "commit", "-qm", "installed release")
         self.base = self.git(self.land, "rev-parse", "HEAD").strip()
 
-    def repo_update(self, *, shape="default", runtime=0, after_confirmation="", after_apply="", skip=False):
+    def tool_update(self, tool_root, source, *, shape="default", runtime=0,
+                    after_confirmation="", after_apply="", skip=False):
         update, landing = GUIDES[runtime], LANDING_GUIDES[runtime]
-        setup = recipe("STAGING_ROOT=", update).replace("<tool-root>", ".claude/skills/repo").replace("<source>", "$SOURCE")
+        setup = recipe("STAGING_ROOT=", update).replace("<tool-root>", tool_root).replace("<source>", "$SOURCE")
         cleanup = recipe('git -C "$REPO_SOURCE_CHECKOUT" worktree remove', update)
         blocks = [
-            "set -eu", 'LAND=$PWD CUR=main DEFAULT=main MSG="update Repo Skills"', setup,
+            "set -eu", 'LAND=$PWD CUR=feature DEFAULT=main MSG="update tool"', setup,
             recipe('> "$PREVIEW_DIR/would-update.txt"', update), recipe(PREFLIGHT, landing),
         ]
         if not skip:
             blocks.extend([
                 "UPDATE_CONFIRMED=1", recipe(PREFLIGHT, landing), after_confirmation,
-                recipe("# apply after the confirmation", update), after_apply, recipe(STAGE, landing),
+                recipe("# apply after the confirmation", update), after_apply,
             ])
+            if shape != "uncommitted" or tool_root != ".loom":
+                blocks.append(recipe(STAGE, landing))
             if shape != "uncommitted":
                 blocks.extend([recipe(REVIEW, landing), recipe(COMMIT, landing)])
         blocks.append(cleanup)
         return subprocess.run(["bash", "-c", "\n".join(blocks)], cwd=self.land, capture_output=True, text=True,
-                              env={**self.env, "LAND_SHAPE": shape, "SOURCE": str(self.source)})
+                              env={**self.env, "LAND_SHAPE": shape, "SOURCE": str(source)})
+
+    def repo_update(self, **options):
+        return self.tool_update(".claude/skills/repo", self.source, **options)
+
+    def loom_update(self, **options):
+        return self.tool_update(".loom", self.loom_source, **options)
 
     def test_source_move_cannot_change_confirmed_release_or_omit_symlink_target(self):
         self.prepare_repo_resync()
