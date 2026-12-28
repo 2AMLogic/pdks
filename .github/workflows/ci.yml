@@ -125,7 +125,7 @@ jobs:
           spaced="$RUNNER_TEMP/gt2n prefix"
           mkdir "$spaced"
           ln -s "$PREFIX/tools" "$spaced/tools"
-          ./bootstrap.sh --pdk gt2n --prefix "$spaced"
+          ./bootstrap.sh --pdk gt2n --prefix "$spaced" --skip-sanity
           mkdir "$RUNNER_TEMP/gt2n temp"
           TMPDIR="$RUNNER_TEMP/gt2n temp" python3 sanity/run.py --pdk gt2n --prefix "$spaced" \
             --json "$spaced/gt2n/sanity-results.json"

@@ -23,7 +23,7 @@ setup_tr1um() {
   render "$REPO/ngspice/tr1um/example.sp.in" "$ng/example.sp" \
     "MODELS_DIR=$root/TR-1um/libs.tech/spice/models" "NGSPICE=$NGSPICE"
   log "TR-1um: installing interconnect table and wire include"
-  interconnect_inc tr1um norsheet
+  interconnect_inc tr1um
   # No mismatch deck: the models carry no statistical parameters (see README).
   render "$REPO/ngspice/tr1um/noise.sp.in" "$ng/noise.sp" \
     "MODELS_DIR=$root/TR-1um/libs.tech/spice/models" "NGSPICE=$NGSPICE" \
