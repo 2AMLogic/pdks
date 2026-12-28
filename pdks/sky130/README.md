@@ -38,7 +38,9 @@ Checked at TT against the e-test tables at the pinned documentation commit
 (`sanity/sky130/reference.py`, `RES_*`): all 24 P+ precision poly geometries
 as end-to-end resistance, and 13 generic sheet-resistance rows. The tables
 publish no test conditions; 30 °C (the cards' `tnom`), 10 mV and a drawn
-100 × 1000 µm generic geometry are chosen. Each row's model, limits, applied
+100 × 1000 µm generic geometry are chosen. The isolated P-well row (`RSPW`)
+is the exception: it is 2.65 × 1000 µm, because `res_iso_pw` keeps its default
+width of 2.65 µm. Each row's model, limits, applied
 size, bulk connection and the `ll` / `tt` / `hh` values are written to
 `sanity-results.json` under `results`.
 
