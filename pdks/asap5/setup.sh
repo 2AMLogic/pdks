@@ -36,6 +36,6 @@ setup_asap5() {
     NFIN=10 VG=0.35 VD=0.7 VGLO=0.348 VGHI=0.352
 
   log "ASAP5 r0p4: installing interconnect table and wire include"
-  interconnect_inc asap5 norsheet
+  interconnect_inc asap5
   stamp "$root" "$id"
 }

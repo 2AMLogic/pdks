@@ -184,20 +184,19 @@ render() {
   [ -z "$left" ] || die "$dst: unfilled placeholders from $src: ${left% }"
 }
 
-# interconnect_inc PDK [norsheet]: install pdks/PDK/interconnect.csv and the
-# shared ngspice/wire.inc into <prefix>/PDK/ngspice/, and generate
-# interconnect.inc from the table. Geometry is .param <pdk>_<layer>_<w|s|t|p|h>
-# in metres (the unit suffix comes from the CSV unit column: nm or um) and the
-# sheet resistance <pdk>_<layer>_rsh in ohm/sq, with the pdk name's dashes as
-# underscores. "norsheet" leaves the rsheet rows out. Gaps (no published
-# value) are left out, so using one is an unknown-parameter error.
+# interconnect_inc PDK: install pdks/PDK/interconnect.csv and the shared
+# ngspice/wire.inc into <prefix>/PDK/ngspice/, and generate interconnect.inc
+# from the table. Geometry is .param <pdk>_<layer>_<w|s|t|p|h> in metres (the
+# unit suffix comes from the CSV unit column: nm or um) and the sheet
+# resistance <pdk>_<layer>_rsh in ohm/sq, with the pdk name's dashes as
+# underscores. Gaps (no published value) are left out, so using one is an
+# unknown-parameter error.
 interconnect_inc() {
-  local pdk=$1 ng="$PREFIX/$1/ngspice" rsh=1
-  [ "${2:-}" = norsheet ] && rsh=0
+  local pdk=$1 ng="$PREFIX/$1/ngspice"
   mkdir -p "$ng"
   cp "$REPO/pdks/$pdk/interconnect.csv" "$REPO/ngspice/wire.inc" "$ng/"
-  awk -F, -v p="${pdk//-/_}" -v rsh="$rsh" 'NR > 1 && $5 != "gap" && ($2 in k) {
-    if ($2 == "rsheet") { if (rsh) printf ".param %s_%s_rsh=%s\n", p, tolower($1), $3; next }
+  awk -F, -v p="${pdk//-/_}" 'NR > 1 && $5 != "gap" && ($2 in k) {
+    if ($2 == "rsheet") { printf ".param %s_%s_rsh=%s\n", p, tolower($1), $3; next }
     if (!($4 in u)) { print "interconnect.csv: unknown unit " $4 " on " $1 " " $2 > "/dev/stderr"; exit 1 }
     printf ".param %s_%s_%s=%s%s\n", p, tolower($1), k[$2], $3, u[$4]
   }

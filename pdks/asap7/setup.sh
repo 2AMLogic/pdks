@@ -36,6 +36,6 @@ setup_asap7() {
     NFIN=10 VG=0.3 VD=0.7 VGLO=0.298 VGHI=0.302
 
   log "ASAP7 r1p7: installing interconnect table and wire include"
-  interconnect_inc asap7 norsheet
+  interconnect_inc asap7
   stamp "$root" "$id"
 }
