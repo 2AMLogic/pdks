@@ -2,55 +2,96 @@
 
 Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 4, before applying the update, then finish the remaining landing procedure in step 5. The default landing behavior and explicit confirmation for pushing the `tooling/…` branch stay inline in the command.
 
-1. **Isolate the installer's footprint.** Snapshot `$LAND`'s working tree
-   *before* running the installer so a pre-existing dirty tree is never folded
-   into the update commit (a direct update's rule; Loom's staged form needs no
-   snapshot — see below). **Use a literal, spelled-out scratch path — never a
-   `$(mktemp)`-assigned shell variable — as the `>` redirect target.** In a
-   Loom-managed repo the destructive-write guard denies a write whose target
-   is an unexpanded shell variable outright, because it cannot statically
-   resolve where the write lands (fail-closed, #4921/#4178); a literal path
-   sidesteps that ambiguity entirely, so do not "clean this back up" into
-   `$pre`/`$post`/`$changed` variables for readability. Prefer the session's
-   own scratchpad directory when the agent has one; otherwise spell out a
-   `/tmp/...` path directly:
-
-   In step 4, after confirmation and before applying each tool's update, run:
+1. **Check for overlapping local work before applying.** Run this block after
+   preview and again immediately before a direct apply, including
+   `--no-commit`. Use the selected updater's full set of destinations. Repo
+   Skills checks the preview in the working tree and, when it has local
+   changes, at HEAD. Its install receipts are also part of the write set. For another updater with a complete write plan,
+   set `UPDATE_PATHS` to its repository-relative destinations (including
+   receipts, creations and retirements). Clear `RESYNC` for a full installer
+   and clear `UPDATE_PATHS` when selecting each new tool. If a dirty checkout
+   has no complete plan, use a clean checkout or Loom's staged update.
 
    ```bash
    if [ "$APPLY" = "$LAND" ]; then
+     stop_apply() { echo "ERROR: $1. Inspect $LAND before applying the update." >&2; exit 1; }
      unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
-     git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
-       || { echo "ERROR: $LAND has staged changes or an unreadable index. Stop before applying the update and inspect the index." >&2; exit 1; }
-     (set -o pipefail
-      git -C "$LAND" status --porcelain --untracked-files=all | sed 's/^...//' | sort > /tmp/update-tools-pre.txt
-     ) || { echo "ERROR: could not snapshot $LAND before applying the update." >&2; exit 1; }
+     if [ "$LAND_SHAPE" != uncommitted ]; then
+       git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
+         || stop_apply "The index has changes or could not be read"
+     fi
+     state_dir=$(git -C "$LAND" rev-parse --absolute-git-dir) || stop_apply "Could not locate the worktree"
+     intended=("${UPDATE_PATHS[@]}")
+     if [[ "${RESYNC[0]:-}" = "$LAND/.claude/skills/repo/scripts/resync-installed.sh" ]]; then
+       repo_preview() {
+         local rc=0
+         (cd "$1" && "${RESYNC[@]}" --dry-run) || rc=$?
+         [[ "$rc" = 0 || "$rc" = 2 ]]
+       }
+       preview=$(repo_preview "$LAND") || stop_apply "The Repo Skills preview failed"
+       local_status=$(git -C "$LAND" status --porcelain=v1 --no-renames -uall) || stop_apply "Could not read local changes"
+       if [ -n "$local_status" ]; then
+         # Local edits can also *hide* an update: the file may already match
+         # upstream, or a locally deleted file may be due for retirement.
+         probe=$(mktemp -d "$state_dir/update-tools-preview.XXXXXXXX") || stop_apply "Could not reserve a preview checkout"
+         git -C "$LAND" worktree add -q --detach --no-checkout "$probe" HEAD &&
+           git -C "$probe" read-tree -mu HEAD || stop_apply "Could not prepare the clean preview in $probe"
+         rc=0
+         clean_preview=$(repo_preview "$probe") || rc=$?
+         git -C "$LAND" worktree remove "$probe" || stop_apply "Inspect the preview checkout at $probe"
+         [ "$rc" = 0 ] || stop_apply "The Repo Skills preview of HEAD failed"
+         preview+=$'\n'"$clean_preview"
+       fi
+       intended=(.claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
+       # A visible host sidecar may contain local work. It does not belong in the commit.
+       sidecar=$(git -C "$LAND" status --porcelain -uall -- .claude/skills/repo/.install-local.json) || stop_apply "Could not read the sidecar status"
+       [ -z "$sidecar" ] \
+         || stop_apply "Local change in .claude/skills/repo/.install-local.json"
+       record_re='^  would (sync|add|drop)[[:space:]]+(.+)$'
+       while IFS= read -r line; do
+         if [[ "$line" =~ $record_re ]]; then
+           path=${BASH_REMATCH[2]}
+           # Details in the release's report follow a double space. Keep the
+           # literal spelling too when a filename could itself end that way.
+           if [[ "$path" = *'  ('*')' ]]; then intended+=("${path%  (*}"); fi
+           intended+=("${path%/}")
+         elif [[ "$line" = '  would '* ]]; then
+           stop_apply "Unrecognized Repo Skills preview record: $line"
+         fi
+       done <<< "$preview"
+     fi
+     for i in "${!intended[@]}"; do
+       path=${intended[i]%/}
+       while [[ "$path" = ./* ]]; do path=${path#./}; done
+       case "/$path/" in *'//'*|*'/../'*|*'/./'*) stop_apply "Expected a repository-relative file or directory: $path" ;; esac
+       intended[i]=$path
+     done
+     if [ "${#intended[@]}" -gt 0 ]; then
+       ignored=$(git -C "$LAND" --literal-pathspecs ls-files --others --ignored --exclude-standard -- "${intended[@]}") \
+         || stop_apply "Could not check ignored paths"
+       [ -z "$ignored" ] || stop_apply "The updater would write an ignored local path: $ignored"
+     fi
+     while IFS= read -r -d '' entry; do
+       [ -n "$entry" ] || stop_apply "Could not read local changes"
+       local_path=${entry:3}
+       [ "${#intended[@]}" -gt 0 ] || stop_apply "The updater's write set is unknown in a dirty checkout"
+       for target in "${intended[@]}"; do
+         if [[ "$local_path" = "$target" || "$local_path" = "$target/"* || "$target" = "$local_path/"* ]]; then
+           stop_apply "Local change overlaps the update at $local_path"
+         fi
+       done
+     done < <(git -C "$LAND" status --porcelain=v1 --no-renames -z -uall || printf '\0')
+     if [ "$LAND_SHAPE" != uncommitted ]; then
+       # Only a verified clean checkout may stage a full installer footprint.
+       if [ "${#intended[@]}" -eq 0 ]; then intended=(.); fi
+       (cd "$state_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
+         mv -- update-tools-paths.next update-tools-paths.z) || stop_apply "Could not save the updater's paths"
+     fi
    fi
    ```
 
-   Every direct commit consumes the entire index. A staged file can have
-   different contents in the working tree, so subtracting its path from the
-   footprint cannot protect its staged version. Stop before applying on all
-   three commit shapes. The `--no-commit` flow skips this step.
-
-   Step 4 saves the direct update's pre-update list or the staged Loom
-   apply's transcript for the landing step.
-   `$APPLY` is the checkout the updater **wrote into** — `$LAND` itself for
-   every tool except Loom's on the `tooling` shape, where the resync was
-   staged through `--output` into a disposable worktree (step 4's resync
-   block). The footprint is read from that checkout and from nowhere else:
-
-   - **A direct update in `$LAND`** keeps `post − pre`, exactly as before.
-   - **Loom's staged update** uses the paths in the staging command that
-     the step 4 apply printed for `$APPLY`. A checkout hook can leave its own
-     staged or unstaged files there. If the index differs from HEAD, stop
-     with the worktree intact. An overlapping edit in `$LAND` is handled
-     by the fast-forward in item 3.
-
-   Each snapshot spells out `--untracked-files=all`: a bare `status
-   --porcelain` obeys the operator's `status.showUntrackedFiles`, and set to
-   `no` it hides every file the installer just created — the commit landed
-   without it and the run reported success (repo#1616).
+   Stage direct updates from the checked write set. For Loom's staged
+   update, use the paths printed by its apply for that worktree.
 
    ```bash
    stop_landing() { echo "ERROR: $1. Inspect the worktree at $APPLY." >&2; exit 1; }
@@ -59,6 +100,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    git -C "$APPLY" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
      || stop_landing "The index has changes or could not be read"
 
+   paths=()
    if [ "$APPLY" != "$LAND" ]; then
      # Read the one recommendation for this checkout from the captured apply.
      stage_dir=$(dirname "$APPLY")
@@ -75,7 +117,6 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        prefix='    git --literal-pathspecs add -- '
        [[ "$stage_record" == "$prefix"?* ]] || stop_landing "Unrecognized Loom staging recipe"
        remaining="${stage_record#"$prefix"} "
-       paths=()
        # Loom prints Bash %q words in porcelain order. Match whole words to
        # Git's literal filenames, including deletions, without running the log.
        while IFS= read -r -d '' entry; do
@@ -91,43 +132,46 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
          fi
        done < <(git -C "$APPLY" status --porcelain=v1 --no-renames -z -uall || printf '\0')
        [[ -z "$remaining" ]] || stop_landing "The worktree no longer matches Loom's path list"
-       printf '%s\0' "${paths[@]}" | git -C "$APPLY" --literal-pathspecs add --pathspec-from-file=- --pathspec-file-nul \
-         || stop_landing "Could not stage the resync paths"
      fi
    else
-     (set -o pipefail
-      git -C "$APPLY" status --porcelain --untracked-files=all | sed 's/^...//' | sort > /tmp/update-tools-post.txt
-     ) || stop_landing "Could not snapshot the update"
-     # Paths the installer actually changed = post minus pre:
-     comm -13 /tmp/update-tools-pre.txt /tmp/update-tools-post.txt > /tmp/update-tools-changed.txt \
-       || stop_landing "Could not compare the snapshots"
-     if [ -s /tmp/update-tools-changed.txt ]; then
-       git -C "$APPLY" add -- $(cat /tmp/update-tools-changed.txt) \
-         || stop_landing "Could not stage the updater's footprint"
-     fi
+     state_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
+     [ -f "$state_dir/update-tools-paths.z" ] || stop_landing "Missing pre-apply path list"
+     intended=()
+     while IFS= read -r -d '' path; do intended+=("$path"); done < "$state_dir/update-tools-paths.z"
+     [ "${#intended[@]}" -gt 0 ] || stop_landing "Empty pre-apply path list"
+     while IFS= read -r -d '' entry; do
+       [ -n "$entry" ] || stop_landing "Could not read the updater's footprint"
+       path=${entry:3}
+       [[ ! -d "$APPLY/$path" || -L "$APPLY/$path" ]] || stop_landing "An update path is now a directory"
+       paths+=("$path")
+     done < <(git -C "$APPLY" --literal-pathspecs status --porcelain=v1 --no-renames -z -uall -- "${intended[@]}" || printf '\0')
+   fi
+   if [ "${#paths[@]}" -gt 0 ]; then
+     printf '%s\0' "${paths[@]}" | git -C "$APPLY" --literal-pathspecs add --pathspec-from-file=- --pathspec-file-nul \
+       || stop_landing "Could not stage the selected paths"
    fi
    ```
-
-   A withheld or unrecognized recipe stops the run for inspection.
-
-   **For a direct update this recipe is unchanged whether step 4 ran a resync
-   or a full installer re-run for a `layout_version` bump** — `post − pre`
-   captures whatever the installer actually touched either way, moved/new/
-   rewired files included; a real Repo Skills `layout_version` re-run staged
-   39 files this way with no change to the recipe itself.
 
 2. **Cross-check the flagged set before committing.** Staging is the last point
    at which a dropped repo-local patch is still cheap to recover. Record the
    exact index tree and show both reports from that tree. The tree identifies
    the contents and modes as well as the paths. Keep it beside the apply log
-   for staged Loom, or with the direct snapshots for other updates.
+   for staged Loom, or with the worktree’s Git metadata for direct updates.
 
    ```bash
    stop_landing() { echo "ERROR: $1. Inspect the worktree at $APPLY." >&2; exit 1; }
    unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
-   review_dir=/tmp/
+   case "$LAND_SHAPE" in
+     default) dest="refs/heads/$DEFAULT" ;;
+     feature) dest="refs/heads/$CUR" ;;
+     tooling) dest="refs/heads/$BRANCH" ;;
+     *) stop_landing "Missing selected destination" ;;
+   esac
+   [ "$(git -C "$LAND" symbolic-ref -q HEAD)" = "$dest" ] || stop_landing "The selected branch changed before review"
+   review_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
    if [ "$APPLY" != "$LAND" ]; then review_dir=$(dirname "$APPLY"); fi
    base=$(git -C "$APPLY" rev-parse --verify HEAD) || stop_landing "Could not read HEAD"
+   [ "$(git -C "$LAND" rev-parse --verify "$dest")" = "$base" ] || stop_landing "The destination moved before review"
    tree=$(git -C "$APPLY" write-tree) || stop_landing "Could not read the index tree"
    git -C "$APPLY" diff --stat "$base" "$tree" || stop_landing "Could not review the tree"
    # Net line delta per changed file (added - removed), most-negative first —
@@ -136,8 +180,12 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
     git -C "$APPLY" diff --numstat "$base" "$tree" \
       | awk -F '\t' '{printf "%+d\t%s\n", $1 - $2, $3}' | sort -n
    ) || stop_landing "Could not review the line changes"
-   (cd -- "$review_dir" && printf '%s %s\n' "$base" "$tree" > update-tools-review.txt) \
-     || stop_landing "Could not save the reviewed tree"
+   # Publish the record together with a private name for this review's candidate.
+   (set -o pipefail
+    cd -- "$review_dir" && slot=$(mktemp update-tools-candidate.XXXXXXXX) &&
+      printf '%s %s %s %s\n' "$dest" "$base" "$tree" "$slot" | tee "$slot" >/dev/null &&
+      mv -- "$slot" update-tools-review.txt
+   ) || stop_landing "Could not save the review record"
    ```
 
    Check that every path in the report belongs to the update. Stop if any
@@ -170,11 +218,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    cherry-pick it onto a fresh branch off `origin/$DEFAULT`, open a PR, and
    reset local `$DEFAULT` afterwards (repo#530). That is why step 4 selected
    the checkout *before* the update ran: on the `tooling` shape the updater,
-   the footprint snapshot and the commit all happen in the worktree — for
-   Loom, in the `--output` staging worktree its resync wrote into, whose
-   commit the block below fast-forwards onto the tooling branch — so neither
-   local `$DEFAULT` nor the feature branch the run started on is ever written
-   to, and for Loom nor is the primary checkout. Set the commit subject first:
+   the path check and the review use that tooling checkout. Commit hooks run
+   in a detached worktree. For Loom this is the `--output` worktree its
+   resync created. The verified commit fast-forwards the selected branch. Set the commit subject first:
 
    ```bash
    MSG="chore(tooling): update <tool> <old>→<new>"
@@ -203,104 +249,92 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    because the regex has no sha form. (Companion issue proposing a
    content-based guard: rjwalters/loom#12618.)
 
-   Run the following block for the selected `$LAND_SHAPE`. For `default`,
-   substitute the tool and version in the temporary branch name. For
-   `feature`, commit on the current branch. An explicit `--branch` always
-   selects `tooling` (repo#1404).
+   Run this block on each attempt. Direct installs use their original checkout
+   for applying and staging, then run commit hooks in a detached worktree
+   populated from the reviewed index. Loom's staged update already has that
+   worktree. The destination stays checked out on its selected branch.
 
    ```bash
-   stop_landing() { echo "ERROR: $1. Inspect the worktree at $APPLY." >&2; exit 1; }
-   case "$LAND_SHAPE" in
-     default|feature|tooling) ;;
-     *) stop_landing "No commit shape selected" ;;
-   esac
+   candidate=$APPLY
+   stop_landing() { echo "ERROR: $1. Inspect $candidate (destination $LAND)." >&2; exit 1; }
    unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
-   review_dir=/tmp/
+   review_dir=$(git -C "$APPLY" rev-parse --absolute-git-dir) || stop_landing "Could not locate the worktree"
    if [ "$APPLY" != "$LAND" ]; then review_dir=$(dirname "$APPLY"); fi
-   read -r base tree < "$review_dir/update-tools-review.txt" \
-     || stop_landing "Missing review record"
-   head=$(git -C "$APPLY" rev-parse --verify HEAD) || stop_landing "Could not read HEAD"
-   [ "$head" = "$base" ] || stop_landing "HEAD changed since review"
-   base_tree=$(git -C "$APPLY" rev-parse --verify 'HEAD^{tree}') || stop_landing "Could not read the base tree"
-
-   if [ "$tree" != "$base_tree" ] && [ "$LAND_SHAPE" = "default" ]; then
-     # Commit on a short-lived branch, then fast-forward the default branch.
-     tmp="tooling/update-<tool>-<new>"
-     current=$(git -C "$LAND" branch --show-current) || stop_landing "Could not read the branch"
-     if [ "$current" = "$DEFAULT" ]; then
-       git -C "$LAND" checkout -b "$tmp" || stop_landing "Could not create the update branch"
-     elif [ "$current" != "$tmp" ]; then
-       stop_landing "Unexpected branch"
-     fi
-   fi
-
-   # Check on every attempt, including after a checkout hook or a refused commit.
-   index_tree=$(git -C "$APPLY" write-tree) || stop_landing "Could not read the index tree"
-   [ "$index_tree" = "$tree" ] || stop_landing "The index differs from the reviewed tree"
+   read -r dest base tree slot verified < "$review_dir/update-tools-review.txt" || stop_landing "Missing review record"
+   case "$LAND_SHAPE" in
+     default) branch=$DEFAULT ;;
+     feature) branch=$CUR ;;
+     tooling) branch=$BRANCH ;;
+     *) stop_landing "Missing selected destination" ;;
+   esac
+   [ "$dest" = "refs/heads/$branch" ] || stop_landing "The selected destination differs from the review"
+   check_destination() {
+     [ "$(git -C "$LAND" symbolic-ref -q HEAD)" = "$dest" ] || stop_landing "The checked-out destination changed"
+     [ "$(git -C "$LAND" rev-parse --verify "$dest")" = "$base" ] || stop_landing "The destination moved since review"
+   }
+   check_destination
+   [ "$(git -C "$APPLY" write-tree)" = "$tree" ] || stop_landing "The index differs from the reviewed tree"
+   base_tree=$(git -C "$APPLY" rev-parse --verify "$base^{tree}") || stop_landing "Could not read the base tree"
    if [ "$tree" = "$base_tree" ]; then
-     echo "already current — nothing to commit in $APPLY."
+     echo "Already current on $branch."
    else
-     git -C "$APPLY" commit -m "$MSG" \
-       || stop_landing "Commit refused. Fix the cause and retry this block with the original review record"
-     commit=$(git -C "$APPLY" rev-parse --verify HEAD) || stop_landing "Could not read the commit"
-     committed_tree=$(git -C "$APPLY" rev-parse --verify "$commit^{tree}") \
-       || stop_landing "Could not read the commit tree"
-     [ "$committed_tree" = "$tree" ] || stop_landing "The commit differs from the reviewed tree"
-
-     if [ "$LAND_SHAPE" = "default" ]; then
-       git -C "$LAND" checkout "$DEFAULT" || stop_landing "Could not return to $DEFAULT"
-       git -C "$LAND" merge --ff-only "$commit" || stop_landing "Could not fast-forward $DEFAULT"
-       git -C "$LAND" branch -d "$tmp" || stop_landing "Could not delete the update branch"
-     elif [ "$LAND_SHAPE" = "feature" ]; then
-       echo "Landed the update on '$CUR' (not '$DEFAULT') — you are on a feature branch."
-     else
-       # Only staged Loom needs a fast-forward onto the tooling branch.
-       if [ "$APPLY" != "$LAND" ]; then
-         git -C "$LAND" merge --ff-only --no-autostash --no-overwrite-ignore "$commit" \
-           || { echo "ERROR: '$BRANCH' refused the fast-forward. Inspect $LAND and the verified commit $commit in $APPLY before retrying the merge." >&2; exit 1; }
+     if [ "$APPLY" = "$LAND" ]; then
+       [[ "$slot" =~ ^update-tools-candidate\.[[:alnum:]]{8}$ ]] || stop_landing "Invalid candidate name"
+       candidate="$review_dir/$slot"
+       if [ ! -e "$candidate" ]; then
+         git -C "$LAND" worktree add --detach --no-checkout "$candidate" "$base" || stop_landing "Could not create the candidate"
+         git -C "$candidate" read-tree -mu "$tree" || stop_landing "Could not populate the candidate from the reviewed tree"
        fi
-       echo "Landed on '$BRANCH' in $LAND instead of '$CUR' ($PROTECTION_SOURCE)."
      fi
+     [ -d "$candidate" ] && [ "$(git -C "$candidate" rev-parse --show-toplevel)" = "$(cd "$candidate" && pwd -P)" ] || stop_landing "Missing candidate worktree"
+     if git -C "$candidate" symbolic-ref -q HEAD >/dev/null; then stop_landing "The candidate must be detached"; fi
+     commit=$(git -C "$candidate" rev-parse --verify HEAD) || stop_landing "Could not read the candidate"
+     [ "$(git -C "$candidate" write-tree)" = "$tree" ] || stop_landing "The candidate index differs from the reviewed tree"
+     if [ -z "$verified" ]; then
+       [ "$commit" = "$base" ] || stop_landing "Candidate base changed"
+       git -C "$candidate" commit -m "$MSG" \
+         || stop_landing "Commit refused. Fix the cause and retry this block with the original review record"
+       commit=$(git -C "$candidate" rev-parse --verify HEAD) || stop_landing "Could not read the commit"
+     elif [ "$commit" != "$verified" ]; then
+       stop_landing "The candidate changed after verification"
+     fi
+     [ "$(git -C "$candidate" show -s --format='%P %T' "$commit")" = "$base $tree" ] \
+       || stop_landing "Candidate $commit differs from the reviewed parent or tree"
+     # A refused fast-forward can retry this verified commit without running hooks twice.
+     (cd -- "$review_dir" && printf '%s %s %s %s %s\n' "$dest" "$base" "$tree" "$slot" "$commit" > update-tools-review.next &&
+       mv -- update-tools-review.next update-tools-review.txt) || stop_landing "Could not record the verified candidate"
+     check_destination
+     git -C "$LAND" merge --ff-only --no-autostash --no-overwrite-ignore "$commit" \
+       || stop_landing "Could not fast-forward $branch to the verified candidate $commit"
+     [ "$(git -C "$LAND" rev-parse --verify "$dest")" = "$commit" ] || stop_landing "The destination no longer points to $commit"
+     echo "Landed $commit on $branch in $LAND."
    fi
 
+   if [ "$candidate" != "$LAND" ]; then
+     git -C "$LAND" -c status.showUntrackedFiles=normal worktree remove "$candidate" \
+       || stop_landing "Inspect the uncommitted files before removing the candidate"
+   fi
+   (cd -- "$review_dir" && rm -f -- update-tools-review.txt)
    if [ "$APPLY" != "$LAND" ]; then
-     # A plain remove preserves hook leftovers, even with status.showUntrackedFiles=no.
-     git -C "$LAND" -c status.showUntrackedFiles=normal worktree remove "$APPLY" \
-       || stop_landing "The staging worktree could not be removed. Check for uncommitted files"
-     (cd -- "$review_dir" && rm -f -- resync-apply.log update-tools-review.txt)
+     (cd -- "$review_dir" && rm -f -- resync-apply.log)
      rmdir "$review_dir" 2>/dev/null || true
+   else
+     (cd -- "$review_dir" && rm -f -- update-tools-paths.z)
    fi
    ```
 
-   A failed commit can leave a hook's changes staged. A successful hook can
-   also change the commit itself. Either mismatch stops the run and preserves
-   the checkout and review record. For staged Loom, the tooling branch stays
-   at its original tip until the detached commit passes the tree check.
-   For direct feature and tooling updates, Git has already advanced the
-   current branch when the post-commit check runs. On a mismatch, inspect
-   that commit before taking any further action.
+   On a refused commit, inspect the candidate index and retry against the
+   original review record. On a parent or tree mismatch, the candidate commit
+   stays in the detached worktree named in the error. The destination still
+   points to its reviewed base.
 
-   The fast-forward is refused when `$LAND` moved after the resync was staged
-   against its HEAD, or when `$LAND` carries an uncommitted edit — or an
-   untracked file, an *ignored* one included — on a path the update also
-   changes (repo#1614, repo#1616). The two flags are what make that hold
-   under an operator's git config: under `merge.autoStash` git would stash the
-   edit, land the commit and exit 0 with the re-application left as an index
-   conflict, and by default it silently replaces an ignored file. Nothing is
-   lost either way: `$LAND` keeps its own changes, and the complete update
-   commit exists in the staging worktree, which is kept. Inspect it first
-   (`git -C "$APPLY" status --untracked-files=all` to see what it holds,
-   `git -C "$APPLY" show --stat HEAD` for the update), then commit or stash
-   `$LAND`'s edits — or move the ignored file aside — and retry the
-   `merge --ff-only --no-autostash --no-overwrite-ignore`, or cherry-pick that
-   commit onto `$BRANCH` by sha; remove `$APPLY` — with a plain
-   `worktree remove`, never `--force` — only after the update has landed.
-
-   Fast-forward-merging into local `$DEFAULT` here would be worse than useless
-   — the commit would exist only where the operator cannot push it, and
-   recovering means exactly the manual cherry-pick-and-reset repo#530
-   describes. Skipping straight to a branch avoids ever creating that
-   unpushable commit.
+   A refused fast-forward preserves the destination and the verified commit.
+   `--no-autostash` and `--no-overwrite-ignore` protect overlapping working
+   changes and ignored files. Inspect the path printed in the error with
+   `git -C "$candidate" status -uall` and `git -C "$candidate" show --stat HEAD`.
+   Once the destination is back on its reviewed ref and base and the overlap
+   is resolved, retry item 3. It checks the saved commit again before landing.
+   If the update needs a new base or tree, review that change first.
 
    **Pushing the `tooling/…` branch and opening the PR happens only on
    explicit operator confirmation — never automatically:**

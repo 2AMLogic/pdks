@@ -1,6 +1,6 @@
 # `/repo:update-tools` Reference — Update (step 4)
 
-Companion to `commands/repo/update-tools.md` (step 4). Read this before running step 4 of the command, before the first `--dry-run`. Follow the inline order, including the confirmation gates and pre-update footprint snapshot, before applying.
+Companion to `commands/repo/update-tools.md` (step 4). Read this before running step 4 of the command, before the first `--dry-run`. Follow the inline order, including the confirmation gates and pre-apply path check, before applying.
 
 **Never offer a dev-mode tool (step 1/3) an update here — not even when its
 source clone reports behind in step 3.** There is nothing to update: the
@@ -57,8 +57,7 @@ plus the lib override assets, with no undo. So for a tool reported
 
 #### Select the landing checkout before anything is previewed, applied or staged
 
-The tool's updater, the footprint snapshot and the commit must all run in
-**one checkout**, and which checkout that is depends on the branch
+Select **one destination checkout** for the whole update. Its location depends on the branch
 `<this-repo>` is on, on push protection and on `--branch`. Decide it here,
 once, **before the first `--dry-run`**, and run the rest of step 4 and all of
 step 5 against the result — `$LAND`. Deciding after the update had run is
@@ -228,8 +227,8 @@ if [ "$LAND_SHAPE" = "tooling" ]; then
   fi
   LAND="$WT"
 fi
-# $APPLY is the checkout the updater writes into, which step 5's snapshots,
-# staging and commit follow: $LAND for every tool but Loom's on the tooling
+# $APPLY is the checkout the updater writes into, where step 5 identifies
+# and stages the update: $LAND for every tool but Loom's on the tooling
 # shape (the resync block below rebinds it there). Bound here, once, so no
 # later block meets it unset.
 APPLY="$LAND"
@@ -241,9 +240,9 @@ The four shapes, and what each means for the rest of the run:
   there is nothing to select: the update is applied in `<this-repo>` and step 5
   is skipped, exactly as before.
 - **`feature`** — on a feature branch, and no `--branch`. The update is applied
-  and committed right there, on the current branch.
+  there. Step 5 fast-forwards the feature branch to the verified commit.
 - **`tooling`** — the default branch is protected, or `--branch` was passed from
-  any checkout. The update is applied and committed on a `tooling/…` branch in
+  any checkout. The verified commit lands on a `tooling/…` branch in
   a fresh worktree off `origin/$DEFAULT`; `$CUR` and local `$DEFAULT` are never
   touched. On the managed arm `$WT` is whatever `worktreePath` the helper
   **reports**, and a failed or unusable answer — a path that is not its own
@@ -253,8 +252,8 @@ The four shapes, and what each means for the rest of the run:
   construction, which is why Loom's resync stages through `--output` here
   (see its row below).
 - **`default`** — on the default branch, unprotected, and no `--branch`. The
-  update is applied and committed in `<this-repo>` and landed on `$DEFAULT` by
-  fast-forward.
+  updater writes into `<this-repo>`. Step 5 verifies the detached commit and
+  fast-forwards `$DEFAULT`.
 
 If the block stopped with an `ERROR:` line, report it and do not run the
 update: nothing has been applied or committed yet.
@@ -271,9 +270,14 @@ share:
 ```bash
 # One resync invocation per tool, bound here once, so the preview, the
 # local-modification check and the apply below all run the same command.
-# $APPLY is the checkout the updater writes into, which step 5's snapshots,
-# staging and commit follow: $LAND for every tool but the one rebound here.
+# $APPLY is the checkout the updater writes into, where step 5 identifies
+# and stages the update: $LAND for every tool but the one rebound here.
+UPDATE_PATHS=()     # Per-tool write plan for direct installers that supply one.
 RESYNC=("$LAND/<tool-root>/scripts/resync-installed.sh")
+if [ "<tool-root>" = .claude/skills/repo ]; then
+  RESYNC+=(--source "<source>")   # Use the same resolved source for the clean preview.
+fi
+# For a full installer (including a layout bump), use RESYNC=() instead.
 if [ "$LAND_SHAPE" = "tooling" ] && [ "<tool-root>" = .loom ]; then
   # Loom on the tooling shape (repo#1611). $LAND is a linked worktree here —
   # both arms of the selection block create one — and Loom's resync resolves
@@ -319,10 +323,10 @@ cd "$LAND"
 ```
 
 Report the preview (where supported), check for repo-local modifications
-using the procedure below, and obtain the operator's choice. For the default
-commit flow, run item 1 of the landing guide before any apply command.
-For a direct update, check the index in `$LAND` and stop before applying if
-anything is staged. Take the pre-update snapshot only after that check.
+using the procedure below, and obtain the operator's choice. Run item 1
+of the landing guide before any direct apply, including `--no-commit`.
+Stop if a local change overlaps an intended destination, even when upstream
+also changed the file. For a direct commit, the index must also be clean.
 For staged Loom, step 5 checks the separate staging index. Never hand-copy files.
 
 ```bash
@@ -346,7 +350,7 @@ if [ "$APPLY" != "$LAND" ]; then
   (cd -- "$(dirname "$APPLY")" && printf '%s\n' "$output" > resync-apply.log) \
     || { echo "ERROR: could not save the staging recipe for $APPLY." >&2; exit 1; }
 else
-  "${RESYNC[@]}"              # apply after the confirmation and snapshot gates
+  "${RESYNC[@]}"              # apply after the confirmation and path checks
 fi
 # (Loom's --output staging form was selected once, in the resync block above —
 # never --allow-worktree, which writes the primary checkout.)
@@ -376,7 +380,7 @@ every conforming tool the same consumer-side entry point —
 same exit codes (`0` in sync, `2` drift found, `1` error) — so the same two
 commands drive any tool that ships one. Run `--dry-run` first, report it, check
 local modifications, obtain confirmation and run the landing guide's index
-check and footprint snapshot for direct commits before applying. Loom and Repo Skills
+and overlap checks before applying. Loom and Repo Skills
 ship one today; Anvil and kicad-tools do not, so
 their rows re-run the installer (see the verified note below).
 
@@ -581,15 +585,13 @@ it costs one `git diff --name-only` per candidate file:
    git -C <source> diff --name-only <installed-commit>..origin/HEAD -- <source-path>
    ```
 
-4. **Empty output means LOCAL MODIFICATION.** Upstream has not touched that
-   file since the installed commit, yet the resync still wants to rewrite it —
-   the only way both can be true is that the *installed* copy diverged
-   locally. **Non-empty output is an ordinary upstream update**: leave it in
-   the normal update list (the dry-run's `would update` / `would sync`
-   records) and do not flag it. This is the distinction the whole check turns
-   on; a genuine upstream change must never be reported as a local
-   modification, or the flag becomes noise the operator learns to click
-   through.
+4. **Classify the installed copy separately from uncommitted edits.**
+   Empty output identifies an installed copy that diverged while upstream
+   stayed unchanged. Non-empty output identifies an upstream change. In
+   either case, check the updater's intended destinations against local Git
+   changes using item 1 of the landing guide before confirmation and apply.
+   An overlap stops a direct apply, including when the file already matches
+   the incoming version. Preserve or reconcile the local edit before retrying.
 
 **A large `blocked` count right after an update-tools commit is usually a
 subject mismatch, not real local edits.** If the dry-run reports most Loom files
@@ -652,7 +654,7 @@ bash commands/repo/tests/test-work-log-docs-pr-self-loop.sh   # must pass again
 
 **Two blind spots, so an empty flagged set is not proof nothing will be lost:**
 
-- A file that upstream changed **and** carries a repo-local patch has a
+- A file that upstream changed **and** carries a previously committed repo-local patch has a
   non-empty diff, so it is reported as an ordinary update. Step 5's
   net-negative-lines cross-check is the backstop for that case.
 - Retirement lines — `would remove` (Loom) and `would drop` (Repo Skills), for
