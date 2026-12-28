@@ -149,9 +149,10 @@ reported in step 3 as the *source clone* being behind (fixed with a plain
 *install* being STALE, and never as grounds to offer step 4's update flow.
 
 For each remaining non-dev tool, prefer the local source clone recorded in the
-metadata: fetch it, read the version at `origin/HEAD` (`VERSION`,
-`package.json`, or `pyproject.toml`), and count how far the installed commit
-is behind `origin/HEAD`.
+metadata. After fetching, save the full `origin/HEAD` commit as
+`REPORTED_SOURCE_SHA` with that tool’s row. Read the version, commit
+distance and changelog at that SHA. Include the SHA with the Loom and Repo
+Skills versions in the report so the selected release can be verified.
 
 - **Verify the slug the remote gives you before using it — a repo move leaves
   the old URL redirecting, and nothing else in this step notices.** Ask the API
@@ -235,9 +236,9 @@ in this order:
 
 1. **Select the destination checkout and branch before preview.** Use step 4’s
    selection block to set `$LAND` for this tool. Stop if selection fails.
-2. **Update the source clone, then preview the selected destination.**
-   For Loom and Repo Skills, use the update guide’s private-checkout setup
-   to bind the source revision and destination base before previewing.
+2. **Preview the selected release and destination.** For Loom and Repo
+   Skills, pass the selected row’s full `REPORTED_SOURCE_SHA` to the
+   private-checkout setup. Other Git-backed tools use a fast-forward pull.
    If the source clone has local modifications or `--ff-only` fails, report it
    and skip that tool rather than resolving on your own. Prefer a tool's C7
    resync over its installer. A `layout_version` bump needs the installer

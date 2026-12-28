@@ -257,13 +257,18 @@ update: nothing has been applied or committed yet.
 
 For each non-dev tool selected for update — whether it was reported `STALE`
 (version drift) or `current, but N commits behind source HEAD` (commit drift) —
-update the clean source clone first. For a Git-backed source run
-`git -C "<source>" pull --ff-only` and stop this tool on failure. Check
-`layout_version` to select resync or the full installer.
+use a clean source checkout. For Loom and Repo Skills, restore the full
+`REPORTED_SOURCE_SHA` saved with the selected tool's step 2 row. If that
+commit is unavailable, repeat the report. The setup below checks out the
+reported commit directly and leaves the source branch in place. Compare
+`layout_version` and select the updater or installer from that pinned release.
+For other Git-backed tools, run `git -C "<source>" pull --ff-only` and
+stop this tool on failure.
 
 Bind these variables once per tool and keep them through confirmation and
 landing. Loom and Repo Skills use a private source checkout for preview,
-apply, and verification. Both modes start from the previewed base.
+apply, and verification. Both modes start from the previewed destination base. Load
+`check_update_pins` from the start of the landing guide before this block.
 
 ```bash
 unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -274,23 +279,32 @@ INSTALL_ARGS=()
 REPO_RUN=
 APPLY="$LAND"
 RESYNC=("$LAND/<tool-root>/scripts/resync-installed.sh")
+case "<tool-root>" in
+  .loom|.claude/skills/repo)
+    SOURCE_CHECKOUT=$(git -C "<source>" rev-parse --show-toplevel) || exit 1
+    source_sha=$(git -C "$SOURCE_CHECKOUT" rev-parse --verify --end-of-options \
+      "${REPORTED_SOURCE_SHA:?Missing step 2 source commit}^{commit}") || exit 1
+    [ "$source_sha" = "$REPORTED_SOURCE_SHA" ] || { echo "Expected the full reported source SHA" >&2; exit 1; }
+    status=$(git -C "$SOURCE_CHECKOUT" status --porcelain -uall) || exit 1
+    [ -z "$status" ] || { echo "Source checkout has local changes: $status" >&2; exit 1; }
+    base=$(git -C "$LAND" rev-parse --verify 'HEAD^{commit}') || exit 1
+    ;;
+esac
 pin_source() {
-  local checkout="$1" run="$2" pin="$3"
-  git -C "$checkout" worktree add -q --detach --no-checkout "$run/source" "$source_sha" &&
+  local run="$1" pin="$2"
+  git -C "$SOURCE_CHECKOUT" worktree add -q --detach --no-checkout "$run/source" "$source_sha" &&
     git -C "$run/source" read-tree -mu HEAD &&
     printf '%s\n' "$source_sha" > "$run/$pin"
 }
 if [ "<tool-root>" = .claude/skills/repo ]; then
-  REPO_SOURCE_CHECKOUT=$(git -C "<source>" rev-parse --show-toplevel) || exit 1
-  source_sha=$(git -C "$REPO_SOURCE_CHECKOUT" rev-parse --verify 'HEAD^{commit}') || exit 1
-  base=$(git -C "$LAND" rev-parse --verify 'HEAD^{commit}') || exit 1
+  check_update_pins "$LAND" "$base" repo || exit 1
   state_dir=$(git -C "$LAND" rev-parse --absolute-git-dir) || exit 1
   REPO_RUN=$(mktemp -d "$state_dir/update-tools-repo.XXXXXXXX") || exit 1
   APPLY="$REPO_RUN/worktree"
-  version=$(git -C "$REPO_SOURCE_CHECKOUT" show "$source_sha:VERSION") || exit 1
-  echo "Previewing Repo Skills $version ($source_sha) on $base in $REPO_RUN"
-  pin_source "$REPO_SOURCE_CHECKOUT" "$REPO_RUN" repo-source-sha &&
-    git -C "$LAND" worktree add -q --detach --no-checkout "$APPLY" "$base" &&
+  pin_source "$REPO_RUN" repo-source-sha || exit 1
+  version=$(git -C "$REPO_RUN/source" show "$REPORTED_SOURCE_SHA:VERSION") || exit 1
+  echo "Previewing Repo Skills $version ($REPORTED_SOURCE_SHA) on $base in $REPO_RUN"
+  git -C "$LAND" worktree add -q --detach --no-checkout "$APPLY" "$base" &&
     git -C "$APPLY" read-tree -mu HEAD &&
     touch "$REPO_RUN/isolated" || exit 1
   RESYNC=("$APPLY/.claude/skills/repo/scripts/resync-installed.sh" --source "$REPO_RUN/source" --target "$APPLY")
@@ -299,17 +313,15 @@ fi
 # to the existing installation's options (for example --no-codex or --skills=...).
 # Preview that invocation with --dry-run before confirmation.
 if [ "<tool-root>" = .loom ]; then
-  LOOM_SOURCE_CHECKOUT=$(git -C "<source>" rev-parse --show-toplevel) || exit 1
-  source_sha=$(git -C "$LOOM_SOURCE_CHECKOUT" rev-parse --verify 'HEAD^{commit}') || exit 1
-  base=$(git -C "$LAND" rev-parse --verify 'HEAD^{commit}') || exit 1
-  version=$(set -o pipefail; git -C "$LOOM_SOURCE_CHECKOUT" show "$source_sha:package.json" |
-    jq -er '.version | strings | select(length > 0)') || exit 1
+  check_update_pins "$LAND" "$base" loom || exit 1
   # Wired hooks must be executable here. If /tmp is mounted noexec, set
   # TMPDIR to an absolute path on a filesystem that permits execution.
   STAGING_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/update-tools-loom-XXXXXXXX")" \
     || { echo "ERROR: could not reserve a Loom staging directory — stopping before any update." >&2; exit 1; }
-  pin_source "$LOOM_SOURCE_CHECKOUT" "$STAGING_ROOT" loom-source-sha || exit 1
-  echo "Previewing Loom $version ($source_sha) on $base in $STAGING_ROOT"
+  pin_source "$STAGING_ROOT" loom-source-sha || exit 1
+  version=$(set -o pipefail; git -C "$STAGING_ROOT/source" show "$REPORTED_SOURCE_SHA:package.json" |
+    jq -er '.version | strings | select(length > 0)') || exit 1
+  echo "Previewing Loom $version ($REPORTED_SOURCE_SHA) on $base in $STAGING_ROOT"
   APPLY="$STAGING_ROOT/worktree"
   RESYNC+=(--source "$STAGING_ROOT/source" --output "$APPLY" --base "$base")
   MSG="chore(loom): resync installed Loom to v$version"
@@ -446,7 +458,7 @@ if [ -n "${REPO_RUN:-}" ]; then
   if [ -d "$REPO_RUN/worktree" ]; then
     git -C "$LAND" worktree remove "$REPO_RUN/worktree" || exit 1
   fi
-  git -C "$REPO_SOURCE_CHECKOUT" worktree remove "$REPO_RUN/source" || exit 1
+  git -C "$SOURCE_CHECKOUT" worktree remove "$REPO_RUN/source" || exit 1
   rm -f -- "$REPO_RUN/isolated" "$REPO_RUN/repo-source-sha"
   rmdir "$REPO_RUN" || exit 1
 fi
@@ -455,7 +467,7 @@ if [ -n "${PREVIEW_DIR:-}" ]; then
   rmdir "$PREVIEW_DIR" || exit 1
 fi
 if [ -n "${STAGING_ROOT:-}" ] && [ -d "$STAGING_ROOT" ] && [ ! -e "$STAGING_ROOT/worktree" ]; then
-  git -C "$LOOM_SOURCE_CHECKOUT" worktree remove "$STAGING_ROOT/source" || exit 1
+  git -C "$SOURCE_CHECKOUT" worktree remove "$STAGING_ROOT/source" || exit 1
   rm -f -- "$STAGING_ROOT/loom-source-sha"
   rmdir "$STAGING_ROOT" || exit 1
 fi
@@ -572,15 +584,14 @@ it costs one `git diff --name-only` per candidate file:
 
 3. **Ask whether upstream actually changed that file** across the
    installed→HEAD range. `<installed-commit>` is the metadata `commit` field
-   from step 1 (`loom_commit` for Loom's legacy inline shape), and the source
-   clone was already brought to `origin/HEAD` by the `git -C <source> pull
-   --ff-only` at the top of this step:
+   from step 1 (`loom_commit` for Loom's legacy inline shape). Use the
+   selected tool's step 2 commit for the upstream end of the comparison:
 
    ```bash
    source_for_diff="<source>"
-   source_ref=origin/HEAD
-   if [ -n "${REPO_RUN:-}" ]; then source_for_diff="$REPO_RUN/source"; source_ref=HEAD; fi
-   if [ -n "${STAGING_ROOT:-}" ]; then source_for_diff="$STAGING_ROOT/source"; source_ref=HEAD; fi
+   source_ref=$REPORTED_SOURCE_SHA
+   if [ -n "${REPO_RUN:-}" ]; then source_for_diff="$REPO_RUN/source"; fi
+   if [ -n "${STAGING_ROOT:-}" ]; then source_for_diff="$STAGING_ROOT/source"; fi
    git -C "$source_for_diff" diff --name-only "<installed-commit>..$source_ref" -- <source-path>
    ```
 
@@ -672,7 +683,7 @@ available as a middle option the way it is for the other three tools):
 ```bash
 # Destructive — uninstalls the existing Loom payload before writing the new version.
 # Inventory and back up project-owned Loom hooks, scripts, and agent configuration first.
-<source>/install.sh --quick -y --confirm-reinstall <this-repo>
+"$STAGING_ROOT/source/install.sh" --quick -y --confirm-reinstall <this-repo>
 ```
 
 Confirm that separately with the user; do not escalate to it just because a

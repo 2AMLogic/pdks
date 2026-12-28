@@ -2,6 +2,90 @@
 
 Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 4, before applying the update, then finish the remaining landing procedure in step 5. The default landing behavior and explicit confirmation for pushing the `tooling/…` branch stay inline in the command.
 
+Define this function in each shell that runs preview setup, preflight,
+staging or landing.
+Both updaters read their pin lists through the filesystem. Compare those
+bytes with the selected base and check the index at every link and target.
+Check before preview, confirmation, apply and the final destination write.
+
+```bash
+check_update_pins() (
+  cd -P -- "$1" || exit 1
+  local base=$2
+  [ "$(git rev-parse --verify HEAD)" = "$base" ] || { echo "Pin preview base moved" >&2; exit 1; }
+  case "$3" in
+    loom) set -- .loom/resync-ignore ;;
+    repo) set -- .repo/resync-ignore .claude/skills/repo/resync-ignore ;;
+    *) echo "Unknown pin policy: $3" >&2; exit 1 ;;
+  esac
+  python3 - "$base" "$@" <<'PY'
+from collections import deque
+from pathlib import Path
+import os
+import stat
+import subprocess
+import sys
+
+
+def git(*args, data=None):
+    return subprocess.check_output(["git", "--literal-pathspecs", *args], input=data)
+
+
+def check_pin(base, pin):
+    # Follow relative links component by component, including links in parent
+    # directories. Only in-tree paths can be reproduced in a private checkout.
+    pending = deque(Path(pin).parts)
+    path = Path(".")
+    links = []
+    while pending:
+        part = pending.popleft()
+        if part == "..":
+            if path == Path("."):
+                raise ValueError("link leaves the repository")
+            path = path.parent
+            continue
+        path /= part
+        if path.is_symlink():
+            target = Path(os.readlink(path))
+            if target.is_absolute() or len(links) >= 40:
+                raise ValueError(f"unverifiable link at {path}")
+            links.append(path)
+            pending.extendleft(reversed(target.parts))
+            path = path.parent
+
+    changes = git("status", "--porcelain=v1", "--ignored", "-uall", "--", *links, path)
+    if changes:
+        raise ValueError(os.fsdecode(changes.rstrip()))
+    # Git follows the base tree's own links. A dangling, escaping or cyclic
+    # base link has a distinct response and cannot pass as an absent pin.
+    name = os.fsencode(f"{base}:{pin}")
+    entry = git("cat-file", "--batch-check=%(objecttype) %(objectname)", "--follow-symlinks",
+                data=name + b"\n").rstrip(b"\n")
+    policy = Path(pin)
+    try:
+        mode = policy.stat().st_mode
+    except FileNotFoundError:
+        if entry == name + b" missing" and not policy.is_symlink():
+            return
+    else:
+        if stat.S_ISREG(mode) and entry.startswith(b"blob "):
+            # Both updaters trim line-end whitespace. Git may check out LF
+            # pin lists with CRLF, especially on a shared policy target.
+            committed = git("cat-file", "blob", entry.split()[1])
+            if policy.read_bytes().replace(b"\r\n", b"\n") == committed.replace(b"\r\n", b"\n"):
+                return
+    raise ValueError(f"{path} differs from the preview base or cannot be verified")
+
+
+for pin in sys.argv[2:]:
+    try:
+        check_pin(sys.argv[1], pin)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot verify {pin}: {error}")
+PY
+)
+```
+
 1. **Check for overlapping local work before applying.** Run this block after
    preview and again immediately before apply, including
    `--no-commit`. Use `UPDATE_CONFIRMED=0` on the first pass and set it
@@ -10,8 +94,8 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    write plan, set `UPDATE_PATHS` to its repository-relative destinations,
    including receipts, creations and retirements.
 
-   - **Loom reads pins from the committed base.** Reconcile any local change
-     to `.loom/resync-ignore` and rerun the preview before confirming it.
+   - **Loom and Repo Skills read pins from the committed base.** Reconcile
+     changes to a pin list or its linked inputs and repeat the preview.
    - **Hidden paths stop the update.** `assume-unchanged`, `skip-worktree` and
      sparse checkouts hide local work from `git status`.
    - **A full installer has no write plan**, so it never writes `$LAND`. This
@@ -47,13 +131,13 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      [ -z "$status" ] || stop_apply "Pinned source has local changes in $run"
    }
    check_visible_index "$LAND"
-   if [ -n "${REPO_RUN:-}" ]; then check_pinned_source "$REPO_RUN" repo-source-sha; fi
-   if [ -n "${STAGING_ROOT:-}" ]; then
+   if [ -n "${REPO_RUN:-}" ]; then
+     check_pinned_source "$REPO_RUN" repo-source-sha
+     check_update_pins "$LAND" "$base" repo && check_update_pins "$APPLY" "$base" repo \
+       || stop_apply "Resolve the Repo Skills pin policy"
+   elif [ -n "${STAGING_ROOT:-}" ]; then
      check_pinned_source "$STAGING_ROOT" loom-source-sha
-     # The isolated Loom checkout reads the pins in the committed base.
-     pins=$(git -C "$LAND" status --porcelain=v1 --ignored -uall -- .loom/resync-ignore) \
-       || stop_apply "Could not inspect the destination's Loom pins"
-     [ -z "$pins" ] || stop_apply "Resolve local pin changes before updating Loom: $pins"
+     check_update_pins "$LAND" "$base" loom || stop_apply "Resolve the Loom pin policy"
    fi
    if [ "$LAND_SHAPE" != uncommitted ]; then
      git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
@@ -71,8 +155,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      fi
      if [ -n "${REPO_RUN:-}" ]; then
        isolate=1
-       intended=(.repo/resync-ignore .claude/skills/repo/resync-ignore
-                 .claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
+       intended=(.claude/skills/repo/install-metadata.json .agents/skills/repo/install-metadata.json)
        preview=
        if [ "${#RESYNC[@]}" -gt 0 ]; then
          preview=$(cat "${PREVIEW_DIR:?Missing confirmed preview}/dryrun.txt") || stop_apply "Could not read the Repo Skills preview"
@@ -241,6 +324,11 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    if [ -n "$loom_staged" ] || [ -n "$REPO_RUN" ]; then
      tree=$(git -C "$APPLY" write-tree) && base=$(git -C "$APPLY" rev-parse --verify HEAD) \
        || stop_landing "Could not read the candidate tree and base"
+     # The updater reads the policy in this checkout. A checkout hook or
+     # filter can change a linked target even when the destination is clean.
+     pin_tool=repo
+     if [ -n "$loom_staged" ]; then pin_tool=loom; fi
+     check_update_pins "$APPLY" "$base" "$pin_tool" || stop_landing "Inspect the apply checkout's pin policy"
      # Worktree removal also deletes ignored files. Check the actual output
      # before disposing of it, including one-time changes a rerun may skip.
      if [ -n "$loom_staged" ]; then
@@ -308,7 +396,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        || stop_landing "The fresh Loom candidate at $verify differs from the confirmed release"
      rm -rf -- "$verify" || stop_landing "Could not remove the verification checkout at $verify"
    elif [ -n "${REPO_RUN:-}" ]; then
-     source_sha=$(cat "$REPO_RUN/repo-source-sha") && version=$(git -C "$REPO_RUN/source" show "$source_sha:VERSION") \
+     source_sha=$(cat "$REPO_RUN/repo-source-sha") &&
+       [ "$(git -C "$REPO_RUN/source" rev-parse HEAD)" = "$source_sha" ] &&
+       version=$(git -C "$REPO_RUN/source" show "$source_sha:VERSION") \
        || stop_landing "Could not read the pinned release"
      # Read the receipts and run the installed updater from the exact tree to
      # be reviewed. A clean filter, ignore rule or symlink can change which
@@ -346,10 +436,9 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
        [ -n "$path" ] || stop_landing "Could not list updated paths"
        changed+=("$path")
      done < <(git -C "$APPLY" diff --name-only --no-renames -z "$base" "$tree" || printf '\0')
-     check_paths=("${changed[@]}")
-     if [ -n "$loom_staged" ]; then check_paths+=(.loom/resync-ignore); fi
-     if [ "${#check_paths[@]}" -gt 0 ]; then
-       local_status=$(git -C "$LAND" --literal-pathspecs status --porcelain --ignored -uall -- "${check_paths[@]}") &&
+     check_update_pins "$LAND" "$base" "$pin_tool" || stop_landing "Resolve the destination pin policy"
+     if [ "${#changed[@]}" -gt 0 ]; then
+       local_status=$(git -C "$LAND" --literal-pathspecs status --porcelain --ignored -uall -- "${changed[@]}") &&
          [ -z "$local_status" ] || stop_landing "Local changes overlap the update: $local_status"
      fi
      if [ "$LAND_SHAPE" = uncommitted ]; then
@@ -553,6 +642,11 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      (cd -- "$review_dir" && printf '%s %s %s %s %s\n' "$dest" "$base" "$tree" "$slot" "$commit" > update-tools-review.next &&
        mv -- update-tools-review.next update-tools-review.txt) || stop_landing "Could not record the verified candidate"
      check_destination
+     if [ -f "$review_dir/loom-source-sha" ]; then
+       check_update_pins "$LAND" "$base" loom || stop_landing "Resolve the destination pin policy"
+     elif [ -f "$review_dir/repo-source-sha" ]; then
+       check_update_pins "$LAND" "$base" repo || stop_landing "Resolve the destination pin policy"
+     fi
      git -C "$LAND" merge --ff-only --no-autostash --no-overwrite-ignore "$commit" \
        || stop_landing "Could not fast-forward $branch to the verified candidate $commit"
      [ "$(git -C "$LAND" rev-parse --verify "$dest")" = "$commit" ] || stop_landing "The destination no longer points to $commit"

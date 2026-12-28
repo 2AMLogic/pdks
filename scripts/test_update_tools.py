@@ -14,6 +14,8 @@ GUIDES = [
     for runtime in (".claude", ".agents")
 ]
 LANDING_GUIDES = [guide.with_name("update-tools-landing.md") for guide in GUIDES]
+VERSION_GUIDES = [guide.with_name("update-tools-versions.md") for guide in GUIDES]
+PIN_CHECK = "check_update_pins() ("
 PREFLIGHT = 'git -C "$LAND" diff --cached --quiet'
 STAGE = "Missing or ambiguous Loom staging recipe"
 REVIEW = "diff --stat"
@@ -49,13 +51,14 @@ class UpdateToolsTest(unittest.TestCase):
     def test_runtime_guides_match(self):
         self.assertEqual(GUIDES[0].read_bytes(), GUIDES[1].read_bytes())
         self.assertEqual(LANDING_GUIDES[0].read_bytes(), LANDING_GUIDES[1].read_bytes())
+        self.assertEqual(VERSION_GUIDES[0].read_bytes(), VERSION_GUIDES[1].read_bytes())
 
     def test_backported_guides_are_pinned(self):
         pins = {
             line.partition("#")[0].strip()
             for line in (ROOT / ".repo/resync-ignore").read_text().splitlines()
         }
-        for guide in GUIDES + LANDING_GUIDES + COMMANDS:
+        for guide in GUIDES + LANDING_GUIDES + VERSION_GUIDES + COMMANDS:
             with self.subTest(guide=guide):
                 self.assertIn(guide.relative_to(ROOT).as_posix(), pins)
 
@@ -207,6 +210,7 @@ if [[ "${1:-}" = --dry-run ]]; then
   fi
   for file in "$source"/defaults/docs/*; do
     rel="docs/${file##*/}"
+    if grep -Fxq -- "$rel" .loom/resync-ignore 2>/dev/null; then continue; fi
     if ! cmp -s "$file" ".loom/$rel"; then
       if [[ -e ".loom/$rel" ]]; then echo "  would update $rel"; else echo "  would create $rel"; fi
       drift=2
@@ -216,7 +220,10 @@ if [[ "${1:-}" = --dry-run ]]; then
 fi
 if [[ "$out" != "$PWD" ]]; then git worktree add --detach -q "$out" "$base"; fi
 hook_paths=$(git -C "$out" diff --name-only)
-for file in "$source"/defaults/docs/*; do cp "$file" "$out/.loom/docs/"; done
+for file in "$source"/defaults/docs/*; do
+  if grep -Fxq -- "docs/${file##*/}" "$out/.loom/resync-ignore" 2>/dev/null; then continue; fi
+  cp "$file" "$out/.loom/docs/"
+done
 if [[ -f "$source/generate-attributes" && ! -f "$out/.gitattributes" ]]; then
   echo '.loom/install-metadata.json merge=ours' > "$out/.gitattributes"
 fi
@@ -255,7 +262,7 @@ fi
         self.git(self.land, "worktree", "add", "-q", "--detach", str(self.stage), "HEAD")
 
     def run_landing(self, guide, marker, shape="tooling", direct=False, **git_overrides):
-        block = recipe(marker, guide).replace("/tmp/", f"{self.root}/")
+        block = (recipe(PIN_CHECK, guide) + "\n" + recipe(marker, guide)).replace("/tmp/", f"{self.root}/")
         setup = """LAND=$1 APPLY=$2 LAND_SHAPE=$3
 DEFAULT=main CUR=feature BRANCH=tooling PROTECTION_SOURCE=fixture MSG="update tools"
 UPDATE_CONFIRMED=${UPDATE_CONFIRMED:-1}
@@ -917,7 +924,8 @@ mv "$STAGING_ROOT/recipe" "$STAGING_ROOT/resync-apply.log"
         self.git(self.source, "config", "user.email", "test@example.org")
         for version in ("1.0", "2.0"):
             (self.source / "VERSION").write_text(version + "\n")
-            self.git(self.source, "add", "VERSION")
+            (self.source / "payload.md").write_text(version + "\n")
+            self.git(self.source, "add", "VERSION", "payload.md")
             self.git(self.source, "commit", "-qm", "release " + version)
             self.git(self.source, "tag", "v" + version)
         self.git(self.source, "switch", "-q", "--detach", "v1.0")
@@ -936,15 +944,17 @@ stamp=$(git -C "$source_dir" rev-parse --short HEAD)
 if [[ "${5:-}" = --dry-run ]]; then
   drift=0
   for path in CLAUDE.md payload.md; do
-    if ! cmp -s "$source_dir/VERSION" "$path"; then echo "  would sync $path"; drift=2; fi
+    input=VERSION
+    if [[ "$path" = payload.md ]]; then input=payload.md; fi
+    if ! cmp -s "$source_dir/$input" "$path"; then echo "  would sync $path"; drift=2; fi
   done
   if [[ -e retired ]]; then echo '  would drop retired/  (retired)'; drift=2; fi
   if [[ "$version" = 2.0 && ! -f extra ]]; then echo '  would add extra'; drift=2; fi
   exit "$drift"
 fi
 cat "$source_dir/VERSION" > CLAUDE.md
-cp "$source_dir/VERSION" payload.md
-if ! grep -Fxq keep.md .repo/resync-ignore; then cp "$source_dir/VERSION" keep.md; fi
+cp "$source_dir/payload.md" payload.md
+if ! grep -Fxq keep.md .repo/resync-ignore .claude/skills/repo/resync-ignore 2>/dev/null; then cp "$source_dir/VERSION" keep.md; fi
 [[ "$version" != 2.0 ]] || cp "$source_dir/VERSION" extra
 rm -f retired/note
 for receipt in .{claude,agents}/skills/repo/install-metadata.json; do
@@ -971,13 +981,28 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
         self.git(self.land, "commit", "-qm", "installed release")
         self.base = self.git(self.land, "rev-parse", "HEAD").strip()
 
+    def source_remote(self, source, default):
+        """Publish the selected commit as the remote's default branch."""
+        remote = self.root / (source.name + "-upstream.git")
+        self.git(source, "init", "--bare", "--quiet", "-b", "main", str(remote))
+        if "origin" in self.git(source, "remote").splitlines():
+            self.git(source, "remote", "set-url", "origin", str(remote))
+        else:
+            self.git(source, "remote", "add", "origin", str(remote))
+        self.git(source, "push", "-q", "origin", f"{default}:refs/heads/main")
+        self.git(source, "remote", "set-head", "origin", "main")
+
     def tool_update(self, tool_root, source, *, shape="default", runtime=0,
-                    before_apply_check="", after_confirmation="", after_apply="", skip=False):
+                    after_report="", before_apply_check="", after_confirmation="", after_apply="", skip=False):
         update, landing = GUIDES[runtime], LANDING_GUIDES[runtime]
+        if not (self.root / (source.name + "-upstream.git")).exists():
+            self.source_remote(source, "HEAD")
+        report = recipe("refs/remotes/origin/HEAD^{commit}", VERSION_GUIDES[runtime]).replace("<source>", "$SOURCE")
         setup = recipe("STAGING_ROOT=", update).replace("<tool-root>", tool_root).replace("<source>", "$SOURCE")
-        cleanup = recipe('git -C "$REPO_SOURCE_CHECKOUT" worktree remove', update)
+        cleanup = recipe('worktree remove "$REPO_RUN/source"', update)
         blocks = [
-            "set -eu", 'LAND=$PWD CUR=feature DEFAULT=main MSG="update tool"', setup,
+            "set -eu", 'LAND=$PWD CUR=feature DEFAULT=main MSG="update tool"', report, after_report,
+            recipe(PIN_CHECK, landing), setup,
             recipe('> "$PREVIEW_DIR/would-update.txt"', update), recipe(PREFLIGHT, landing),
         ]
         if not skip:
@@ -997,6 +1022,166 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
 
     def loom_update(self, **options):
         return self.tool_update(".loom", self.loom_source, **options)
+
+    def check_same_version_branches(self, source, source_file, installed_file, receipts, update):
+        reported = self.git(source, "rev-parse", "HEAD").strip()
+        expected = (source / source_file).read_bytes()
+        self.source_remote(source, reported)
+        self.git(source, "switch", "-qc", "maintenance")
+        (source / source_file).write_text("maintenance branch payload\n")
+        self.git(source, "commit", "-qam", "maintenance payload at the same version")
+        self.git(source, "push", "-qu", "origin", "maintenance")
+        self.assertEqual(self.git(source, "status", "--porcelain"), "")
+        # The default remote ref also moves after step 2. Only the commit
+        # captured for the report still identifies the selected payload.
+        result = update(after_report='git -C "$SOURCE" push -q origin HEAD:main')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "show", f"HEAD:{installed_file}").encode(), expected)
+        for receipt, key in receipts:
+            stamp = json.loads(self.git(self.land, "show", f"HEAD:{receipt}"))[key]
+            self.assertEqual(self.git(source, "rev-parse", stamp).strip(), reported)
+        self.assertIn(f"({reported})", result.stdout)
+        self.assertEqual(self.git(source, "branch", "--show-current").strip(), "maintenance")
+
+    def test_loom_lands_the_reported_commit_from_a_clean_maintenance_branch(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "default branch payload\n"})
+        self.check_same_version_branches(
+            self.loom_source, "defaults/docs/ci-principles.md", ".loom/docs/ci-principles.md",
+            [(self.loom_receipt, "loom_commit")], self.loom_update,
+        )
+
+    def test_repo_lands_the_reported_commit_from_a_clean_maintenance_branch(self):
+        self.prepare_repo_resync()
+        self.check_same_version_branches(
+            self.source, "payload.md", "payload.md", [(path, "commit") for path in self.receipts],
+            self.repo_update,
+        )
+
+    def link_pins(self, pin, contents):
+        pins = self.land / pin
+        pins.unlink(missing_ok=True)
+        directory = self.land / "config"
+        directory.mkdir(exist_ok=True)
+        target = directory / "project pins"
+        target.write_bytes(contents)
+        (directory / "active").symlink_to(target.name)
+        pins.symlink_to(os.path.relpath(directory / "active", pins.parent))
+        self.git(self.land, "add", "-A")
+        self.git(self.land, "commit", "-qm", "shared pin policy")
+        return target
+
+    def check_linked_pin_edit(self, pin, entry, installed, receipts, update):
+        target = self.link_pins(pin, b"# project pins\n")
+        original = {path: (self.land / path).read_bytes() for path in [installed, *receipts]}
+        base = self.git(self.land, "rev-parse", "HEAD")
+        index = self.git(self.land, "write-tree")
+        target.write_text(entry + "\n")
+        # A new pin is visible only through the tracked target, before preview.
+        for skip in (True, False):
+            with self.subTest(skip=skip):
+                result = update(shape="uncommitted", skip=skip)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(pin, result.stderr)
+                self.assertIn("project pins", result.stderr)
+                for path, contents in original.items():
+                    self.assertEqual((self.land / path).read_bytes(), contents, path)
+                self.assertEqual(self.git(self.land, "rev-parse", "HEAD"), base)
+                self.assertEqual(self.git(self.land, "write-tree"), index)
+        # With the same bytes committed, the isolated updater can honor the pin.
+        self.git(self.land, "commit", "-qam", "pin project file")
+        result = update(runtime=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.land / installed).read_bytes(), original[installed])
+        for receipt in receipts:
+            self.assertNotEqual((self.land / receipt).read_bytes(), original[receipt])
+
+    def test_loom_honors_the_effective_symlinked_pins(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "new release\n"})
+        self.check_linked_pin_edit(
+            ".loom/resync-ignore", "docs/ci-principles.md", ".loom/docs/ci-principles.md",
+            [self.loom_receipt], self.loom_update,
+        )
+
+    def test_repo_honors_the_effective_symlinked_pins(self):
+        self.prepare_repo_resync()
+        self.check_linked_pin_edit(".repo/resync-ignore", "keep.md", "keep.md", self.receipts, self.repo_update)
+
+    def test_pin_edits_after_preview_stop_transfer_and_fast_forward(self):
+        self.prepare_repo_resync()
+        (self.land / ".repo/resync-ignore").write_text("")
+        target = self.link_pins(".claude/skills/repo/resync-ignore", b"# legacy pins\n")
+        base = self.git(self.land, "rev-parse", "HEAD")
+        receipt = (self.land / self.receipts[0]).read_bytes()
+        for timing in ("before_apply_check", "after_apply", "commit_hook"):
+            with self.subTest(timing=timing):
+                edit = 'echo keep.md > "$LAND/config/project pins"'
+                if timing == "commit_hook":
+                    hook = self.hooks / "post-commit"
+                    hook.write_text(f'#!/bin/sh\necho keep.md > "{target}"\n')
+                    hook.chmod(0o755)
+                    options = {"shape": "default"}
+                else:
+                    options = {"shape": "uncommitted", timing: edit}
+                result = self.repo_update(**options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(".claude/skills/repo/resync-ignore", result.stderr)
+                self.assertEqual(target.read_bytes(), b"keep.md\n")
+                self.assertEqual((self.land / "keep.md").read_bytes(), b"consumer patch\n")
+                self.assertEqual((self.land / self.receipts[0]).read_bytes(), receipt)
+                self.assertEqual(self.git(self.land, "rev-parse", "HEAD"), base)
+                target.write_bytes(b"# legacy pins\n")
+
+    def test_loom_checks_the_pins_read_in_the_apply_checkout(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        target = self.link_pins(".loom/resync-ignore", b"docs/ci-principles.md\n")
+        base = self.git(self.land, "rev-parse", "HEAD")
+        hook = self.hooks / "post-checkout"
+        hook.write_text('#!/bin/sh\n: > "config/project pins"\n')
+        hook.chmod(0o755)
+        result = self.loom_update()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".loom/resync-ignore", result.stderr)
+        self.assertEqual(target.read_bytes(), b"docs/ci-principles.md\n")
+        self.assertEqual((self.docs / "ci-principles.md").read_bytes(), b"installed\n")
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD"), base)
+
+    def test_pin_target_bytes_are_verified_even_when_git_reports_clean(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        target = self.link_pins(".loom/resync-ignore", b"# project pins\n")
+        info = self.land / ".git/info"
+        info.mkdir(exist_ok=True)
+        (info / "attributes").write_text('config/** text eol=crlf filter=pincomments\n')
+        self.git(self.land, "config", "filter.pincomments.clean", "sed -n '/^#/p'")
+        index = self.git(self.land, "write-tree")
+        target.write_bytes(b"# project pins\r\n")
+        self.git(self.land, "add", "--", str(target))
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        current = self.loom_update(shape="uncommitted", skip=True)
+        self.assertEqual(current.returncode, 0, current.stderr)
+        target.write_bytes(b"# project pins\r\ndocs/ci-principles.md\r\n")
+        self.git(self.land, "add", "--", str(target))
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.land, "write-tree"), index)
+        changed = self.loom_update(shape="uncommitted")
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn(".loom/resync-ignore", changed.stderr)
+        self.assertEqual((self.docs / "ci-principles.md").read_bytes(), b"installed\n")
+
+    def test_unverifiable_pin_links_stop_before_confirmation(self):
+        self.loom_release("0.20.197", {"ci-principles.md": "updated\n"})
+        pin = self.land / ".loom/resync-ignore"
+        outside = self.root / "outside"
+        outside.write_text("docs/ci-principles.md\n")
+        for target in ("../../outside", "../missing", "resync-ignore"):
+            with self.subTest(target=target):
+                pin.unlink(missing_ok=True)
+                pin.symlink_to(target)
+                self.git(self.land, "add", "--", ".loom/resync-ignore")
+                self.git(self.land, "commit", "-qm", "unverifiable pin policy")
+                result = self.loom_update(shape="uncommitted", skip=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(".loom/resync-ignore", result.stderr)
+                self.assertEqual((self.docs / "ci-principles.md").read_text(), "installed\n")
 
     def test_source_move_cannot_change_confirmed_release_or_omit_symlink_target(self):
         self.prepare_repo_resync()
@@ -1040,16 +1225,19 @@ printf '%s\\n' "$source_dir" > .claude/skills/repo/.install-local.json
                 with self.subTest(path=path, shape=shape):
                     result = self.repo_update(shape=shape, runtime=runtime)
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("Local change overlaps the update at " + path, result.stderr)
+                    diagnostic = "Cannot verify " if path == ".repo/resync-ignore" else "Local change overlaps the update at "
+                    self.assertIn(diagnostic + path, result.stderr)
                     self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
                     self.assertEqual(local.read_text(), "1.0\n")
                     self.assertEqual(self.git(self.land, "diff", "--cached", "--name-only"), "")
             local.write_bytes(previous)
 
-    def test_pin_edit_after_confirmation_preserves_the_committed_policy(self):
+    def test_repo_rechecks_pins_before_landing(self):
         self.prepare_repo_resync()
         result = self.repo_update(after_confirmation=': > "$LAND/.repo/resync-ignore"')
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".repo/resync-ignore", result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
         self.assertEqual(self.git(self.land, "show", "HEAD:keep.md"), "consumer patch\n")
         self.assertEqual(self.git(self.land, "show", "HEAD:.repo/resync-ignore"), "keep.md\n")
         self.assertEqual((self.land / ".repo/resync-ignore").read_text(), "")

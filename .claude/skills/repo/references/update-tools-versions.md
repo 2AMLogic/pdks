@@ -1,6 +1,6 @@
 # `/repo:update-tools` Reference — Version lookup (step 2)
 
-Moved verbatim from `commands/repo/update-tools.md` (step 2). Read this before running step 2 of the command.
+Companion to `commands/repo/update-tools.md` (step 2). Read this before running step 2 of the command.
 
 **Dev-mode tools (step 1) skip this comparison entirely** — do not run the
 stamped-version-vs-latest check below for them. Instead, check only whether
@@ -18,15 +18,23 @@ A non-zero count is reported in step 3 as the *source clone* being behind
 *install* being STALE, and never as grounds to offer step 4's update flow.
 
 For each remaining non-dev tool, prefer the local source clone recorded in the
-metadata:
+metadata. Capture the full commit once after fetching. Keep it with this
+tool's report row and restore that row's `REPORTED_SOURCE_SHA` when selecting
+the tool in step 4. A version string can describe several different commits.
 
 ```bash
-git -C <source> fetch origin --quiet
-git -C <source> log --oneline HEAD..origin/HEAD | wc -l    # source clone itself behind?
-# Version at origin: VERSION file, package.json, or pyproject.toml on origin/HEAD
-git -C <source> show origin/HEAD:VERSION 2>/dev/null
-# How far the INSTALLED commit is behind the source's origin/HEAD
-git -C <source> log --oneline <installed-commit>..origin/HEAD | wc -l
+git -C "<source>" fetch origin --quiet || exit 1
+REPORTED_SOURCE_SHA=$(git -C "<source>" rev-parse --verify 'refs/remotes/origin/HEAD^{commit}') || exit 1
+```
+
+Use this commit for the version file, commit counts and changelog.
+
+```bash
+git -C "<source>" rev-list --count "HEAD..$REPORTED_SOURCE_SHA"
+# Use VERSION, package.json or pyproject.toml from the reported commit.
+git -C "<source>" show "$REPORTED_SOURCE_SHA:VERSION"
+# When the installed commit resolves:
+git -C "<source>" rev-list --count "<installed-commit>..$REPORTED_SOURCE_SHA"
 ```
 
 **Verify the slug the remote gives you before using it — a repo move leaves
@@ -63,7 +71,7 @@ into step 3:
 
 1. **Version drift** — the metadata's installed `version` vs the VERSION at
    `origin/HEAD` (the comparison already shown above).
-2. **Commit drift** — `git -C <source> log --oneline <installed-commit>..origin/HEAD | wc -l`,
+2. **Commit drift** — `git -C "<source>" rev-list --count "<installed-commit>..$REPORTED_SOURCE_SHA"`,
    where `<installed-commit>` is the metadata's `commit` field. That field is
    tracked, per-tool, install-time metadata required by the [contract][contract]
    (**C5**), so it is already available from step 1 — no new metadata is needed.
@@ -119,20 +127,26 @@ comparison would confidently report a version dozens of releases stale as
    stopping at the first that resolves:
 
    ```bash
-   gh api repos/<owner>/<repo>/contents/VERSION --jq .content 2>/dev/null | base64 -d
-   # or, if VERSION doesn't exist in that repo:
-   gh api repos/<owner>/<repo>/contents/package.json --jq .content 2>/dev/null | base64 -d
-   gh api repos/<owner>/<repo>/contents/pyproject.toml --jq .content 2>/dev/null | base64 -d
+   REPORTED_SOURCE_SHA=$(gh api "repos/<owner>/<repo>/commits/HEAD" --jq .sha) || exit 1
+   # Read each candidate file at the same revision, including across API calls.
+   (set -o pipefail; gh api "repos/<owner>/<repo>/contents/VERSION?ref=$REPORTED_SOURCE_SHA" --jq .content | base64 -d)
+   # For package.json or pyproject.toml, use the same ?ref= query.
    ```
 
 2. **Last resort, only if none of those files exist: tags or the latest
-   release** — `gh api repos/<owner>/<repo>/tags --jq '.[0].name'` or the
-   latest release. Tags are **not authoritative** on this path: if the tag is
+   release** — read the tag name and its commit together with
+   `gh api "repos/<owner>/<repo>/tags" --jq '.[0] | [.name, .commit.sha] | @tsv'`.
+   For a release, resolve its tag to a commit. Save the tag commit as this
+   row's `REPORTED_SOURCE_SHA`. Tags are **not authoritative** on this path: if the tag is
    *older* than the tool's installed version, that means the tag lags, not
    that the install is ahead. Report that case as `UNKNOWN` — never `STALE` —
    since a naive string/semver comparison against a lagging tag would falsely
    flag an up-to-date install as behind.
 3. **If neither works**, mark the tool UNKNOWN rather than guessing.
+
+Previewing Loom or Repo Skills requires a local checkout containing the
+reported commit. If the SHA could not be determined, repeat the version
+lookup once the source is available.
 
 **Commit drift stays unknown on this path.** There is no local source clone to
 diff against `<installed-commit>`, so this fallback only ever produces the
