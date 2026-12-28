@@ -7,7 +7,7 @@ on demand, and verified across **1,667 cited device, corner, mismatch, noise
 and interconnect checks** (plus 35 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,635-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,667-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
