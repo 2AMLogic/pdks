@@ -292,8 +292,10 @@ if [ "$LAND_SHAPE" = "tooling" ] && [ "<tool-root>" = .loom ]; then
   # run's pending staging worktree. mktemp -d reserves a unique directory
   # and leaves <dir> itself absent for --output; step 5 removes the parent
   # together with the worktree.
-  STAGING_ROOT="$(mktemp -d /tmp/update-tools-loom-XXXXXXXX)" \
-    || { echo "ERROR: could not reserve a Loom staging directory under /tmp — stopping before any update." >&2; exit 1; }
+  # Wired hooks must be executable here. If /tmp is mounted noexec, set
+  # TMPDIR to an absolute path on a filesystem that permits execution.
+  STAGING_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/update-tools-loom-XXXXXXXX")" \
+    || { echo "ERROR: could not reserve a Loom staging directory — stopping before any update." >&2; exit 1; }
   APPLY="$STAGING_ROOT/worktree"
   RESYNC+=("--output" "$APPLY")
 fi
@@ -325,19 +327,21 @@ hand-copy files.
 
 ```bash
 if [ "$APPLY" != "$LAND" ]; then
-  # Loom's staged apply (repo#1614): its exit status decides whether step 5
-  # may stage anything. 0 applied — 75 too: the sync succeeded and only a
-  # non-essential check did not run, which the script names. 3 means the
-  # local-divergence protection held files back; 1 is an error or a refusal.
-  # Either stops the run here, before anything is staged, and the staging
-  # worktree stays where it is for inspection.
-  rc=0; "${RESYNC[@]}" || rc=$?
-  case "$rc" in
-    0|75) ;;
-    *)
-      echo "ERROR: the staged resync exited $rc — the update is incomplete, so nothing will be staged or landed. Review its output above and the staging worktree at $APPLY, which is left in place. If the error says the --output directory already exists, that checkout is another run's: leave it intact and start a fresh invocation." >&2
-      exit 1 ;;
-  esac
+  # Loom uses 75 for a failed label check, broken guards, or both. Capture
+  # the uncolored summary from this run and verify the staged hooks directly.
+  rc=0; output=$("${RESYNC[@]}" 2>&1) || rc=$?
+  printf '%s\n' "$output"
+  summary=${output##*$'\n'}
+  if [ "$rc" = 75 ] &&
+     [[ "$summary" == '[resync] '*'. [label check FAILED TO RUN -- labels unverified]' ]] &&
+     [[ "$output" != *'BROKEN GUARD INSTALL'* ]] &&
+     "$APPLY/.loom/scripts/check-guards-installed.sh" --root "$APPLY" --quiet; then
+    rc=0
+  fi
+  if [ "$rc" != 0 ]; then
+    echo "ERROR: the staged resync exited $rc — stopping before staging or commit. Review the output above and the worktree at $APPLY, which is left in place. If --output already existed, leave the other run's checkout intact and start a fresh invocation." >&2
+    exit 1
+  fi
 else
   "${RESYNC[@]}"              # apply after the confirmation and snapshot gates
 fi
@@ -428,11 +432,15 @@ checkout that will be committed.
   that may still hold an uncommitted update: **leave it intact, report it, and
   start a fresh invocation**, which binds a fresh path. Never force-remove a
   staging worktree this run did not create.
-  **The apply's exit status is a gate** (the apply block above): only `0`
-  proceeds to step 5 — and `75`, where the sync succeeded and one non-essential
-  check did not run. `3` means the local-divergence protection held files
-  back and `1` an error or a refusal; the run stops on either before anything
-  is staged, and the staging worktree stays at `$APPLY`. On `3`, show the
+  **The apply's exit status is a gate** (the apply block above). Exit `0`
+  proceeds to step 5. Exit `75` requires both a final summary naming only the
+  failed forge label check and a successful guard check in `$APPLY`. A broken
+  guard, a missing checker or an unknown reason for `75` stops the run before
+  staging or commit. Keep `$APPLY` for inspection. If the filesystem prevents
+  hooks from running, set `TMPDIR` to an absolute path on an executable
+  filesystem and start a fresh invocation. Exit `1` reports an error or a
+  refusal and `3` means the local-divergence protection held files back.
+  Both stop the run and preserve the staging worktree. On `3`, show the
   `blocked` lines and let the operator choose: land the partial update by hand
   from `$APPLY` (stage the paths the resync reported `updated` or `created`,
   commit with `$MSG`, fast-forward `$LAND` as the tooling block does), or —
@@ -492,25 +500,40 @@ across the board:**
 
 #### Between the dry-run and the apply: flag repo-local modifications
 
-**A `would update` path that upstream never touched is a repo-local
-modification about to be destroyed — diff the dry-run against upstream before
-applying.** A resync rewrites managed files wholesale, so any repo-local patch
-to one of them is silently reverted. That has already eaten the same
-`.loom/roles/guide.md` patch three times in this repo, and the third time the
-only thing that caught it was a session memory note — nothing in this flow
-(repo#405). The signal was in the dry-run output every time, and reading it
-costs one `git diff --name-only` per candidate file:
+**A path the dry-run would overwrite — `would update <rel>` (Loom) or
+`would sync <path>` (Repo Skills) — that upstream never touched is a
+repo-local modification about to be destroyed — diff the dry-run against
+upstream before applying.** A resync rewrites managed files wholesale, so any
+repo-local patch to one of them is silently reverted. That has already eaten
+the same `.loom/roles/guide.md` patch three times in this repo, and the third
+time the only thing that caught it was a session memory note — nothing in this
+flow (repo#405). The signal was in the dry-run output every time, and reading
+it costs one `git diff --name-only` per candidate file:
 
-1. **Capture the dry-run's `would update` set.** Exit `2` means drift was
-   found; the preview lines have the shape `  would update <rel>` (alongside
-   `would create` and `would remove`). Only `would update` can destroy local
-   content — a `would create` has nothing to overwrite yet. Run the same
-   `$RESYNC` the preview ran — on the `tooling` shape that is Loom's staged
-   form, without which its dry-run refuses — and read the dry-run's own exit
-   status before filtering: in a pipeline it is `sed`'s `0` that survives, so
-   a refused or failed dry-run reads as an **empty** flagged set, i.e. "no
-   local modifications" (repo#1611). Anything but `0` (in sync) or `2` (drift)
-   is no answer at all: report it and stop.
+1. **Capture the dry-run's overwrite set.** Exit `2` means drift was found,
+   and each tool spells its per-file records its own way (repo#1619):
+
+   | record | Loom | Repo Skills |
+   |---|---|---|
+   | overwrite | `would update <rel>` | `would sync <path>` |
+   | new file | `would create <rel>` | `would add <path>` |
+   | retirement | `would remove <rel>` | `would drop <path>` |
+
+   Only an overwrite can destroy local content — a new file has nothing to
+   overwrite yet, and a retirement is the blind spot named below. A record may
+   carry a parenthesised detail after the path (`would sync <path>  (execute
+   bit missing)`); the path is the record's first whitespace-delimited field.
+   The pointer blocks' version-token restamp (`would sync CLAUDE.md` or
+   `AGENTS.md`) is dropped rather than captured: it rewrites one token inside
+   the REPO-SKILLS marker block and preserves everything else in the file, and
+   it has no source file for step 2 to map, so step 3 would read an ordinary
+   version bump as a local modification. Run the same `$RESYNC` the preview
+   ran — on the `tooling` shape that is Loom's staged form, without which its
+   dry-run refuses — and read the dry-run's own exit status before filtering:
+   in a pipeline it is `sed`'s `0` that survives, so a refused or failed
+   dry-run reads as an **empty** flagged set, i.e. "no local modifications"
+   (repo#1611). Anything but `0` (in sync) or `2` (drift) is no answer at
+   all: report it and stop.
 
    ```bash
    ( cd "$LAND" && "${RESYNC[@]}" --dry-run ) > /tmp/update-tools-dryrun.txt 2>&1; rc=$?
@@ -523,8 +546,10 @@ costs one `git diff --name-only` per candidate file:
        sed 's/^/  /' /tmp/update-tools-dryrun.txt >&2
        exit 1 ;;
    esac
-   sed -n 's/^[[:space:]]*would update[[:space:]]*//p' /tmp/update-tools-dryrun.txt \
-     > /tmp/update-tools-would-update.txt
+   sed -nE \
+     -e '/^[[:space:]]*would sync[[:space:]]+(CLAUDE|AGENTS)\.md([[:space:]]|$)/d' \
+     -e 's/^[[:space:]]*would (update|sync)[[:space:]]+([^[:space:]]+).*/\2/p' \
+     /tmp/update-tools-dryrun.txt > /tmp/update-tools-would-update.txt
    ```
 
    Both streams are captured — Loom's refusal explains itself on stderr — and
@@ -556,10 +581,11 @@ costs one `git diff --name-only` per candidate file:
    file since the installed commit, yet the resync still wants to rewrite it —
    the only way both can be true is that the *installed* copy diverged
    locally. **Non-empty output is an ordinary upstream update**: leave it in
-   the normal `would update` list and do not flag it. This is the distinction
-   the whole check turns on; a genuine upstream change must never be reported
-   as a local modification, or the flag becomes noise the operator learns to
-   click through.
+   the normal update list (the dry-run's `would update` / `would sync`
+   records) and do not flag it. This is the distinction the whole check turns
+   on; a genuine upstream change must never be reported as a local
+   modification, or the flag becomes noise the operator learns to click
+   through.
 
 **A large `blocked` count right after an update-tools commit is usually a
 subject mismatch, not real local edits.** If the dry-run reports most Loom files
@@ -625,10 +651,12 @@ bash commands/repo/tests/test-work-log-docs-pr-self-loop.sh   # must pass again
 - A file that upstream changed **and** carries a repo-local patch has a
   non-empty diff, so it is reported as an ordinary update. Step 5's
   net-negative-lines cross-check is the backstop for that case.
-- `would remove` lines (a payload file retired upstream) delete the installed
-  copy outright rather than rewriting it. If such a file holds repo-local
-  content, save it before applying — the diff check above says nothing about
-  it.
+- Retirement lines — `would remove` (Loom) and `would drop` (Repo Skills), for
+  a payload file retired upstream — delete the installed copy outright rather
+  than rewriting it, so the filter in step 1 leaves them out: they are not
+  overwrites, and there is no upstream copy to diff. If such a file holds
+  repo-local content, save it before applying — the diff check above says
+  nothing about it.
 
 For **Loom specifically**, `--confirm-reinstall` is the **destructive
 fallback**, used only when resync cannot resolve the drift (including a
