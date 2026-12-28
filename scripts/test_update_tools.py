@@ -36,6 +36,15 @@ class UpdateToolsTest(unittest.TestCase):
     def test_runtime_guides_match(self):
         self.assertEqual(GUIDES[0].read_bytes(), GUIDES[1].read_bytes())
 
+    def test_backported_guides_are_pinned(self):
+        pins = {
+            line.partition("#")[0].strip()
+            for line in (ROOT / ".repo/resync-ignore").read_text().splitlines()
+        }
+        for guide in GUIDES:
+            with self.subTest(guide=guide):
+                self.assertIn(guide.relative_to(ROOT).as_posix(), pins)
+
     def test_overwrite_candidates(self):
         transcript = """  would sync .claude/commands/repo/tidy.md
   would sync .claude/skills/repo/scripts/resync-installed.sh  (execute bit missing)
