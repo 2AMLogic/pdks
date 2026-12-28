@@ -10,10 +10,11 @@ name: ci
 # selection job puts a BSIM-CMG 107 PDK and a BSIM-CMG 111 PDK in one prefix.
 # The prereqs job checks the Linux libLLVM lookup in bootstrap.sh's
 # prerequisite check on its own, against a stubbed loader cache. Each pdk job
-# compares its PDK's README row with the sanity results it produces, and, for
-# the four kits sanity/pdkdiff.py covers (GF180MCU, SKY130 and the two IHP
-# kits), the install against itself, sweep by sweep; a copied IHP install is
-# compared through its own OSDI models. The readme job holds the README's
+# compares its PDK's README row with the sanity results it produces, and the
+# install against itself, sweep by sweep (sanity/pdkdiff.py); a copied IHP
+# install is compared through its own OSDI models, and the ASAP, GT2N and
+# TR-1um jobs also run the cases of sanity/test_pdkdiff_kits.py on copies of
+# their install. The readme job holds the README's
 # headline to the table, and tests that check.
 # Linux arm64 has no OpenVAF-reloaded build: the pdk job also runs the three
 # PDKs that do not need it there, and the arm64-refusal job checks that every
@@ -157,7 +158,6 @@ jobs:
           NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
 
       - name: Re-pin comparison of the install against itself, and the comparison cases
-        if: matrix.pdk == 'gf180mcu' || matrix.pdk == 'sky130' || matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
         shell: bash
         env:
           PDK: ${{ matrix.pdk }}
@@ -168,6 +168,10 @@ jobs:
             gf180mcu) want=4; points=661; corners=1 ;;
             sky130)   want=4; points=361; corners=0 ;;  # its ss/ff libraries take minutes a sweep
             ihp-*)    want=8; points=;    corners=1 ;;  # 601 points (LV) or 1651 (HV)
+            asap*)    want=16; points=141; corners=1 ;;
+            gt2n)     want=40; points=141; corners=0 ;;  # TT cards only
+            tr1um)    want=4; points=501; corners=0 ;;  # typical only
+            *)        echo "no pdkdiff expectation for $PDK"; exit 1 ;;
           esac
           pdkdiff | tee pdkdiff.txt
           test "$(grep -c ' identical (' pdkdiff.txt)" -eq "$want"
@@ -184,6 +188,9 @@ jobs:
             NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
             python3 -m unittest sanity.gf180mcu.test_model_versions
           fi
+          case "$PDK" in
+            asap*|gt2n|tr1um) PDKDIFF_PREFIX="$PREFIX" python3 -m unittest sanity.test_pdkdiff_kits ;;
+          esac
 
       - name: A copied IHP install is compared through its own OSDI models
         if: matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
