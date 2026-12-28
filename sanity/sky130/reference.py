@@ -107,7 +107,7 @@ COMBINED_TOL = 0.01
 # Rows where the released models disagree with the published table itself,
 # reported on every run but not counted as failures.
 KNOWN_DEVIATIONS = {
-    "RSNW": "the released TT card sets rnw=1700 ohm/sq (model__r+c.model.spice via "
+    "RSNW": "the released TT card sets rnw=1700 ohm/sq ("
             "r+c/res_typical__cap_typical.spice), above the table's USL of 1350",
     "RSPW": "the released TT card sets rspwres=3816 ohm/sq, above the table's USL of 3535",
     "VTXNN42": "narrow 0.42/1 nFET: the released TT model gives about 0.60 V, "
