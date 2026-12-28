@@ -249,7 +249,7 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      helper=.claude/skills/repo/scripts/resync-installed.sh
      if [ -e "$verify/$helper" ] || git -C "$APPLY" cat-file -e "$base:$helper" 2>/dev/null; then
        (cd "$verify" && "./$helper" \
-         --source "$REPO_RUN/source" --target "$verify" --dry-run --quiet) \
+         --source "$REPO_RUN/source" --target "$verify" --dry-run) \
          || stop_landing "The fresh candidate at $verify differs from the confirmed release"
      fi
      git -C "$verify" read-tree -m -u "$tree" "$base" &&
@@ -277,6 +277,13 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      fi
    fi
    ```
+
+   If the fresh Repo Skills checkout still reports drift, inspect its
+   `would add`, `would sync` and `would drop` lines. An older updater can
+   replace itself and stamp the receipts before it knows about a new
+   managed file. Start a fresh run from the same source SHA, select the
+   release installer, preview its changes and confirm them before applying.
+   The failed candidate remains available for comparison.
 
 2. **Cross-check the flagged set before committing.** Staging is the last point
    at which a dropped repo-local patch is still cheap to recover. Record the

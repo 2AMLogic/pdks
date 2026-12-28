@@ -270,6 +270,7 @@ unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
 unset PREVIEW_DIR RUN_ID STAGING_ROOT
 UPDATE_CONFIRMED=0
 UPDATE_PATHS=()
+INSTALL_ARGS=()
 REPO_RUN=
 APPLY="$LAND"
 RESYNC=("$LAND/<tool-root>/scripts/resync-installed.sh")
@@ -290,7 +291,9 @@ if [ "<tool-root>" = .claude/skills/repo ]; then
     touch "$REPO_RUN/isolated" || exit 1
   RESYNC=("$APPLY/.claude/skills/repo/scripts/resync-installed.sh" --source "$REPO_RUN/source" --target "$APPLY")
 fi
-# For a full installer (including a layout bump), select RESYNC=() instead.
+# For a full installer, set RESYNC=(). For Repo Skills also set INSTALL_ARGS
+# to the existing installation's options (for example --no-codex or --skills=...).
+# Preview that invocation with --dry-run before confirmation.
 if [ "<tool-root>" = .loom ] && [ "$LAND_SHAPE" != uncommitted ]; then
   # For every Loom commit, ask the updater to stage in its own worktree.
   # Its apply prints the exact paths to commit, including the receipt.
@@ -304,8 +307,10 @@ if [ "<tool-root>" = .loom ] && [ "$LAND_SHAPE" != uncommitted ]; then
 fi
 ```
 
-Run the overwrite-set capture block below for the C7 preview, then run
-landing item 1 with `UPDATE_CONFIRMED=0`. Show the preview and flagged files
+For a C7 resync, run the overwrite-set capture block below. For the Repo
+Skills installer, preview with
+`"$REPO_RUN/source/install.sh" --dry-run "${INSTALL_ARGS[@]}" "$APPLY"`.
+Then run landing item 1 with `UPDATE_CONFIRMED=0`. Show the preview and flagged files
 before asking for confirmation. On **skip** or **abort**, release this tool's
 private preview resources with the cleanup block below. After confirmation
 set `UPDATE_CONFIRMED=1` and repeat landing item 1 immediately before apply,
@@ -318,7 +323,7 @@ if [ -n "${REPO_RUN:-}" ]; then
   if [ "${#RESYNC[@]}" -gt 0 ]; then
     (cd "$APPLY" && "${RESYNC[@]}") || exit 1
   else
-    "$REPO_RUN/source/install.sh" "$APPLY" || exit 1
+    "$REPO_RUN/source/install.sh" --yes "${INSTALL_ARGS[@]}" "$APPLY" || exit 1
   fi
 elif [ "$APPLY" != "$LAND" ] && [ "${#RESYNC[@]}" -gt 0 ]; then
   # Loom uses 75 for a failed label check, broken guards, or both. Capture
