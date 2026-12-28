@@ -173,50 +173,117 @@ def gf180mcu():
 
 # --- Corner library inputs (SKY130 and IHP) -------------------------------------
 
-SPICE_SECTION = re.compile(r"^[ \t]*\.lib[ \t]+(\S+)[ \t]*\r?\n(.*?)^[ \t]*\.endl\b", re.I | re.M | re.S)
-SPICE_INCLUDE = re.compile(r"^[ \t]*\.(?:include|inc)[ \t]+" + FILE_ARGUMENT, re.I | re.M)
+SPICE_DIRECTIVE = re.compile(r"^[ \t]*\.(include|inc|lib|endl)(?=[ \t\r\n]|$)"
+                             r"([^\r\n]*(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*)", re.I | re.M)
+SPICE_CONTINUATION = re.compile(r"^[ \t]*\+([^\r\n]*)", re.M)
+SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
+SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
 
 
-def spice_includes(path, text):
-    """Paths of .include directives, relative to the SPICE file containing them."""
-    for match in SPICE_INCLUDE.finditer(text):
-        filename = next(value for value in match.groups() if value is not None)
-        yield os.path.normpath(os.path.join(os.path.dirname(path), filename))
+def spice_directives(text):
+    """Read file and section operands, keeping quoted paths intact."""
+    for command, body in SPICE_DIRECTIVE.findall(text):
+        command = command.lower()
+        if command == "endl":
+            yield command, ()
+            continue
+        lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
+        rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
+        args = []
+        for _ in range(2 if command == "lib" else 1):
+            if not rest:
+                break
+            token = SPICE_ARGUMENT.match(rest)
+            if token is None:
+                args = []
+                break
+            args.append(next(value for value in token.groups() if value is not None))
+            rest = rest[token.end():].lstrip()
+        yield command, args
 
 
 def corner_model_hashes(libraries, corners, side, pdk, model_label):
-    """Hash the selected library sections' inputs. A kit can omit unrelated
-    devices by returning None for their file labels."""
+    """Hash the inputs to each selected library section, including nested .lib calls."""
     files = {}
+    parsed = {}
 
-    def record(path, selected=()):
-        if path in files:
-            return
-        name = model_label(path)
-        if name is None:
-            return
-        try:
-            with open(path, "rb") as f:
-                data = f.read()
-        except OSError as e:
-            raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, path, e)) from None
-        files[path] = (name, hashlib.sha256(data).hexdigest())
-        # Include operands are filesystem paths. Comments need not be UTF-8.
-        text = os.fsdecode(data)
-        if selected:
-            sections = {key.lower(): body for key, body in SPICE_SECTION.findall(text)}
-            for corner in selected:
-                if corner not in sections:
-                    raise Invalid("%s: %s has no %s corner section" % (side, path, corner))
-            text = "\n".join(sections[corner] for corner in selected)
-        for included in spice_includes(path, text):
-            record(included)
+    def read(path):
+        key = os.path.realpath(path)
+        if key not in parsed:
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError as e:
+                raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, key, e)) from None
+            # Include operands are filesystem paths. Comments need not be UTF-8.
+            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data)))
+        return parsed[key]
 
-    for lib in libraries:
-        # ngspice anchors .lib at its symlink target. For nested .includes
-        # it keeps the directory of the path by which it opened the file.
-        record(os.path.realpath(lib), corners)
-    return list(files.values())
+    def record(paths):
+        for path in paths:
+            name = model_label(path)
+            if name is not None:
+                files[name, read(path)[0]] = None
+
+    def resolve(filename, parent, source_dirs):
+        filename = os.path.expanduser(filename)
+        if os.path.isabs(filename):
+            return filename
+        directory = os.path.dirname(parent)
+        for root in source_dirs:
+            path = os.path.join(root, filename)
+            if os.path.exists(path):
+                return path
+        return os.path.join(directory, filename)
+
+    def expand_includes(path, source_dirs, parents=()):
+        normalized = os.path.normpath(path)
+        if any(normalized == os.path.normpath(parent) for parent in parents):
+            raise Invalid("%s: circular .include of %s" % (side, path))
+        parents = parents + (path,)
+        yield "file", (), parents
+        if os.path.isfile(path):
+            # ngspice adds directories to sourcepath as it opens files. It
+            # inlines .include before selecting and expanding .lib sections.
+            source_dirs[os.path.dirname(path)] = None
+            for command, args in read(path)[1]:
+                if command in ("include", "inc"):
+                    if not args:
+                        raise Invalid("%s: cannot parse .%s directive in %s" % (side, command, path))
+                    included = resolve(args[0], path, source_dirs)
+                    yield from expand_includes(included, source_dirs, parents)
+                else:
+                    yield command, args, parents
+
+    def visit(path, section, source_dirs, loaded, selecting=()):
+        # Unlike .include, .lib uses the symlink target's directory as its local fallback.
+        path = os.path.realpath(path)
+        key = (path, section)
+        if key in selecting:
+            raise Invalid("%s: circular .lib reference to %s section %s" % (side, path, section))
+        record((path,))
+        if path not in loaded:
+            loaded[path] = list(expand_includes(path, source_dirs))
+        active = False
+        for command, args, inputs in loaded[path]:
+            if active:
+                if command == "endl":
+                    return
+                record(inputs)
+                if command == "lib":
+                    if len(args) < 2:
+                        raise Invalid("%s: cannot resolve .lib directive inside %s section of %s" % (side, section, path))
+                    filename, subsection = args[:2]
+                    visit(resolve(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
+            elif command == "lib" and len(args) == 1 and args[0].lower() == section:
+                record(inputs)
+                active = True
+        raise Invalid("%s: %s has no complete %s section" % (side, path, section))
+
+    for lib in dict.fromkeys(libraries):
+        for corner in corners:
+            visit(lib, corner, {}, {})
+    return list(files)
 
 
 # --- SKY130 ---------------------------------------------------------------------
@@ -233,6 +300,7 @@ def sky130_model_hashes(prefix, lib, side, corners, devices):
     def model_label(path):
         # Selectors mix shared settings (e.g. all.spice sets the geometry
         # scale) with device-specific cards for the entire process.
+        path = os.path.normpath(path)
         name = os.path.basename(path)
         if name.startswith("sky130_fd_pr__") and not name.startswith(device_prefixes):
             return None

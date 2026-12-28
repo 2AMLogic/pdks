@@ -490,6 +490,44 @@ class KitTest(unittest.TestCase):
         slow = library(root, "baseline", ("mos_tt", "mos_ss"))
         self.assertEqual(dict(slow["files"]), dict(typical["files"], **extra))
 
+    def test_ihp_refuses_an_unresolved_nested_library_section(self):
+        pdk = "ihp-sg13g2"
+        baseline = self.ihp(pdk, "baseline")
+        candidate = self.ihp(pdk, "candidate")
+        write(ihp_model(pdk, candidate, "cornerMOSlv.lib"), ".lib mos_tt\n.lib lv-models.lib nominal\n.endl\n")
+        nested = ihp_model(pdk, candidate, "lv-models.lib")
+        for exists in (False, True):
+            with self.subTest(exists=exists):
+                if exists:
+                    write(nested, ".lib other\n.endl\n")
+                status, report, err = self.main("--pdk", pdk, "--baseline", baseline, "--candidate", candidate,
+                                                "--ngspice", "/nonexistent/ngspice")
+                self.assertEqual((status, report), (2, ""))
+                self.assertIn(nested, err)
+                if exists:
+                    self.assertIn("nominal", err)
+
+    def test_ihp_hashes_each_requested_section_of_the_same_nested_library(self):
+        pdk = "ihp-sg13g2"
+        root = self.ihp(pdk, "baseline")
+        models = Path(ihp_model(pdk, root, "cornerMOSlv.lib")).parent
+        write(models / "cornerMOSlv.lib", ".lib mos_tt\n.lib lv-models.lib nominal\n.endl\n"
+                                         ".lib mos_ss\n.lib lv-models.lib slow\n.endl\n")
+        with (models / "cornerMOShv.lib").open("a") as f:
+            f.write(".lib mos_ss\n.include sg13g2_moshv_mod.lib\n.endl\n")
+        write(models / "lv-models.lib", ".lib nominal\n.include sg13g2_moslv_mod.lib\n.endl\n"
+                                       ".lib slow\n.include slow.lib\n.endl\n")
+        write(models / "slow.lib", "* slow models\n")
+
+        library = kit(pdk)["library"]
+        relative = models.relative_to(Path(root) / pdk / "IHP-Open-PDK")
+        slow = str(relative / "slow.lib")
+        typical_files = dict(library(root, "baseline", ("mos_tt",))["files"])
+        self.assertNotIn(slow, typical_files)
+        files = library(root, "baseline", ("mos_tt", "mos_ss"))["files"]
+        self.assertEqual(dict(files), {**typical_files, slow: pdkdiff.file_sha256(models / "slow.lib")})
+        self.assertEqual(len(files), len(typical_files) + 1)
+
 
 @unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
 class InstallTest(unittest.TestCase):
@@ -868,6 +906,34 @@ class InstallTest(unittest.TestCase):
                 self.assertIn(str((active / card).relative_to(tree)) + " sha256 " + pdkdiff.file_sha256(active / card),
                               candidate_report)
                 self.assertNotIn(pdkdiff.file_sha256(inactive / card), candidate_report)
+
+    def test_ihp_hashes_the_card_from_a_nested_library_section(self):
+        pdk = "ihp-sg13g2"
+        baseline = self.ihp(pdk, "original")
+        corner = ihp_model(pdk, baseline, "cornerMOSlv.lib")
+        nested = "nested/lv models.lib"
+        self.edit(corner, ".LIB mos_tt\n.include sg13g2_moslv_mod.lib",
+                  '.LIB mos_tt\n.LIB "%s"\n* selected LV models\n+ NOMINAL $ typical\n' % nested)
+        write(ihp_model(pdk, baseline, nested),
+              ".lib inactive\n.lib missing.lib unused\n.endl\n"
+              ".lib nominal\n.include sg13g2_moslv_mod.lib\n.endl nominal\n")
+        # ngspice searches the top-level library's directory before the nested one.
+        unused_wrapper = write(ihp_model(pdk, baseline, "nested/sg13g2_moslv_mod.lib"), "* shadowed wrapper\n")
+        candidate = self.copy(baseline, "copy")
+        card = "sg13g2_moslv_parm.lib"
+        self.edit(ihp_model(pdk, candidate, card), "vth0=0.45", "vth0=0.46")
+
+        status, report, err = self.diff(baseline, candidate, "--pdk", pdk)
+        self.assertEqual((status, err), (1, ""))
+        rows = self.rows(report)
+        self.assertEqual({name: value for name, value in rows.items() if value.startswith("changed")},
+                         {"sg13_lv_nmos %s" % sweep: "changed: 601 of 601 points" for sweep in pdkdiff.SWEEPS})
+        self.assertIn("8 comparisons: 6 identical, 2 changed", report)
+        baseline_report, candidate_report = report.split("\ncandidate  ")
+        for root, section in ((baseline, baseline_report), (candidate, candidate_report)):
+            for model in (nested, card):
+                self.assertIn("%s sha256 %s" % (model, pdkdiff.file_sha256(ihp_model(pdk, root, model))), section)
+            self.assertNotIn(pdkdiff.file_sha256(unused_wrapper), section)
 
     def test_a_recompiled_osdi_alone_is_shown_and_changes_no_exit_status(self):
         original = self.ihp("ihp-sg13g2", "original")
