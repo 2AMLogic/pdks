@@ -320,10 +320,10 @@ cd "$LAND"
 
 Report the preview (where supported), check for repo-local modifications
 using the procedure below, and obtain the operator's choice. For the default
-commit flow, read the landing guide and take its pre-update snapshot in
-`$LAND` before running any of the apply commands (it applies to a direct
-update; Loom's staged form is read from its staging checkout instead). Never
-hand-copy files.
+commit flow, run item 1 of the landing guide before any apply command.
+For a direct update, check the index in `$LAND` and stop before applying if
+anything is staged. Take the pre-update snapshot only after that check.
+For staged Loom, step 5 checks the separate staging index. Never hand-copy files.
 
 ```bash
 if [ "$APPLY" != "$LAND" ]; then
@@ -375,8 +375,8 @@ every conforming tool the same consumer-side entry point —
 `<tool-root>/scripts/resync-installed.sh`, with `--dry-run` / `--quiet` and the
 same exit codes (`0` in sync, `2` drift found, `1` error) — so the same two
 commands drive any tool that ships one. Run `--dry-run` first, report it, check
-local modifications, obtain confirmation and take the pre-update footprint
-snapshot for the default commit flow before applying. Loom and Repo Skills
+local modifications, obtain confirmation and run the landing guide's index
+check and footprint snapshot for direct commits before applying. Loom and Repo Skills
 ship one today; Anvil and kicad-tools do not, so
 their rows re-run the installer (see the verified note below).
 

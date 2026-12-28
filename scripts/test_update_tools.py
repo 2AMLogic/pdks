@@ -21,7 +21,8 @@ COMMANDS = [
 
 def recipe(marker, guide=GUIDES[0]):
     blocks = guide.read_text().split("```bash\n")[1:]
-    (block,) = (block.split("```")[0] for block in blocks if marker in block)
+    blocks = [block.split("```")[0] for block in blocks]
+    (block,) = (block for block in blocks if marker in block)
     return block
 
 
@@ -108,7 +109,7 @@ class UpdateToolsTest(unittest.TestCase):
                     self.assertIn(str(stage), result.stderr)
 
 
-class StagedLandingTest(unittest.TestCase):
+class LandingTest(unittest.TestCase):
     def setUp(self):
         # git must be able to execute the checkout hook, even on hosts with noexec /tmp.
         scratch = tempfile.TemporaryDirectory(dir=ROOT)
@@ -121,14 +122,16 @@ class StagedLandingTest(unittest.TestCase):
         for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).splitlines():
             self.env.pop(name, None)
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        self.git(self.land, "init", "-q", "--template=")
+        self.git(self.land, "init", "-q", "--template=", "-b", "main")
+        self.git(self.land, "config", "user.name", "Fixture")
+        self.git(self.land, "config", "user.email", "test@example.org")
         self.hooks = self.land / ".git/hooks"
         self.hooks.mkdir()
         self.git(self.land, "config", "core.hooksPath", str(self.hooks))
         (self.land / "retired").write_text("tracked\n")
         self.git(self.land, "add", "--", "retired")
-        self.git(self.land, "-c", "user.name=Fixture", "-c", "user.email=test@example.org",
-                 "commit", "-qm", "base")
+        self.git(self.land, "commit", "-qm", "base")
+        self.base = self.git(self.land, "rev-parse", "HEAD").strip()
 
     def git(self, checkout, *args):
         return subprocess.check_output(["git", "-C", checkout, *args], text=True, env=self.env)
@@ -144,7 +147,18 @@ class StagedLandingTest(unittest.TestCase):
         hook.chmod(0o755)
         self.git(self.land, "worktree", "add", "-q", "--detach", str(self.stage), "HEAD")
 
-    def landing(self, record, **git_overrides):
+    def run_landing(self, guide, marker, shape="tooling", direct=False, **git_overrides):
+        block = recipe(marker, guide).replace("/tmp/", f"{self.root}/")
+        block = block.replace("<tool>-<new>", "fixture-1")
+        setup = """LAND=$1 APPLY=$2 LAND_SHAPE=$3
+DEFAULT=main CUR=feature BRANCH=tooling PROTECTION_SOURCE=fixture MSG="update tools"
+"""
+        return subprocess.run(
+            ["bash", "-c", setup + block, "_", self.land, self.land if direct else self.stage, shape],
+            cwd=self.land, capture_output=True, text=True, env={**self.env, **git_overrides},
+        )
+
+    def landing(self, record, guide=LANDING_GUIDES[0], **git_overrides):
         # Replay the uncolored output of the --output apply through both guides' steps.
         header = subprocess.check_output(
             ["bash", "-c", "printf '    cd %q\\n' \"$1\"", "_", str(self.stage)], text=True,
@@ -152,17 +166,113 @@ class StagedLandingTest(unittest.TestCase):
         transcript = (header + "    git status   # confirm only expected resync output is dirty\n"
                       + record + "\n[resync] 1 file(s) updated, 0 removed, 0 unchanged, 0 skipped.")
         apply = recipe("# apply after the confirmation").split("# (Loom's --output")[0]
-        stage = recipe("comm -13", LANDING_GUIDES[0]).replace("/tmp/", f"{self.root}/")
         setup = 'LAND=$1; APPLY=$2\n'
         subprocess.run(
             ["bash", "-c", setup + 'RESYNC=(printf "%s\\n" "$3")\n' + apply,
              "_", self.land, self.stage, transcript],
             cwd=self.land, capture_output=True, text=True, env=self.env, check=True,
         )
-        return subprocess.run(
-            ["bash", "-c", setup + stage, "_", self.land, self.stage],
-            cwd=self.land, capture_output=True, text=True, env={**self.env, **git_overrides},
-        )
+        return self.run_landing(guide, "comm -13", **git_overrides)
+
+    def prepare_review(self, guide):
+        self.git(self.land, "worktree", "add", "-q", "--detach", str(self.stage), "HEAD")
+        (self.stage / "update.txt").write_text("reviewed\n")
+        result = self.landing("    git --literal-pathspecs add -- update.txt", guide)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_landing(guide, "diff --stat")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("update.txt", result.stdout)
+
+    def test_retry_rejects_hook_staged_note(self):
+        self.prepare_review(LANDING_GUIDES[0])
+        hook = self.hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\necho note > review-note.txt\ngit add review-note.txt\nexit 1\n")
+        hook.chmod(0o755)
+        result = self.run_landing(LANDING_GUIDES[0], 'git -C "$APPLY" commit')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git(self.stage, "show", ":review-note.txt"), "note\n")
+        hook.unlink()
+        # A retry runs just the commit block in a fresh shell.
+        result = self.run_landing(LANDING_GUIDES[1], 'git -C "$APPLY" commit')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(self.stage), result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.stage, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.stage, "show", ":review-note.txt"), "note\n")
+
+    def test_successful_hook_cannot_land_a_different_tree(self):
+        self.prepare_review(LANDING_GUIDES[1])
+        hook = self.hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\necho changed > update.txt\ngit add update.txt\n")
+        hook.chmod(0o755)
+        result = self.run_landing(LANDING_GUIDES[1], 'git -C "$APPLY" commit')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(self.stage), result.stderr)
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertEqual(self.git(self.stage, "show", "HEAD:update.txt"), "changed\n")
+
+    def test_clean_retry_lands_reviewed_tree(self):
+        self.prepare_review(LANDING_GUIDES[0])
+        hook = self.hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        result = self.run_landing(LANDING_GUIDES[0], 'git -C "$APPLY" commit')
+        self.assertNotEqual(result.returncode, 0)
+        hook.unlink()
+        result = self.run_landing(LANDING_GUIDES[0], 'git -C "$APPLY" commit')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "show", "HEAD:update.txt"), "reviewed\n")
+        self.assertFalse(self.stage.exists())
+
+    def direct_update(self, guide, shape):
+        result = self.run_landing(guide, 'if [ "$APPLY" = "$LAND" ]', shape, direct=True)
+        if result.returncode:
+            return result
+        (self.land / "update.txt").write_text("updater\n")
+        for marker in ("comm -13", "diff --stat", 'git -C "$APPLY" commit'):
+            result = self.run_landing(guide, marker, shape, direct=True)
+            if result.returncode:
+                break
+        return result
+
+    def test_direct_update_stops_before_apply_with_staged_note(self):
+        note = self.land / "review-note.txt"
+        note.write_text("prepared\n")
+        self.git(self.land, "add", "review-note.txt")
+        note.write_text("still editing\n")
+        for shape in ("default", "feature", "tooling"):
+            if shape != "default":
+                self.git(self.land, "checkout", "-q", "-b", shape)
+            for guide in LANDING_GUIDES:
+                with self.subTest(guide=guide, shape=shape):
+                    result = self.direct_update(guide, shape)
+                    self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+                    self.assertFalse((self.land / "update.txt").exists())
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(str(self.land), result.stderr)
+                    self.assertEqual(self.git(self.land, "show", ":review-note.txt"), "prepared\n")
+                    self.assertEqual(note.read_text(), "still editing\n")
+
+    def test_direct_update_with_unstaged_note(self):
+        note = self.land / "review-note.txt"
+        note.write_text("still editing\n")
+        for shape, branch in (("default", "main"), ("feature", "feature"), ("tooling", "tooling")):
+            with self.subTest(shape=shape):
+                if shape != "default":
+                    self.git(self.land, "checkout", "-q", "-b", branch, self.base)
+                result = self.direct_update(LANDING_GUIDES[0], shape)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.git(self.land, "branch", "--show-current").strip(), branch)
+                self.assertEqual(self.git(self.land, "diff", "--name-only", self.base, "HEAD"), "update.txt\n")
+                self.assertEqual(note.read_text(), "still editing\n")
+
+    def test_missing_review_preserves_staged_update(self):
+        self.prepare_review(LANDING_GUIDES[0])
+        (self.root / "update-tools-review.txt").unlink()
+        result = self.run_landing(LANDING_GUIDES[0], 'git -C "$APPLY" commit')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git(self.stage, "show", ":update.txt"), "reviewed\n")
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
 
     def test_hook_staged_blob_survives_landing(self):
         self.checkout_with_hook(stage_note=True)
