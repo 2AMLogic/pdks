@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,635 cited device, corner, mismatch, noise
-and interconnect checks** (plus 30 documented upstream deviations).
+on demand, and verified across **1,710 cited device, corner, mismatch, noise
+and interconnect checks** (plus 32 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,635-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,710-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -22,7 +22,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **285/285** (+9 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **360/360** (+11 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **283/283** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
@@ -210,6 +210,22 @@ job fails with the measured counts, and the difference is noted here.
     the narrow 0.42/1 µm nFET's Vt (0.60 V) is above its window, and the
     narrow 0.42/8 µm LVT pFET's EDR window lies entirely outside the
     table's own TT value, which looks like a source typo (model 0.714 V).
+  - Resistors, against SkyWater's e-test NOM / LSL / USL tables at TT:
+    all 24 P+ precision poly geometries (end-to-end Ω) and 13 generic
+    sheet-resistance rows (Ω/□), from diffusion and wells to poly, li1 and
+    met1–met5. The tables give no test conditions, so 30 °C, 10 mV, the
+    bulk connection and the generic geometry are our choices
+    (`sanity/sky130/reference.py`).
+    - The precision models are voltage dependent, so those 24 windows are
+      shown to hold at 10 mV only.
+    - `ll` < `tt` < `hh` holds for every row.
+    - Two **known deviations**: N-well is 1700 Ω/□ (550–1350) and isolated
+      P-well 3817 Ω/□ (2565–3535). Both are also held to their model-card
+      values.
+    - The li1 card sits 4.7 % under NOM, inside its limits.
+    - Not covered: deep N-well (`RSDNW`, no model found), the electrical
+      linewidths `WN`, `WP` and `WGPUC15`, and `RP0P69NONLIN` (voltages not
+      published).
   - Interconnect: the layer table (`interconnect.csv`) is checked against
     SkyWater's periphery design rules (width, spacing of li1, met1–met5
     and the cuts), the RCX sheet resistance and the three published

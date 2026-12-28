@@ -107,6 +107,9 @@ COMBINED_TOL = 0.01
 # Rows where the released models disagree with the published table itself,
 # reported on every run but not counted as failures.
 KNOWN_DEVIATIONS = {
+    "RSNW": "the released TT card sets rnw=1700 ohm/sq (model__r+c.model.spice via "
+            "r+c/res_typical__cap_typical.spice), above the table's USL of 1350",
+    "RSPW": "the released TT card sets rspwres=3816 ohm/sq, above the table's USL of 3535",
     "VTXNN42": "narrow 0.42/1 nFET: the released TT model gives about 0.60 V, "
                "above both the table's own TT model value (0.550) and its EDR "
                "max; no single Vt definition puts all eight Vt rows in their windows",
@@ -753,6 +756,9 @@ GAPS = [
     "Pelgrom coefficients AVT, ABeta: SkyWater publishes none (only the model's own slopes, used above as a floor and as information)",
     "flicker-noise level of the 1.8 V nFET and pFET: no published value; the model's level is printed as information only",
     "published thermal-noise gamma: none; only the long-channel theory range is used",
+    "resistors: RSDNW (deep N-well; no resistor model found); WN, WP, WGPUC15 (electrical "
+    "linewidths, not a resistance); RP0P69NONLIN (the voltages defining it are not published); "
+    "res_xhigh_po (no e-test limits published)",
     "mismatch of resistors, capacitors and BJTs; mismatch of the other devices "
     "(checked here: every device that carries the switch, nfet_01v8, pfet_01v8, "
     "nfet_01v8_lvt, pfet_01v8_lvt, pfet_01v8_hvt, nfet_03v3_nvt, nfet_05v0_nvt, "
@@ -872,3 +878,87 @@ ELMORE_SEGMENTS = (1, 4, 64)
 # constants, a 5 mm wire so that it dominates the 1 ps input edge); 1e-3 leaves margin
 # for a different ngspice build (measured error ~1e-5 for the ASAP7 deck).
 ELMORE_TOL = 1e-3
+
+
+# ---------------------------------------------------------------------------
+# Resistors. Added for issue #230.
+#
+# Sources, google/skywater-pdk at 7198cf647113f56041e02abf3eb623692820c5e1:
+# [SKYRH] docs/rules/device-details/res_high/res_high-table0.rst: P+ precision
+#         poly e-test NOM / LSL / USL, END-TO-END resistance in ohm, by width
+#         and number of squares.
+# [SKYRG] docs/rules/device-details/res_generic/res_generic-table0.rst: e-test
+#         NOM / LSL / USL, SHEET resistance in ohm/sq.
+# docs/rules/device-details.rst ("P+ poly precision resistors") defines the
+# length as measured between the front ends of the slot licons and gives the
+# model's operating range, |V(r0)-V(r1)| 0 to 5 V.
+#
+# The publication gives NO e-test bias, temperature, bulk connection or
+# generic-resistor geometry. The values below are CHOSEN, not published:
+#   temperature 30 C: the tnom / tref of the model cards;
+#   bias 10 mV: small-signal. The precision models are voltage dependent, most
+#     at short lengths (0.35 um, 1 square: about 1234 ohm at 10 mV and 977 ohm
+#     at 1.7 V), so these windows hold at this bias only;
+#   low end of the resistor and the substrate at 0 V (bulk of the p+ diffusion
+#     resistors: see RES_SHEET).
+# Corners: the published limits are compared with `tt`. `ll` and `hh` (low and
+# high resistance with the TT MOS models) are only checked for direction.
+RES_TEMP = 30
+RES_V = 0.01
+RES_CORNERS = ("ll", "tt", "hh")
+
+# Precision rows: (table width in um, model suffix, {squares: (NOM, LSL, USL) ohm}).
+# The model called 2p85 carries the table's 2.83 um rows (device-details.rst
+# lists "2.85 (2p83)"). Length = squares x table width.
+RES_PRECISION = [
+    (0.35, "0p35", {1: (964.2, 593.5, 1335), 2: (1326, 944.1, 1708), 4: (2054, 1624, 2484),
+                    20: (7888, 6691, 9086)}),
+    (0.69, "0p69", {0.5: (575.3, 366.8, 783.8), 1: (738, 528, 948.1), 2: (1075, 846.2, 1303),
+                    4: (1754, 1458, 2050), 20: (7201, 6095, 8307)}),
+    (1.41, "1p41", {0.5: (428.9, 312.1, 545.6), 1: (585.9, 463.8, 708), 2: (908.5, 760.4, 1057),
+                    4: (1558, 1332, 1784), 20: (6764, 5774, 7754)}),
+    (2.83, "2p85", {0.5: (296.8, 232.2, 361.3), 1: (457.1, 381.5, 532.8), 2: (780.9, 669.9, 891.9),
+                    4: (1430, 1233, 1627), 20: (6626, 5683, 7568)}),
+    (5.73, "5p73", {0.5: (236.1, 195.4, 276.7), 1: (395.3, 339, 451.7), 2: (718.2, 620.9, 815.6),
+                    4: (1366, 1180, 1553), 20: (6556, 5636, 7475)}),
+]
+
+# Sheet-resistance extraction (CHOSEN): a drawn W x L = 100 x 1000 um resistor,
+# Rsh = R x W / L from the DRAWN sizes. Primitive instance sizes are in um
+# (all.spice: .option scale=1.0u). The cards' width corrections (dw: ngspice
+# uses W - 2 dw) are at most 0.09 um, 0.09 % of 100 um, so none is removed.
+# res_iso_pw computes r = rspwres (l + dl)/w itself, l and w plain numbers in
+# um: it keeps its default w = 2.65, and dl = 0.52 um is 0.05 % of l.
+# The diffusion wrappers carry junction diodes to the bulk. Current is read at
+# a terminal whose diodes are at 0 V: n+ has bulk 0 V and is read at the 0 V
+# end; p+ has bulk at the driven end's potential and is read there.
+RES_W, RES_L, RES_PW_W = 100.0, 1000.0, 2.65
+# (row, model without the sky130_fd_pr__ prefix, NOM, LSL, USL ohm/sq,
+#  form): "nd"/"pd" 3-terminal diffusion wrappers, "pw" the isolated P-well
+# subcircuit, "poly" the 2-terminal wrapper, "card" a bare R with the .model
+# (the library ships no wrapper).
+RES_SHEET = [
+    ("RSN", "res_generic_nd", 120, 108, 132, "nd"),
+    ("RSNH", "res_generic_nd__hv", 114, 102, 126, "nd"),
+    ("RSP", "res_generic_pd", 197, 166, 228, "pd"),
+    ("RSPH", "res_generic_pd__hv", 191, 160, 228, "pd"),
+    ("RSNW", "res_generic_nw", 950, 550, 1350, "card"),
+    ("RSPW", "res_iso_pw", 3050, 2565, 3535, "pw"),
+    ("RSGPVDP", "res_generic_po", 48.2, 42.2, 55.8, "poly"),
+    ("RSLI", "res_generic_l1", 12.8, 9.2, 17.0, "card"),
+    ("RSM1", "res_generic_m1", 0.125, 0.105, 0.145, "card"),
+    ("RSM2", "res_generic_m2", 0.125, 0.105, 0.145, "card"),
+    ("RSM3", "res_generic_m3", 0.047, 0.038, 0.056, "card"),
+    ("RSM4", "res_generic_m4", 0.047, 0.038, 0.056, "card"),
+    ("RSM5", "res_generic_m5", 0.0285, 0.0212, 0.0358, "card"),
+]
+# A known deviation never fails, so the two deviating rows are also held to the
+# TT card value they report (rnw, rspwres), within RES_CARD_TOL.
+RES_DEVIATING_CARD = {"RSNW": 1700.0, "RSPW": 3816.0}
+RES_CARD_TOL = 2e-3
+# Geometry-unit control (derived): a 1 um wide met5 resistor must show the
+# card's width correction, m5_dw = -0.09 um, so its apparent Rsh is
+# W/(W - 0.09) times the card's, against the 100 um one. If sizes were no
+# longer read in um the correction would vanish and the ratio would be 1.
+RES_UNIT_W, RES_UNIT_L, RES_M5_DW = 1.0, 10.0, 0.09
+RES_UNIT_TOL = 1e-3
