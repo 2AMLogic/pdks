@@ -242,9 +242,8 @@ in this order:
    re-run, not resync. Run the `--dry-run` where supported, report its output
    and stop at the preview. **The resync rows resolve their target from cwd,
    not from an argument**.
-3. **Check for local edits before confirmation.** For a direct update, run the
-   landing guide's pre-apply path check. Stop on an overlap. Report
-   the flagged set as its own block **before** the confirmation prompt, naming
+3. **Check for local edits before confirmation.** Run the landing guide's
+   pre-apply checks. Stop on an overlap. Report the flagged set as its own block **before** the confirmation prompt, naming
    what would be lost. **The confirmation prompt must list these files by name
    and offer three choices for the affected tool**, not a bare yes/no:
    **apply and re-patch**, **skip this tool** or **abort**. Never fold a flagged
@@ -257,7 +256,7 @@ in this order:
    separately with the user; do not escalate to it just because a resync pass
    exited non-zero — see the re-run caveat first.
 4. **Check the updater's write set against local changes.** Run item 1 of
-   the landing guide before a direct apply, including `--no-commit`. Stop
+   the landing guide before apply, including `--no-commit`. Stop
    if an intended destination has local changes. For a direct commit, also
    require a clean index. The block saves the checked paths for step 5,
    reserves the checkout for this run, and gives a full installer (no write
@@ -267,7 +266,7 @@ in this order:
    **apply and re-patch**, re-apply the local modification immediately.
 
 After updating, re-read each metadata file to confirm the new version and show
-a summary of what changed (`git status --short`). Unless `--no-commit` was
+a summary of what changed (`git -C "$APPLY" status --short`). Unless `--no-commit` was
 passed, complete step 5 for this tool before starting the next one.
 
 **Read before running this step:** `.claude/skills/repo/references/update-tools-update.md` (or `.agents/skills/repo/references/update-tools-update.md`) — the landing-checkout selection blocks, the per-tool update commands, the `layout_version` rule, the repo-local modification check and Loom's destructive fallback.
@@ -292,10 +291,9 @@ that step 4 selected**:
 
 1. **Isolate the installer's footprint.** Use step 4's checked write set
    to select changed files after a direct update. A full installer with an
-   unknown footprint requires a clean checkout before apply. Stage
-   **only** the paths the installer actually changed — never `git add -A`.
-   For Loom's staged update, stop if the staging index differs from HEAD.
-   Use the paths in the resync's staging recipe for that checkout.
+   unknown footprint uses a clean private checkout. Stop if its payload includes
+   ignored files. For every committed Loom update, use `--output`, verify that
+   the staging index matches HEAD, and stage the paths in the apply's recipe.
 2. **Record the destination ref, base and index tree, then review the diff.** **Any file from step 4's
    `LOCAL MODIFICATIONS` set whose net delta is negative must be called out by
    name in the landing summary** — never let it land silently. If the operator

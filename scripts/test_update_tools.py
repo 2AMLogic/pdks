@@ -30,7 +30,7 @@ def recipe(marker, guide=GUIDES[0]):
     return block
 
 
-def run_recipe(tmp, block, transcript, status):
+def run_recipe(tmp, block, transcript, status, **env):
     # Feed a recorded updater response to the published Bash block.
     setup = """
 LAND=$PWD
@@ -39,7 +39,7 @@ RESYNC=(bash -c 'printf "%s\\n" "$1"; exit "$2"' _ "$1" "$2")
 """
     return subprocess.run(
         ["bash", "-c", setup + block, "_", transcript, str(status)],
-        cwd=tmp, capture_output=True, text=True,
+        cwd=tmp, capture_output=True, text=True, env={**os.environ, **env},
     )
 
 
@@ -67,11 +67,24 @@ class UpdateToolsTest(unittest.TestCase):
   would create scripts/new.sh
   would remove scripts/old.sh"""
         with tempfile.TemporaryDirectory() as tmp:
-            preview = recipe("update-tools-dryrun.txt").replace("/tmp/", f"{tmp}/")
-            result = run_recipe(tmp, preview, transcript, 2)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            preview = recipe('> "$PREVIEW_DIR/would-update.txt"')
+            # Two invocations use the same temp root. Read the first one's
+            # confirmation inputs only after the second preview has finished.
+            runs = []
+            for name, report, status in (("patched", transcript, 2), ("clean", "already current", 0)):
+                checkout = Path(tmp) / name
+                checkout.mkdir()
+                result = run_recipe(checkout, preview, report, status, TMPDIR=tmp)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                runs.append(Path(result.stdout.splitlines()[-1].removeprefix("PREVIEW_DIR=")))
+            patched, clean = runs
+            self.assertNotEqual(patched, clean)
+            self.assertEqual(clean.parent, Path(tmp))
+            self.assertEqual(patched.parent, Path(tmp))
+            self.assertEqual((clean / "would-update.txt").read_text(), "")
+            self.assertEqual((patched / "dryrun.txt").read_text().splitlines(), transcript.splitlines())
             self.assertEqual(
-                (Path(tmp) / "update-tools-would-update.txt").read_text().splitlines(),
+                (patched / "would-update.txt").read_text().splitlines(),
                 [
                     ".claude/commands/repo/tidy.md",
                     ".claude/skills/repo/scripts/resync-installed.sh",
@@ -391,6 +404,42 @@ fi
         self.assertEqual(self.git(self.land, "show", "feature:update.txt"), "updater\n")
         self.assertEqual(self.git(self.land, "rev-parse", "main").strip(), self.base)
 
+    def test_loom_update_lands_reported_paths_on_primary_feature_branch(self):
+        self.git(self.land, "switch", "-qc", "feature")
+        payload = [
+            ".loom/docs/private-session-dispatch.md",
+            ".loom/docs/token-pool.md",
+            ".loom/install-metadata.json",
+            ".loom/scripts/tests/test-ci-suite-manifest-installed-layout.sh",
+        ]
+        resync = self.land / ".loom/scripts/resync-installed.sh"
+        resync.parent.mkdir(parents=True)
+        # Match the released updater's --output contract, including the receipt.
+        resync.write_text(
+            "#!/bin/bash\nset -eu\n"
+            '[[ "$1" = --output ]]\nout=$2\n'
+            'git worktree add --detach -q "$out" HEAD\n'
+            'for p in ' + " ".join(payload) + '; do mkdir -p "$out/${p%/*}"; echo update > "$out/$p"; done\n'
+            'printf "    cd %q\\n    git status\\n" "$out"\n'
+            'echo "    git --literal-pathspecs add -- ' + " ".join(payload) + '"\n'
+        )
+        resync.chmod(0o755)
+        self.git(self.land, "add", ".loom")
+        self.git(self.land, "commit", "-qm", "installed Loom")
+        start = self.git(self.land, "rev-parse", "HEAD").strip()
+        setup = recipe("STAGING_ROOT=", GUIDES[0]).replace("<tool-root>", ".loom")
+        script = "\n".join((
+            'set -e', 'LAND=$PWD APPLY=$PWD LAND_SHAPE=feature CUR=feature MSG="update Loom"',
+            setup, recipe(PREFLIGHT, LANDING_GUIDES[0]), recipe("# apply after the confirmation"),
+            recipe(STAGE, LANDING_GUIDES[0]), recipe(REVIEW, LANDING_GUIDES[0]), recipe(COMMIT, LANDING_GUIDES[0]),
+        ))
+        result = subprocess.run(["bash", "-c", script], cwd=self.land, capture_output=True, text=True,
+                                env={**self.env, "TMPDIR": str(self.root)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.land, "diff", "--name-only", start, "HEAD").splitlines(), payload)
+        self.assertEqual(self.git(self.land, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.land, "rev-parse", "main").strip(), self.base)
+
     def test_direct_preflight_preserves_ignored_target(self):
         (self.land / ".git/info/exclude").parent.mkdir(exist_ok=True)
         (self.land / ".git/info/exclude").write_text("update.txt\n")
@@ -513,6 +562,44 @@ fi
             if result.returncode:
                 break
         return result, apply
+
+    def test_resync_with_unknown_write_set_stops_before_direct_apply(self):
+        script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=feature UPDATE_PATHS=() RESYNC=(resync)\n'
+                  + recipe(PREFLIGHT, LANDING_GUIDES[0]) + '\ntouch "$LAND/applied"')
+        result = subprocess.run(["bash", "-c", script], cwd=self.land, env=self.env,
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("known write set", result.stderr)
+        self.assertFalse((self.land / "applied").exists())
+        self.assertFalse((self.land / ".git/update-tools-run").exists())
+
+    def test_full_installer_refuses_new_ignored_payload(self):
+        (self.land / ".git/info").mkdir(exist_ok=True)
+        (self.land / ".git/info/exclude").write_text("update.txt\n")
+        result, apply = self.full_installer("release\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("update.txt", result.stderr)
+        self.assertEqual((apply / "update.txt").read_text(), "release\n")
+        self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
+        self.assertFalse((self.land / "update.txt").exists())
+
+    def test_full_installer_rejects_checkout_hook_output_before_apply(self):
+        hook = self.hooks / "post-checkout"
+        (self.land / ".git/info").mkdir(exist_ok=True)
+        (self.land / ".git/info/exclude").write_text("ignored-note\n")
+        for change in ("echo hook >> retired", "echo hook >> retired && git add retired",
+                       "echo hook > ignored-note", "echo hook > untracked-note"):
+            with self.subTest(change=change):
+                hook.write_text("#!/bin/sh\n" + change + "\n")
+                hook.chmod(0o755)
+                script = ('LAND=$PWD APPLY=$PWD LAND_SHAPE=default UPDATE_PATHS=() RESYNC=()\n'
+                          + recipe(PREFLIGHT, LANDING_GUIDES[0]) + '\ntouch "$APPLY/installer-ran"')
+                result = subprocess.run(["bash", "-c", script], cwd=self.land, env=self.env,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("worktree", result.stderr)
+                self.assertFalse(list(self.land.glob(".git/update-tools-isolated.*/worktree/installer-ran")))
+                self.assertEqual(self.git(self.land, "rev-parse", "HEAD").strip(), self.base)
 
     def test_full_installer_preserves_ignored_local_file(self):
         (self.land / ".git/info").mkdir(exist_ok=True)

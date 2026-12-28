@@ -3,7 +3,7 @@
 Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 4, before applying the update, then finish the remaining landing procedure in step 5. The default landing behavior and explicit confirmation for pushing the `tooling/…` branch stay inline in the command.
 
 1. **Check for overlapping local work before applying.** Run this block after
-   preview and again immediately before a direct apply, including
+   preview and again immediately before apply, including
    `--no-commit`. Use the selected updater's full set of destinations. Repo
    Skills checks the preview in the working tree and, when it has local
    changes, at HEAD. Its install receipts are also part of the write set. For another updater with a complete write plan,
@@ -14,7 +14,8 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    - **Hidden paths stop the update.** `assume-unchanged`, `skip-worktree` and
      sparse checkouts hide local work from `git status`.
    - **A full installer has no write plan**, so it never writes `$LAND`. This
-     block creates a private worktree at HEAD and rebinds `APPLY` to it. Run the
+     block creates a detached worktree at the selected base and checks its
+     contents before the installer runs. Run the
      installer with `"$APPLY"` as its target. Item 3 fast-forwards the result
      and refuses to overwrite local or ignored files. On `--no-commit`, leave
      the result in `$APPLY` and report that path.
@@ -24,20 +25,24 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      the reservation. If you abandon a run, inspect and remove the directory.
 
    ```bash
+   reserved=
+   stop_apply() {
+     # Give back only a reservation made by this attempt.
+     [ -z "$reserved" ] || { rm -f -- "$reserved/owner" "$reserved/update-tools-paths.z"; rmdir "$reserved"; }
+     echo "ERROR: $1. Inspect $LAND before applying the update." >&2; exit 1
+   }
+   unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+   check_visible_index() {
+     local hidden
+     hidden=$(set -o pipefail; git -C "$1" ls-files -v | awk '/^[a-zS] /') || stop_apply "Could not read the index flags in $1"
+     [ -z "$hidden" ] || stop_apply "Hidden paths in $1 (clear assume-unchanged/skip-worktree or disable sparse checkout): $hidden"
+   }
+   check_visible_index "$LAND"
+   if [ "$LAND_SHAPE" != uncommitted ]; then
+     git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
+       || stop_apply "The index has changes or could not be read"
+   fi
    if [ "$APPLY" = "$LAND" ]; then
-     reserved=
-     stop_apply() {
-       # Give back only a reservation made by this attempt.
-       [ -z "$reserved" ] || { rm -f -- "$reserved/owner" "$reserved/update-tools-paths.z"; rmdir "$reserved"; }
-       echo "ERROR: $1. Inspect $LAND before applying the update." >&2; exit 1
-     }
-     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
-     hidden=$(set -o pipefail; git -C "$LAND" ls-files -v | awk '/^[a-zS] /') || stop_apply "Could not read the index flags"
-     [ -z "$hidden" ] || stop_apply "Hidden paths (clear assume-unchanged/skip-worktree or disable sparse checkout): $hidden"
-     if [ "$LAND_SHAPE" != uncommitted ]; then
-       git -C "$LAND" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
-         || stop_apply "The index has changes or could not be read"
-     fi
      state_dir=$(git -C "$LAND" rev-parse --absolute-git-dir) || stop_apply "Could not locate the worktree"
      run_dir="$state_dir/update-tools-run"
      intended=("${UPDATE_PATHS[@]}")
@@ -115,14 +120,28 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
      done < <(git -C "$LAND" status --porcelain=v1 --no-renames -z -uall || printf '\0')
      if [ -n "$isolate" ]; then
        private=$(mktemp -d "$state_dir/update-tools-isolated.XXXXXXXX") || stop_apply "Could not reserve an isolated checkout"
-       git -C "$LAND" worktree add -q --detach "$private/worktree" HEAD || stop_apply "Could not create $private/worktree"
+       base=$(git -C "$LAND" rev-parse --verify HEAD) || stop_apply "Could not read the installer base"
+       git -C "$LAND" worktree add -q --detach "$private/worktree" "$base" || stop_apply "Could not create $private/worktree"
        : > "$private/isolated" || stop_apply "Could not mark $private"
        APPLY="$private/worktree"
        echo "APPLY=$APPLY"
      elif [ "$LAND_SHAPE" != uncommitted ]; then
+       [ "${#intended[@]}" -gt 0 ] || stop_apply "A direct commit requires a known write set"
        (cd "$run_dir" && printf '%s\0' "${intended[@]}" > update-tools-paths.next &&
          mv -- update-tools-paths.next update-tools-paths.z) || stop_apply "Could not save the updater's paths"
      fi
+   fi
+   if [ "$APPLY" != "$LAND" ] && [ -f "$(dirname "$APPLY")/isolated" ]; then
+     # A checkout hook can edit a managed file, stage a change or leave
+     # ignored content. Check the private checkout again on the pre-apply pass.
+     check_visible_index "$APPLY"
+     base=$(git -C "$LAND" rev-parse --verify HEAD) || stop_apply "Could not read the installer base"
+     [ "$(git -C "$APPLY" rev-parse --verify HEAD)" = "$base" ] &&
+       [ "$(git -C "$APPLY" rev-parse --abbrev-ref HEAD)" = HEAD ] \
+       || stop_apply "Installer checkout $APPLY is no longer detached at $base"
+     initial=$(git -C "$APPLY" status --porcelain=v1 --ignored --ignore-submodules=none -uall) \
+       || stop_apply "Could not inspect $APPLY"
+     [ -z "$initial" ] || stop_apply "Installer checkout $APPLY contains pre-install changes: $initial"
    fi
    ```
 
@@ -139,14 +158,12 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    paths=()
    if [ "$APPLY" != "$LAND" ] && [ -e "$(dirname "$APPLY")/isolated" ]; then
      # The private checkout started clean, so every change is the installer's.
-     # Ignored output cannot be committed. Stop if $LAND has its own copy;
-     # landing would record an upgrade without the file. Host sidecars differ
-     # by design and are only reported.
+     # Every payload file must be eligible for staging. An ignored command
+     # would be missing from a fresh checkout even if $LAND has a local copy.
      while IFS= read -r -d '' path; do
        [ -n "$path" ] || stop_landing "Could not list ignored output"
        [[ "${path##*/}" = .install-local.json ]] && continue
-       [[ ! -e "$LAND/$path" ]] || cmp -s -- "$APPLY/$path" "$LAND/$path" \
-         || stop_landing "The installer's $path differs from the ignored local file in $LAND"
+       stop_landing "Installer output $path is ignored. Resolve the ignore rule before landing"
      done < <(git -C "$APPLY" ls-files --others --ignored --exclude-standard -z || printf '\0')
      git -C "$APPLY" add -A || stop_landing "Could not stage the installer's output"
    elif [ "$APPLY" != "$LAND" ]; then
