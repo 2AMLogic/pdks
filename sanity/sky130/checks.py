@@ -10,6 +10,7 @@ import os
 import re
 import tempfile
 
+import hv
 import reference as ref
 from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
                     mos_cards, mos_declared_version, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
@@ -398,6 +399,7 @@ def run(prefix, ng):
                     rep.known(label, v, lo, hi, unit, 1, ref.KNOWN_DEVIATIONS[(name, corner)])
                 else:
                     rep.check(label, "published", v, lo, hi, unit, 1, "(table %+.3f)" % want if qty == "vt" else "(table %.3f)" % want)
+        hv.run(rep, data, lib, ng, work, spiceinit)
         print("")
         mismatch_and_noise(rep, data, prefix, ng, work, spiceinit)
         ngdir = os.path.join(prefix, "sky130", "ngspice")
