@@ -1,5 +1,9 @@
-# Keep the update-tools backport from pdks#220 through Repo Skills resyncs.
-# Remove both pins and their pin test when the unmodified release guides pass the
-# overwrite-preview and staged Loom guard tests in scripts/test_update_tools.py.
+# Local update-tools backports for pdks#220. Remove these pins and their pin
+# assertions once a published release's own commands and guides pass the
+# overwrite-preview, staged-apply and staged-landing tests in scripts/test_update_tools.py.
 .claude/skills/repo/references/update-tools-update.md
 .agents/skills/repo/references/update-tools-update.md
+.claude/skills/repo/references/update-tools-landing.md
+.agents/skills/repo/references/update-tools-landing.md
+.claude/commands/repo/update-tools.md
+.agents/skills/repo-update-tools/SKILL.md

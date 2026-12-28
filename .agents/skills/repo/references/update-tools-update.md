@@ -342,6 +342,9 @@ if [ "$APPLY" != "$LAND" ]; then
     echo "ERROR: the staged resync exited $rc — stopping before staging or commit. Review the output above and the worktree at $APPLY, which is left in place. If --output already existed, leave the other run's checkout intact and start a fresh invocation." >&2
     exit 1
   fi
+  # Keep this apply's recommendation beside its worktree for the landing step.
+  (cd -- "$(dirname "$APPLY")" && printf '%s\n' "$output" > resync-apply.log) \
+    || { echo "ERROR: could not save the staging recipe for $APPLY." >&2; exit 1; }
 else
   "${RESYNC[@]}"              # apply after the confirmation and snapshot gates
 fi
@@ -418,8 +421,9 @@ checkout that will be committed.
   which makes that base `$BRANCH`. In this recipe the resync block above
   selects that form on the `tooling` shape (where the bare form cannot run at
   all), into a staging path private to the invocation, and step 5 lands it:
-  the staging checkout's own status is staged there, the commit is made with
-  the subject above, and it fast-forwards onto `$LAND`'s branch because `<dir>`
+  step 5 checks the staging index and takes its paths from this apply's
+  staging recipe in the private staging directory. The commit uses the subject above
+  and fast-forwards onto `$LAND`'s branch because `<dir>`
   was based on `$LAND`'s HEAD; the tooling block then removes the worktree and
   its parent directory. Run by hand, the script prints the `git add` /
   `git commit` / `git push` sequence from `<dir>` instead; with `--base`, it

@@ -1,5 +1,6 @@
 """Run the installed update-tools recipes in scratch directories."""
 
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,10 +12,15 @@ GUIDES = [
     ROOT / runtime / "skills/repo/references/update-tools-update.md"
     for runtime in (".claude", ".agents")
 ]
+LANDING_GUIDES = [guide.with_name("update-tools-landing.md") for guide in GUIDES]
+COMMANDS = [
+    ROOT / ".claude/commands/repo/update-tools.md",
+    ROOT / ".agents/skills/repo-update-tools/SKILL.md",
+]
 
 
-def recipe(marker):
-    blocks = GUIDES[0].read_text().split("```bash\n")[1:]
+def recipe(marker, guide=GUIDES[0]):
+    blocks = guide.read_text().split("```bash\n")[1:]
     (block,) = (block.split("```")[0] for block in blocks if marker in block)
     return block
 
@@ -35,13 +41,14 @@ RESYNC=(bash -c 'printf "%s\\n" "$1"; exit "$2"' _ "$1" "$2")
 class UpdateToolsTest(unittest.TestCase):
     def test_runtime_guides_match(self):
         self.assertEqual(GUIDES[0].read_bytes(), GUIDES[1].read_bytes())
+        self.assertEqual(LANDING_GUIDES[0].read_bytes(), LANDING_GUIDES[1].read_bytes())
 
     def test_backported_guides_are_pinned(self):
         pins = {
             line.partition("#")[0].strip()
             for line in (ROOT / ".repo/resync-ignore").read_text().splitlines()
         }
-        for guide in GUIDES:
+        for guide in GUIDES + LANDING_GUIDES + COMMANDS:
             with self.subTest(guide=guide):
                 self.assertIn(guide.relative_to(ROOT).as_posix(), pins)
 
@@ -99,3 +106,121 @@ class UpdateToolsTest(unittest.TestCase):
                 self.assertTrue(stage.is_dir())
                 if not proceeds:
                     self.assertIn(str(stage), result.stderr)
+
+
+class StagedLandingTest(unittest.TestCase):
+    def setUp(self):
+        # git must be able to execute the checkout hook, even on hosts with noexec /tmp.
+        scratch = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.land = self.root / "landing"
+        self.stage = self.root / "staging checkout"
+        self.land.mkdir()
+        self.env = os.environ.copy()
+        for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).splitlines():
+            self.env.pop(name, None)
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        self.git(self.land, "init", "-q", "--template=")
+        self.hooks = self.land / ".git/hooks"
+        self.hooks.mkdir()
+        self.git(self.land, "config", "core.hooksPath", str(self.hooks))
+        (self.land / "retired").write_text("tracked\n")
+        self.git(self.land, "add", "--", "retired")
+        self.git(self.land, "-c", "user.name=Fixture", "-c", "user.email=test@example.org",
+                 "commit", "-qm", "base")
+
+    def git(self, checkout, *args):
+        return subprocess.check_output(["git", "-C", checkout, *args], text=True, env=self.env)
+
+    def checkout_with_hook(self, stage_note):
+        hook = self.hooks / "post-checkout"
+        hook.write_text(
+            "#!/bin/sh\n"
+            "echo 'hook index' > review-note.txt\n"
+            + ("git add -- review-note.txt || exit 1\n" if stage_note else "")
+            + "echo 'hook working tree' > review-note.txt\n"
+        )
+        hook.chmod(0o755)
+        self.git(self.land, "worktree", "add", "-q", "--detach", str(self.stage), "HEAD")
+
+    def landing(self, record, **git_overrides):
+        # Replay the uncolored output of the --output apply through both guides' steps.
+        header = subprocess.check_output(
+            ["bash", "-c", "printf '    cd %q\\n' \"$1\"", "_", str(self.stage)], text=True,
+        )
+        transcript = (header + "    git status   # confirm only expected resync output is dirty\n"
+                      + record + "\n[resync] 1 file(s) updated, 0 removed, 0 unchanged, 0 skipped.")
+        apply = recipe("# apply after the confirmation").split("# (Loom's --output")[0]
+        stage = recipe("comm -13", LANDING_GUIDES[0]).replace("/tmp/", f"{self.root}/")
+        setup = 'LAND=$1; APPLY=$2\n'
+        subprocess.run(
+            ["bash", "-c", setup + 'RESYNC=(printf "%s\\n" "$3")\n' + apply,
+             "_", self.land, self.stage, transcript],
+            cwd=self.land, capture_output=True, text=True, env=self.env, check=True,
+        )
+        return subprocess.run(
+            ["bash", "-c", setup + stage, "_", self.land, self.stage],
+            cwd=self.land, capture_output=True, text=True, env={**self.env, **git_overrides},
+        )
+
+    def test_hook_staged_blob_survives_landing(self):
+        self.checkout_with_hook(stage_note=True)
+        (self.stage / "update.txt").write_text("updater\n")
+        index_before = self.git(self.stage, "ls-files", "--stage")
+        self.assertEqual(self.git(self.stage, "show", ":review-note.txt"), "hook index\n")
+        for record in ("WARN: Commit recipe withheld.", "    git --literal-pathspecs add -- update.txt"):
+            # The live index must also be checked if the hook's changes were
+            # staged after Loom printed a valid recommendation.
+            with self.subTest(record=record):
+                result = self.landing(record)
+                self.assertEqual(self.git(self.stage, "ls-files", "--stage"), index_before)
+                self.assertEqual((self.stage / "review-note.txt").read_text(), "hook working tree\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(str(self.stage), result.stderr)
+
+    def test_only_updater_paths_are_staged(self):
+        self.checkout_with_hook(stage_note=False)
+        owned = "payload [ab].txt"
+        (self.stage / "retired").unlink()
+        for name in (owned, "payload a.txt", "update\nnotes"):
+            (self.stage / name).write_text("contents\n")
+        # Model a Git caller that exports its own clean index and checkout.
+        index = self.land / ".git/index"
+        original = index.read_bytes()
+        result = self.landing(
+            r"    git --literal-pathspecs add -- retired payload\ \[ab\].txt $'update\nnotes'",
+            GIT_DIR=str(self.land / ".git"), GIT_WORK_TREE=str(self.land), GIT_INDEX_FILE=str(index),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(index.read_bytes(), original)
+        self.assertEqual(
+            self.git(self.stage, "diff", "--cached", "--name-only", "-z"),
+            owned + "\0retired\0update\nnotes\0",
+        )
+        self.assertEqual((self.stage / "review-note.txt").read_text(), "hook working tree\n")
+
+    def test_missing_or_incomplete_recipe_preserves_clean_index(self):
+        self.checkout_with_hook(stage_note=False)
+        (self.stage / "update.txt").touch()
+        for record in ("", "    git add -A", "    git --literal-pathspecs add -- update.txt missing"):
+            with self.subTest(record=record):
+                result = self.landing(record)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.git(self.stage, "diff", "--cached", "--name-only"), "")
+
+    def test_no_resync_output_leaves_hook_file_unstaged(self):
+        self.checkout_with_hook(stage_note=False)
+        result = self.landing("    (no resync output to commit)")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.stage, "diff", "--cached", "--name-only"), "")
+
+    def test_directory_at_retired_path_is_not_staged_recursively(self):
+        self.checkout_with_hook(stage_note=False)
+        retired = self.stage / "retired"
+        retired.unlink()
+        retired.mkdir()
+        (retired / "local.txt").write_text("unrelated\n")
+        result = self.landing("    git --literal-pathspecs add -- retired")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git(self.stage, "diff", "--cached", "--name-only"), "")

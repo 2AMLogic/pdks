@@ -23,21 +23,19 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    fi
    ```
 
-   After the updater runs, continue in step 5 with the saved pre-update list.
+   Step 4 saves the direct update's pre-update list or the staged Loom
+   apply's transcript for the landing step.
    `$APPLY` is the checkout the updater **wrote into** — `$LAND` itself for
    every tool except Loom's on the `tooling` shape, where the resync was
    staged through `--output` into a disposable worktree (step 4's resync
    block). The footprint is read from that checkout and from nowhere else:
 
    - **A direct update in `$LAND`** keeps `post − pre`, exactly as before.
-   - **Loom's staged update** needs no subtraction. `$APPLY` is a fresh
-     detached checkout of `$LAND`'s HEAD, so everything dirty in it *is* this
-     apply's output — its own status is the footprint, complete. A path that
-     `$LAND` also has dirty is exactly where a local edit and the upstream
-     change overlap: the old `post − pre` dropped it from the commit and
-     discarded the upstream change while reporting success (repo#1614). The
-     local edit stays in `$LAND`, untouched, and it is the fast-forward below
-     that refuses the overlap.
+   - **Loom's staged update** uses the paths in the staging command that
+     the step 4 apply printed for `$APPLY`. A checkout hook can leave its own
+     staged or unstaged files there. If the index differs from HEAD, stop
+     with the worktree intact. An overlapping edit in `$LAND` is handled
+     by the fast-forward in item 3.
 
    Each snapshot spells out `--untracked-files=all`: a bare `status
    --porcelain` obeys the operator's `status.showUntrackedFiles`, and set to
@@ -46,24 +44,63 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
 
    ```bash
    if [ "$APPLY" != "$LAND" ]; then
-     # Staged Loom: a fresh checkout, so its own status is the whole footprint.
-     git -C "$APPLY" status --porcelain --untracked-files=all | sed 's/^...//' | sort > /tmp/update-tools-changed.txt
+     stop_landing() { echo "ERROR: $1. Inspect the staging worktree at $APPLY." >&2; exit 1; }
+     # Both worktrees in this landing have their own index. Let git -C select
+     # it even when the invoking process supplied its own checkout or index.
+     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+     git -C "$APPLY" diff --cached --quiet --no-ext-diff --ignore-submodules=none --ita-visible-in-index HEAD -- \
+       || stop_landing "The staging index has changes or could not be read"
+
+     # Read the one recommendation for this checkout from the captured apply.
+     stage_dir=$(dirname "$APPLY")
+     stage_record=$(STAGE_CD="$(printf '    cd %q' "$APPLY")" awk '
+       $0 == ENVIRON["STAGE_CD"] {
+         count++
+         if ((getline) <= 0 || $0 !~ /^    git status( +#.*)?$/ || (getline) <= 0) exit 1
+         print
+       }
+       END { if (count != 1) exit 1 }
+     ' "$stage_dir/resync-apply.log") || stop_landing "Missing or ambiguous Loom staging recipe"
+
+     if [[ "$stage_record" != '    (no resync output to commit)' ]]; then
+       prefix='    git --literal-pathspecs add -- '
+       [[ "$stage_record" == "$prefix"?* ]] || stop_landing "Unrecognized Loom staging recipe"
+       remaining="${stage_record#"$prefix"} "
+       paths=()
+       # Loom prints Bash %q words in porcelain order. Match whole words to
+       # Git's literal filenames, including deletions, without running the log.
+       while IFS= read -r -d '' entry; do
+         [[ -n "$entry" ]] || stop_landing "Could not read staging worktree status"
+         path=${entry:3}
+         printf -v word '%q ' "$path"
+         if [[ "$remaining" == "$word"* ]]; then
+           # A tracked deletion may now have a directory at the same path.
+           # Adding it would recursively stage files outside the recipe.
+           [[ ! -d "$APPLY/$path" || -L "$APPLY/$path" ]] || stop_landing "A resync path is now a directory"
+           paths+=("$path")
+           remaining=${remaining#"$word"}
+         fi
+       done < <(git -C "$APPLY" status --porcelain=v1 --no-renames -z -uall || printf '\0')
+       [[ -z "$remaining" ]] || stop_landing "The worktree no longer matches Loom's path list"
+       printf '%s\0' "${paths[@]}" | git -C "$APPLY" --literal-pathspecs add --pathspec-from-file=- --pathspec-file-nul \
+         || stop_landing "Could not stage the resync paths"
+     fi
+     (cd -- "$stage_dir" && git -C "$APPLY" diff --cached --name-only -z > resync-staged-paths) \
+       || stop_landing "Could not record the staged paths"
    else
      git -C "$APPLY" status --porcelain --untracked-files=all | sed 's/^...//' | sort > /tmp/update-tools-post.txt
      # Paths the installer actually changed = post minus pre:
      comm -13 /tmp/update-tools-pre.txt /tmp/update-tools-post.txt > /tmp/update-tools-changed.txt
+     if [ -s /tmp/update-tools-changed.txt ]; then
+       git -C "$APPLY" add -- $(cat /tmp/update-tools-changed.txt) \
+         || { echo "ERROR: could not stage the updater's footprint in $APPLY — nothing was committed; inspect it." >&2; exit 1; }
+     fi
    fi
-   # Stage ONLY those paths — never `git add -A`:
-   git -C "$APPLY" add -- $(cat /tmp/update-tools-changed.txt) \
-     || { echo "ERROR: could not stage the updater's footprint in $APPLY — nothing was committed; inspect it." >&2; exit 1; }
    ```
 
-   Stage **only** those paths — the block's last line — never
-   `git add -A`. If `/tmp/update-tools-changed.txt` is empty the installer was
-   a no-op: report "already current" and skip the commit for that tool — the
-   tooling block below does both itself, and on Loom's staged path also drops
-   the now-idle staging worktree with a plain `worktree remove`, which
-   refuses one that is not clean instead of discarding it.
+   If the updater's path list is empty, skip the commit for that tool. The tooling
+   block below removes an idle staging worktree only when Git finds it clean.
+   A withheld or unrecognized recipe stops the run for inspection.
 
    **For a direct update this recipe is unchanged whether step 4 ran a resync
    or a full installer re-run for a `layout_version` bump** — `post − pre`
@@ -77,11 +114,12 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    touched:
 
    ```bash
-   git -C "$APPLY" diff --stat --cached -- $(cat /tmp/update-tools-changed.txt)
+   if [ "$APPLY" != "$LAND" ]; then unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; fi
+   git -C "$APPLY" diff --stat --cached
    # Net line delta per changed file (added - removed), most-negative first —
    # a resync that dropped a local patch shows up as a large negative number:
-   git -C "$APPLY" diff --numstat --cached -- $(cat /tmp/update-tools-changed.txt) \
-     | awk '{printf "%+d\t%s\n", $(1) - $(2), $(3)}' | sort -n
+   git -C "$APPLY" diff --numstat --cached \
+     | awk -F '\t' '{printf "%+d\t%s\n", $1 - $2, $3}' | sort -n
    ```
 
    **Any file from step 4's `LOCAL MODIFICATIONS` set whose net delta is
@@ -98,14 +136,6 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
    If step 4 flagged nothing, say so explicitly ("no repo-local modifications
    flagged") so the absence is a reported result rather than an unasked
    question.
-
-   On Loom's staged path the staged set is the staging checkout's whole
-   status, so this is also where a path that is *not* the update's would show
-   — one a checkout hook left behind when the staging worktree was created
-   (the resync warns when it sees such paths, and its own printed `git add`
-   leaves them out). Unstage it before the commit (`git -C "$APPLY"
-   restore --staged -- <path>`); never let it ride along in the update commit,
-   and never widen the staging to `git add -A`.
 
 3. **Commit + land on the checkout step 4 selected — without ever committing
    straight to the default branch.**
@@ -188,17 +218,23 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
 
    ```bash
    if [ "$LAND_SHAPE" = "tooling" ]; then
-     # An empty changed list = the updater was a no-op (repo#1614): land nothing,
+     changed=/tmp/update-tools-changed.txt
+     if [ "$APPLY" != "$LAND" ]; then
+       unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+       stage_dir=$(dirname "$APPLY")
+       changed="$stage_dir/resync-staged-paths"
+     fi
+     [ -f "$changed" ] || { echo "ERROR: missing staged path list for $APPLY. Inspect the worktree." >&2; exit 1; }
+     # When staging found no update, land nothing (repo#1614),
      # and on Loom's staged path drop the idle staging worktree — a PLAIN remove,
      # which refuses one that still holds changes instead of discarding them.
      # `-c status.showUntrackedFiles=normal` keeps that refusal honest: the
      # remove's own clean check honours the operator's `no` setting, and would
      # delete an untracked file it no longer lists (repo#1616).
-     if [ ! -s /tmp/update-tools-changed.txt ]; then
+     if [ ! -s "$changed" ]; then
        if [ "$APPLY" != "$LAND" ]; then
          git -C "$LAND" -c status.showUntrackedFiles=normal worktree remove "$APPLY" \
            || { echo "ERROR: nothing to commit, but the staging worktree at $APPLY is not clean and was kept — inspect it (git -C $APPLY status --untracked-files=all) before removing it." >&2; exit 1; }
-         rmdir "$(dirname "$APPLY")" 2>/dev/null || true
        fi
        echo "already current — the updater changed nothing in $APPLY; nothing to commit."
      else
@@ -224,9 +260,12 @@ Companion to `commands/repo/update-tools.md` (steps 4–5). Read item 1 in step 
          # see a hook's untracked leftover that an operator's `no` setting hides.
          git -C "$LAND" -c status.showUntrackedFiles=normal worktree remove "$APPLY" \
            || { echo "ERROR: the update landed on '$BRANCH', but the staging worktree at $APPLY could not be removed — it holds uncommitted changes. Look at what it holds (git -C $APPLY status --untracked-files=all) before removing it by hand: a plain worktree remove succeeds once it is clean, and --force would discard whatever is there." >&2; exit 1; }
-         rmdir "$(dirname "$APPLY")" 2>/dev/null || true
        fi
        echo "Landed on '$BRANCH' in $LAND instead of '$CUR' ($PROTECTION_SOURCE)."
+     fi
+     if [ "$APPLY" != "$LAND" ]; then
+       (cd -- "$stage_dir" && rm -f -- resync-apply.log resync-staged-paths)
+       rmdir "$stage_dir" 2>/dev/null || true
      fi
    fi
    ```
