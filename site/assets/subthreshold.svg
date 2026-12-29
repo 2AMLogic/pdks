@@ -10,7 +10,7 @@
 <rect width="960" height="406" rx="6" fill="#0b0e13" stroke="#232a36" stroke-width="1.5"/>
 <rect x="14" y="12" width="932" height="32" rx="3" fill="#161b24" stroke="#232a36" stroke-width="1"/>
 <text x="26" y="32" fill="#ffa028" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700" letter-spacing="1.4">2AM LOGIC // PDKS</text>
-<text x="192" y="32" fill="#8d97a5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">NGSPICE 47 + OSDI · 8 OPEN PDKS (2 nm – 1 µm) · 1870/1870 CHECKS + 59 DEV</text>
+<text x="192" y="32" fill="#8d97a5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">NGSPICE 47 + OSDI · 8 OPEN PDKS (2 nm – 1 µm) · 2075/2075 CHECKS + 84 DEV</text>
 <text x="932" y="32" text-anchor="end" fill="#3ee0e8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11">pdks.2amlogic.com →</text>
 <rect x="68" y="64" width="384" height="252" fill="#10141b" stroke="#232a36" stroke-width="1"/>
 <text x="68" y="57" fill="#c6cdd6" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10" font-weight="600">01A // SUBTHRESHOLD &amp; ON-CURRENT · log10(Id/Weff) vs Vgs/VDD</text>

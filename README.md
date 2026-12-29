@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,870 cited device, corner, mismatch, noise
-and interconnect checks** (plus 59 documented upstream deviations).
+on demand, and verified across **2,075 cited device, corner, mismatch, noise
+and interconnect checks** (plus 84 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,870-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 2,075-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -22,7 +22,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **476/476** (+18 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **681/681** (+43 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **294/294** (+18 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+8 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
@@ -257,6 +257,26 @@ job fails with the measured counts, and the difference is noted here.
     are transposed as the 1.8 V pFET's are.
   - Not compared: the narrow (0.42 µm) 5 V rows, leakage rows, and 10/4 for
     `nfet_03v3_nvt`, which has no model bin there.
+- **SKY130 16 V, 20 V and ESD nFETs/pFETs** (`sanity/sky130/power_esd.py`,
+  sources, biases and evidence in `power_esd_reference.py`): five 20 V
+  devices, both 16 V devices and the 5 V and 1.8 V ESD nFETs. Vt and drain
+  currents at TT against the e-test MIN–MAX window, on-resistance where the
+  table gives it, and ff, ss, sf and fs relative to TT.
+  - The tables state no temperature or bias. The released TT models
+    reproduce the printed values at 30 °C, `m=2` for the 20 V devices and
+    R<sub>on</sub> = 0.5 V / I<sub>d</sub>(Vg 5 V, Vd 0.5 V).
+  - Each device uses its own gate bias. The 1.8 V ESD nFET's Vt sweep
+    spans 0 to 1.95 V. The `pfet_g5v0d16v0` 20/2.2 µm rows are gaps
+    because the installed long bin spans 2.15–2.17 µm.
+  - **Known deviations**, each with a counted check of its explanation:
+    FS and SF are exchanged on 20 corner rows (`pfet_20v0`, the 16 V nFET
+    current, the 16 V pFET R<sub>on</sub> and the ESD nFET current); the
+    zero-VT nFET's model columns disagree with its own EDR (four Vt shifts);
+    and the 1.8 V ESD nFET's current is outside its EDR window, as the
+    table's own TT column is.
+  - Gaps: body-biased Vt, breakdown, body current, leakage, specific
+    on-resistance, and installed models with no table row.
+    [Full list](pdks/sky130/README.md#16-v-20-v-and-esd-transistors).
   - Interconnect: the layer table (`interconnect.csv`) is checked against
     SkyWater's periphery design rules (width, spacing of li1, met1–met5
     and the cuts), the RCX sheet resistance and the three published
@@ -386,6 +406,8 @@ each check is depends on what was published:
     once FS and SF are swapped.
   - The 5 V devices follow the same rule. Only the pFET's Idsat row is
     transposed (two more known deviations).
+  - The 16 V, 20 V and ESD devices follow it too; their exchanged FS/SF
+    rows are listed with them above.
 - **SKY130 mismatch and noise (derived; nothing published).** SkyWater's
   documentation at the pinned commit gives no Pelgrom coefficient, no
   flicker level and no thermal-noise gamma, so these are gaps, not
