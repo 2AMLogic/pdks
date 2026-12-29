@@ -37,7 +37,7 @@ The tables state no temperature, bias, sizing convention or extraction.
 Each choice below was made where the released TT model reproduces the
 table's own TT and EDR NOM numbers (ngspice 47); the index files bound the
 valid range (20 V: Vds to 22 V, Vgs to 5.5 V; 16 V: Vds to 11 V nFET and
-10 V pFET with the gate on).
+10 V pFET with the gate on; ESD: Vgs from 0 to 5 V or 1.95 V respectively).
 
 Temperature 30 C, the subcircuits' reference (t=30, temper - 30 terms).
   nfet_20v0 ID5 / IDL / IDS come out at 1.528 / 0.3326 / 13.34 mA, the
@@ -47,26 +47,28 @@ Temperature 30 C, the subcircuits' reference (t=30, temper - 30 terms).
   sets its own width (29.41 or 30 um) and drift geometry, so w and l are not
   passed. m=2 gives the NOM currents above and m=1 gives half of them.
 
-Bias, Vs = Vb = 0 (the pin `sub` of nfet_20v0_iso too), |Vg| and |Vd|:
-  vt    Vd 0.1 V; linear extrapolation at peak gm, minus Vds/2
+Bias, Vs = Vb = 0 (the pin `sub` of nfet_20v0_iso too), |Vg| and |Vd|.
+Id is the current into the drain, with polarity reversed for pFETs.
+  vt    Vd 0.1 V; sweep Vg from 0 to 2.5 V (1.95 V for esd_nfet_01v8)
+        in 10 mV steps. Linear extrapolation at peak gm, minus Vds/2
         (common.vt_max_gm). nfet_20v0 gives 0.8231 (NOM 0.8231), the zero-VT
         device -0.1224 (NOM -0.1224).
   idl   Vg 5 V, Vd 0.1 V          idl0  Vg 0, Vd 0.1 V
   id5   Vg 5 V, Vd 0.5 V          id50  Vg 0, Vd 0.5 V
   ids   Vg 5 V, Vd VSAT           ids0  Vg 0, Vd VSAT
         VSAT: 20 V for the 20 V devices, 10 V for both 16 V devices (the
-        pFET index allows no more with the gate on; the nFET TT current at
-        10 V is 9.010 mA against 9.012). The ESD devices use Vg = Vd = their
-        rail, 5 V and 1.8 V (IDSNESDLVS: 9.953 mA against 9.954).
+        pFET index allows no more with the gate on). At 10 V the nFET TT
+        currents are 9.012 and 4.444 mA for 20/0.7 and 20/2.2, matching
+        the table. The ESD devices use Vg = Vd = their rail, 5 V and 1.8 V
+        (IDSNESDLVS: 9.954 mA, matching the TT column).
   ron   0.5 V / Id(Vg 5 V, Vd 0.5 V). Every RDS row satisfies this: NOM
         327.2 ohm = 0.5 V / 1.528 mA (NOM ID5), and for 16 V, which prints
-        no ID5 row, the simulated TT value matches the printed one to 0.1 %.
+        no ID5 row, the simulated TT values are 457.5, 702.8 and 754.8 ohm
+        against 457.3, 702.8 and 754.8 ohm for the three checked sizes.
 
-16 V and ESD sizes are W/L in um as printed, with one exception: the
-pfet_g5v0d16v0 "20/2.2" rows are simulated at L = 2.16. No installed bin
-holds L = 2.2 (the long bin is 2.15 to 2.17 um, and ngspice stops with no
-valid model), while L = 2.16 gives the row's TT Idsat (1.902 mA) and Vt
-(1.098 V) exactly.
+16 V and ESD sizes are W/L in um as printed. The 20/2.2 pFET rows
+are gaps: the long bin is 2.15 to 2.17 um, and ngspice stops with no
+valid model at L = 2.2.
 
 pFET values are magnitudes (the source prints them negative); nFET values
 keep their sign. EDR limits are used as an interval whichever column holds
@@ -81,7 +83,8 @@ deviation's explanation.
 
 TEMP = 30
 VSTEP = 0.01
-VG_SWEEP = (-0.6, 2.5)
+# Upper |Vg| for the peak-gm sweep, keyed by the device's on voltage.
+VG_STOP = {5.0: 2.5, 1.8: 1.95}
 VDS_LIN, VDS_MID, VDS_VT = 0.1, 0.5, 0.1
 CORNERS = ("ff", "ss", "sf", "fs")
 
@@ -95,7 +98,6 @@ DEVICES = {
     "nfet_g5v0d16v0 20/0.7": ("nfet_g5v0d16v0", "w=20 l=0.7", 1, 5.0, 10.0),
     "nfet_g5v0d16v0 20/2.2": ("nfet_g5v0d16v0", "w=20 l=2.2", 1, 5.0, 10.0),
     "pfet_g5v0d16v0 20/0.66": ("pfet_g5v0d16v0", "w=20 l=0.66", -1, 5.0, 10.0),
-    "pfet_g5v0d16v0 20/2.2": ("pfet_g5v0d16v0", "w=20 l=2.16", -1, 5.0, 10.0),
     "esd_nfet_g5v0d10v5": ("esd_nfet_g5v0d10v5", "w=21.5 l=0.55", 1, 5.0, 5.0),
     "esd_nfet_01v8": ("esd_nfet_01v8", "w=20.35 l=0.165", 1, 1.8, 1.8),
 }
@@ -147,11 +149,8 @@ ROWS = [
     ("RDSNVHV20P02P2D", "nfet_g5v0d16v0 20/2.2", "ron", (499.3, 1099.0), dict(tt=702.8, ff=499.7, ss=1087.8, fs=1097.7, sf=498.7)),
     # pfet_g5v0d16v0
     ("VTXPVHV20P00P66", "pfet_g5v0d16v0 20/0.66", "vt", (-1.24, -0.98), dict(tt=-1.105, ff=-1.015, ss=-1.196, fs=-0.975, sf=-1.235)),
-    ("VTXPVHV20P02P20", "pfet_g5v0d16v0 20/2.2", "vt", (-1.23, -0.97), dict(tt=-1.098, ff=-1.006, ss=-1.189, fs=-0.967, sf=-1.229)),
     ("IDSPVHV20P00P66", "pfet_g5v0d16v0 20/0.66", "ids", (3.505, 6.393), dict(tt=4.912, ff=6.258, ss=3.593, fs=6.393, sf=3.505)),
-    ("IDSPVHV20P02P20", "pfet_g5v0d16v0 20/2.2", "ids", (1.343, 2.448), dict(tt=1.902, ff=2.403, ss=1.392, fs=2.448, sf=1.343)),
     ("RDSPVHV20P00P66", "pfet_g5v0d16v0 20/0.66", "ron", (482.9, 1279), dict(tt=754.8, ff=483.1, ss=1269.0, fs=1274.7, sf=481.6)),
-    ("RDSPVHV20P02P20", "pfet_g5v0d16v0 20/2.2", "ron", (1016, 2167), dict(tt=1407, ff=1021, ss=2128, fs=2163, sf=1015)),
     # esd_nfet
     ("IDSNESDHVS55", "esd_nfet_g5v0d10v5", "ids", (10.57, 12.35), dict(tt=12.172, ff=13.073, ss=11.277, fs=13.144, sf=11.207)),
     ("VTXNESDHVS55", "esd_nfet_g5v0d10v5", "vt", (0.752, 0.871), dict(tt=0.817, ff=0.776, ss=0.858, fs=0.876, sf=0.758)),
@@ -161,6 +160,8 @@ ROWS = [
 
 # Table rows not compared, and why.
 LEFT_OUT = [
+    "VTXPVHV20P02P20, IDSPVHV20P02P20, RDSPVHV20P02P20: pfet_g5v0d16v0 20/2.2 um, no installed bin "
+    "at L = 2.2 um (long bin 2.15 to 2.17 um), all corners",
     "VTBN20VHV1, VTBN20VHVISO1, VTBN20VHV1L, VTBNZVT1, VTBP20VHV1: body-biased Vt, and no table or index "
     "states Vbs (the valid range is 0 to 2 V in magnitude)",
     "BVN20VHV1, BVN20VHVISO1, BVN20VHV1L, BVNZVT1, BVP20VHV1: drain breakdown, no model column and no "
@@ -184,7 +185,8 @@ _SWAP = "the table's FS and SF columns are exchanged relative to the library; wi
 _PSWAP = ("the table pairs FS with SS and SF with FF, but the library's pfet_20v0 fs section includes the "
           "file ff does and sf the file ss does; with FS and SF swapped it matches")
 _ZVT = ("the table's model columns (TT -0.030, corners within 0.006 V of it) disagree with its own EDR: "
-        "the model gives TT -0.1224 (NOM) and FF / SS -0.2228 / -0.0228 (the two EDR limits)")
+        "the model gives TT -0.1224 (NOM) and FF / SS -0.2268 / -0.02283, within about 4 mV of the "
+        "EDR limits -0.2228 / -0.0228")
 _ESD = ("the table's own TT model column (9.954 mA) is outside its EDR window, and the released model "
         "reproduces the column")
 
@@ -193,7 +195,7 @@ SWAPPED_PFET20 = [(row, corner) for row in ("VTXP20VHV1", "ID5P20VHV1", "IDLP20V
                   for corner in ("fs", "sf")]
 # These rows' FS and SF also contradict the same table's Vt rows.
 SWAPPED_OTHER = [(row, corner) for row in ("IDSNVHV20P00P7D", "IDSNVHV20P02P2D", "RDSPVHV20P00P66",
-                                           "RDSPVHV20P02P20", "IDSNESDHVS55", "IDSNESDLVS")
+                                           "IDSNESDHVS55", "IDSNESDLVS")
                  for corner in ("fs", "sf")]
 # Rows explained by the model giving the table's EDR limit: (row, corner) -> V.
 AT_EDR_LIMIT = {("VTXNZVT1", "ff"): -0.2228, ("VTXNZVT1", "sf"): -0.2228,

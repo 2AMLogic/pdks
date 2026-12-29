@@ -260,7 +260,7 @@ jobs:
 
       - name: SKY130 report units and mismatch switch-off checks
         if: matrix.pdk == 'sky130'
-        run: python3 -m unittest sanity.sky130.test_hv sanity.sky130.test_power_esd sanity.sky130.test_mismatch
+        run: NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.sky130.test_hv sanity.sky130.test_power_esd sanity.sky130.test_mismatch
 
       - name: Upload sanity results
         if: always()

@@ -26,34 +26,44 @@ def bias(device, qty):
 
 def simulate(ng, work, lib, corner, spiceinit):
     """Every row's quantity under one library corner, all in ONE deck (the
-    library load dominates). The gates follow one source, x, through a
-    polarity gain, so one sweep or operating point serves every device.
+    library load dominates). Devices sharing an on voltage follow one gate
+    source through a polarity gain, with a separate sweep for each rail.
     Returns {(device, quantity): value in the table's unit}."""
     devices = list(ref.DEVICES)
     deck = ["* SKY130 16 V, 20 V and ESD transistors (sanity/sky130/power_esd.py)",
-            '.lib "%s" %s' % (lib, corner), ".temp %g" % ref.TEMP, "vx x 0 0"]
+            '.lib "%s" %s' % (lib, corner), ".temp %g" % ref.TEMP]
+    gates = {von: "vg%d" % i for i, von in enumerate(ref.VG_STOP)}
+    for gate in gates.values():
+        deck.append("%s x%s 0 0" % (gate, gate))
     for i, dev in enumerate(devices):
-        model, params, pol, _, _ = ref.DEVICES[dev]
-        deck += ["X{0} d{0} g{0} s{0} 0{1} sky130_fd_pr__{2} {3}".format(
+        model, params, pol, von, _ = ref.DEVICES[dev]
+        deck += ["X{0} d{0} g{0} 0 0{1} sky130_fd_pr__{2} {3}".format(
                      i, " 0" if model in ref.FIVE_PIN else "", model, params),
-                 "vd%d d%d 0 0" % (i, i), "eg%d g%d 0 x 0 %d" % (i, i, pol), "vs%d s%d 0 0" % (i, i)]
-    currents = " ".join("i(vs%d)" % i for i in range(len(devices)))
-    biases = sorted({bias(dev, qty) for _, dev, qty, *_ in ref.ROWS if qty != "vt"})
+                 "vd%d d%d 0 0" % (i, i), "eg%d g%d 0 x%s 0 %d" % (i, i, gates[von], pol)]
+    currents = " ".join("i(vd%d)" % i for i in range(len(devices)))
+    # Each on-state uses the device's own rail, so only the drain voltage
+    # and the on/off state distinguish operating points.
+    points = [bias(dev, qty) for _, dev, qty, *_ in ref.ROWS if qty != "vt"]
+    biases = sorted({(vg != 0, vds) for vg, vds in points})
     control = ["set wr_singlescale"]
 
     def drains(vds):
-        """Set every drain to `vds` (None: its VSAT), never above its VSAT."""
+        """Set every drain to `vds`, never above its VSAT."""
         for i, dev in enumerate(devices):
             _, _, pol, _, vsat = ref.DEVICES[dev]
-            control.append("alter vd%d dc = %g" % (i, pol * min(vsat, vsat if vds is None else vds)))
+            control.append("alter vd%d dc = %g" % (i, pol * min(vsat, vds)))
 
-    # A bias is (vg, vd). A device whose VSAT is below vd stays at VSAT; its
-    # rows never read that point.
-    for k, (vg, vds) in enumerate(biases):
+    for k, (on, vds) in enumerate(biases):
         drains(vds)
-        control += ["alter vx dc = %g" % vg, "op", "wrdata pe_%s.op%d %s" % (corner, k, currents)]
+        for von, gate in gates.items():
+            control.append("alter %s dc = %g" % (gate, von if on else 0))
+        control += ["op", "wrdata pe_%s.op%d %s" % (corner, k, currents)]
     drains(ref.VDS_VT)
-    control += ["dc vx %g %g %g" % (ref.VG_SWEEP + (ref.VSTEP,)), "wrdata pe_%s.vt %s" % (corner, currents)]
+    for gate in gates.values():
+        control.append("alter %s dc = 0" % gate)
+    for von, gate in gates.items():
+        control += ["dc %s 0 %g %g" % (gate, ref.VG_STOP[von], ref.VSTEP),
+                    "wrdata pe_%s.%s %s" % (corner, gate, currents)]
     path = os.path.join(work, "pe_%s.sp" % corner)
     with open(path, "w") as f:
         f.write("\n".join(deck + [".control"] + control + [".endc", ".end", ""]))
@@ -65,15 +75,18 @@ def simulate(ng, work, lib, corner, spiceinit):
             return [[float(x) for x in line.split()] for line in f if line.strip()]
 
     ops = {b: table("op%d" % k)[0][1:] for k, b in enumerate(biases)}
-    sweep = table("vt")
+    sweeps = {von: table(gate) for von, gate in gates.items()}
     out = {}
     for _, dev, qty, *_ in ref.ROWS:
         i = devices.index(dev)
+        _, _, pol, von, _ = ref.DEVICES[dev]
+        # i(vd) flows into the voltage source, opposite to the device's Id.
         if qty == "vt":
-            v = vt_max_gm([row[0] for row in sweep], [abs(row[i + 1]) for row in sweep], ref.VDS_VT)
+            sweep = sweeps[von]
+            v = vt_max_gm([row[0] for row in sweep], [-pol * row[i + 1] for row in sweep], ref.VDS_VT)
         else:
             vg, vds = bias(dev, qty)
-            amps = abs(ops[vg, vds][i])
+            amps = -pol * ops[vg != 0, vds][i]
             v = (vds / amps if amps else float("inf")) if qty == "ron" else amps * 1e3
         out[dev, qty] = v
     return out

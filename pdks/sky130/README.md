@@ -97,18 +97,20 @@ condition the tables do not state.
 | `nfet_20v0`, `_iso`, `_nvt`, `pfet_20v0` | one instance, `m=2` (the subcircuit sets W and L) | Vt, ID5, IDL, IDS, RDS |
 | `nfet_20v0_zvt` | `m=2` | Vt, ID5, IDL, IDS at Vg 5 V and at Vg 0, RDS |
 | `nfet_g11v0d16v0` (`nfet_g5v0d16v0`) | 20/0.7 and 20/2.2 µm | Vt, IDS, RDS |
-| `pfet_g5v0d16v0` | 20/0.66 and 20/2.16 µm (for the "20/2.2" rows) | Vt, IDS, RDS |
+| `pfet_g5v0d16v0` | 20/0.66 µm | Vt, IDS, RDS |
 | `esd_nfet` | `esd_nfet_g5v0d10v5` 21.5/0.55, `esd_nfet_01v8` 20.35/0.165 µm | Vt, IDS |
 
 | Quantity | Bias (magnitudes; source and bulk at 0 V) |
 |---|---|
-| Vt | Vd 0.1 V, peak-gm extrapolation minus Vd/2 |
+| Vt | Vd 0.1 V, sweep Vg from 0 to 2.5 V (1.95 V for the 1.8 V ESD nFET), peak-gm extrapolation minus Vd/2 |
 | IDL / ID5 | Vg 5 V, Vd 0.1 / 0.5 V |
 | IDS | Vg 5 V, Vd 20 V (20 V devices) or 10 V (16 V devices); ESD: Vg = Vd = 5 or 1.8 V |
 | RDS | 0.5 V / Id at Vg 5 V, Vd 0.5 V |
 
 Not compared:
 
+- `pfet_g5v0d16v0` 20/2.2 µm Vt, IDS and RDS at all five corners: the
+  installed long bin spans 2.15–2.17 µm and excludes L = 2.2 µm;
 - body-biased Vt (`VTB…`): Vbs is not stated;
 - drain breakdown (`BV…`) and body current (`IBB…`): no model column and no
   stated bias or criterion;
@@ -119,9 +121,9 @@ Not compared:
   no table row.
 
 Known deviations: the library's FS and SF sections are exchanged relative to
-22 corner rows (for `pfet_20v0`, its `fs` section includes the file `ff` does
+20 corner rows (for `pfet_20v0`, its `fs` section includes the file `ff` does
 and `sf` the file `ss` does); the `nfet_20v0_zvt` Vt model columns disagree
-with that table's EDR limits, which the FF and SS models reproduce; and
+with that table's EDR limits, which the FF and SS models approach within about 4 mV; and
 `IDSNESDLVS` TT reproduces its model column, which lies above the EDR window.
 
 ## Interconnect

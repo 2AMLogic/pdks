@@ -994,7 +994,7 @@ def load_ci_audit(ci_dir):
                 "gt2n": cell("gap", "GAP — only TT is published"),
                 "asap5": cell("derived", "SS < slow-mix < TT < fast-mix < FF"),
                 "asap7": cell("derived", "SS < TT < FF Idsat & Ioff ordering"),
-                "sky130": cell("published", "1.8 V, 5 V, 16 V, 20 V and ESD corner shifts (FS/SF transposed)", devs=32),
+                "sky130": cell("published", "1.8 V, 5 V, 16 V, 20 V and ESD corner shifts (FS/SF transposed)", devs=30),
                 "ihp-sg13g2": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
                 "ihp-sg13cmos5l": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
                 "gf180mcu": cell("published", "Slow/fast EP targets; 10 V LDMOS and Schottky corners", devs=6),
