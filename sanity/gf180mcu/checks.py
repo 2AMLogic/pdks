@@ -1,5 +1,7 @@
 """GF180MCU sanity checks: Idsat and Vth0 against GF's EP targets, Ioff and
-subthreshold slope against the electrical spec limits; the 10 V asymmetric
+subthreshold slope against the electrical spec limits; the 5 V and SAB
+MOSFETs, the native nFET's gated-off leakage and the 3 kohm/sq poly resistor
+against theirs; the 10 V asymmetric
 LDMOS and the Schottky diode against theirs. Sources, extraction
 definitions and tolerances: reference.py. Run via sanity/run.py --pdk gf180mcu.
 """
@@ -24,12 +26,14 @@ SC_DECK = os.path.join(LOCAL_DECKS, "sc_diode.sp")
 NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 
-def hv_check(rep, name, kind, value, lo, hi, unit, note=""):
-    """A row of the LDMOS / Schottky checks. It is a known deviation only while
-    the value is outside the published limits and inside the window recorded
-    for it (reference.HV_KNOWN); anything else, a value on a limit or NaN
-    included, is checked against the published limits."""
-    window, reason = ref.HV_KNOWN.get(name, (None, None))
+def hv_check(rep, name, kind, value, lo, hi, unit, note="", table=None):
+    """A row with a windowed known deviation: the LDMOS / Schottky checks and,
+    with table=reference.MOS_KNOWN, those of issue #252. It is a known
+    deviation only while the value is outside the published limits and inside
+    the window recorded for it (reference.HV_KNOWN by default); anything else,
+    a value on a limit or NaN included, is checked against the published
+    limits."""
+    window, reason = (ref.HV_KNOWN if table is None else table).get(name, (None, None))
     if window is not None and window[0] <= value <= window[1] and not lo <= value <= hi:
         rep.known(name, value, lo, hi, unit, 1, reason)
     else:
@@ -305,6 +309,118 @@ def bsim46_shift(rep, data, ng, work, models, header, cards):
     print()
 
 
+def mos_metrics(sweeps, w, vdd):
+    """Idsat (uA/um), Vth0 (V) and Idlin (uA/um) from mos_sweeps() run with
+    vlin = 0.05 V and vaux = reference.IDLIN_VDS; magnitudes."""
+    return dict(idsat_uA_um=at_bias(*sweeps["vg_sat"], vdd) / w * 1e6,
+                vth0=vt_max_gm(*sweeps["vg_lin"], 0.05),
+                idlin_uA_um=at_bias(*sweeps["vg_aux"], vdd) / w * 1e6)
+
+
+def target_report(rep, name, m, target):
+    """Check mos_metrics() against (Idsat, Vth0) or (Idsat, Vth0, Idlin)."""
+    t = ref.TOL
+    idsat, vth0 = target[:2]
+    hv_check(rep, name + " Idsat", "published", m["idsat_uA_um"], idsat * (1 - t["idsat"]),
+             idsat * (1 + t["idsat"]), "uA/um", table=ref.MOS_KNOWN)
+    hv_check(rep, name + " Vth0", "published", m["vth0"], vth0 - t["vth0"], vth0 + t["vth0"], "V",
+             table=ref.MOS_KNOWN)
+    if len(target) > 2:
+        tol = max(target[2] * t["idsat"], ref.IDLIN_ABS_TOL)
+        hv_check(rep, name + " Idlin", "published", m["idlin_uA_um"], target[2] - tol, target[2] + tol,
+                 "uA/um", table=ref.MOS_KNOWN)
+
+
+def corner_header(models, section):
+    return '.include "%s/design.spice"\n.lib "%s/sm141064.spice" %s' % (models, models, section)
+
+
+def mos_5v_checks(rep, data, models, ng, work):
+    print("5 V MOSFETs: [EPS5] / [MRG5] targets and Ioff limit\n")
+    vdd = ref.MOS_5V_VDD
+    for dev, p in ref.MOS_5V.items():
+        pol = -1 if dev.startswith("p") else 1
+        inst = "X1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"])
+        for corner in ref.SECTIONS_MOS:
+            sw = mos_sweeps(ng, work, "%s_%s" % (dev, corner), corner_header(models, corner), inst, pol, vdd,
+                            0.05, ref.IDLIN_VDS, ref.MOS_5V_VOFF, ref.TEMP, last="vg_off")
+            m = mos_metrics(sw, p["w"], vdd)
+            m["ioff_pA_um"] = at_bias(*sw["vg_off"], 0.0) / p["w"] * 1e12
+            data["%s_%s" % (dev, corner)] = m
+            name = "%s %s" % (dev, corner)
+            target_report(rep, name, m, p["targets"][corner])
+            hv_check(rep, name + " Ioff", "bound", m["ioff_pA_um"], 0, ref.MOS_5V_IOFF_MAX, "pA/um",
+                     table=ref.MOS_KNOWN)
+        print()
+
+
+def sab_checks(rep, data, models, ng, work):
+    print("SAB MOSFETs (*_dss) at 3.3, 5 and 6 V: [SAB33] / [SAB5] / [SAB6] targets\n")
+    for p in ref.SAB:
+        dev, vdd = p["dev"], p["vdd"]
+        pol = -1 if dev.startswith("p") else 1
+        inst = "X1 d g s 0 %s w=%gu l=%gu d_sab=%gu s_sab=%gu" % (dev, p["w"], p["l"], p["d_sab"], p["s_sab"])
+        for corner in ref.SECTIONS_MOS:
+            tag = "%s %gV %s" % (dev, vdd, corner)
+            sw = mos_sweeps(ng, work, tag.replace(" ", "_").replace(".", "p"), corner_header(models, corner), inst,
+                            pol, vdd, 0.05, ref.IDLIN_VDS, vdd, ref.TEMP, last="vg_sat")
+            m = data[tag] = mos_metrics(sw, p["w"], vdd)
+            target_report(rep, tag, m, p["targets"][corner])
+        print()
+
+
+def nvt_off_metrics(vg_lin, vg_off, w):
+    """Vt0 (V, max gm at 0.1 V) and the drain current (uA/um) at Vgs = Vt0 -
+    reference.NVT_OFF["below_vt0"]; NaN where the off sweep does not reach
+    that gate voltage."""
+    vt0 = vt_max_gm(*vg_lin, ref.DEVICES["nfet_06v0_nvt"]["vlin"])
+    vg = vt0 - ref.NVT_OFF["below_vt0"]
+    return dict(vt0=vt0, vg_off_V=vg, ioff_uA_um=at_bias(*vg_off, vg) / w * 1e6)
+
+
+def nvt_off_checks(rep, data, models, ng, work):
+    p, off = ref.DEVICES["nfet_06v0_nvt"], ref.NVT_OFF
+    print("Native nFET %g/%g um gated-off leakage, Vds %g V, Vgs = Vt0 - %g V: [EPSN]\n"
+          % (p["w"], p["l"], off["vds"], off["below_vt0"]))
+    inst = "M1 d g s 0 nfet_06v0_nvt w=%gu l=%gu" % (p["w"], p["l"])
+    for corner in ref.SECTIONS_MOS:
+        name = "nfet_06v0_nvt %s" % corner
+        sw = mos_sweeps(ng, work, "nvt_off_%s" % corner, corner_header(models, corner), inst, 1, p["vdd"],
+                        p["vlin"], None, off["vds"], ref.TEMP, vgstart=off["vgstart"], last="vg_off")
+        m = data["nfet_06v0_nvt_off_%s" % corner] = nvt_off_metrics(sw["vg_lin"], sw["vg_off"], p["w"])
+        hv_check(rep, name + " gated-off Ioff", "bound", m["ioff_uA_um"], 0, off["max"], "uA/um",
+                 "(typ %g; Vt0 %.3f V)" % (off["typ"], m["vt0"]), table=ref.MOS_KNOWN)
+    print()
+
+
+def res_3k_report(rep, rsheet):
+    """Check {library section: Rsheet} of the 3 kohm/sq poly resistor."""
+    r = ref.RES_3K
+    lo, typ, hi = r["window"]
+    for section in ref.RES_SECTIONS:
+        hv_check(rep, "%s %s Rsheet" % (r["model"], section), "published", rsheet[section], lo, hi, "ohm/sq",
+                 "(typ %g)" % typ, table=ref.MOS_KNOWN)
+    hv_check(rep, r["model"] + " Rsheet rises res_ff to res_ss", "derived",
+             ordering([rsheet[s] for s in ref.RES_SECTIONS], True), 1, 1, "", table=ref.MOS_KNOWN)
+    rep.info(r["model"] + " TCR1", None, "ppm/K", 1, "([EPS] prints '--')")
+
+
+def res_3k_checks(rep, data, models, ng, work):
+    r = ref.RES_3K
+    print("3 kohm/sq poly %s, W = %g um: [EPSR3] window at the res_* sections\n" % (r["model"], r["w"]))
+    rsheet = {}
+    for section in ref.RES_SECTIONS:
+        deck = render(PASSIVE_DECK, work, "%s_%s" % (r["model"], section), MODELS=models, RES=section, VDC=0.1,
+                      INSTANCE="X1 a 0 0 %s r_width=%gu r_length=%gu" % (r["model"], r["w"], r["l"]),
+                      TEMPS=ref.TEMP, MEASURE='op\n  echo "RESULT_X $t $&@v1[i]"')
+        log = ngspice(ng, deck, cwd=work)
+        (current,) = re.findall(r"^RESULT_X \S+ (\S+)", log, re.M)
+        rsheet[section] = 0.1 / abs(float(current)) * r["w"] / r["l"]
+    data[r["model"] + " rsheet"] = rsheet
+    res_3k_report(rep, rsheet)
+    print()
+
+
 def passives(rep, ng, work, models, data):
     print("Passives and temperature coefficients (-40 to 125 C)\n")
     temps = " ".join(str(t) for t in ref.TEMPS)
@@ -313,6 +429,7 @@ def passives(rep, ng, work, models, data):
         measure = ('op\n  echo "RESULT_X $t $&@v1[i]"' if kind != "cap" else
                    'ac lin 1 100k 100k\n  let cc = -imag(i(v1))/(2*pi*100e3)\n  echo "RESULT_X $t $&cc"')
         deck = render(PASSIVE_DECK, work, "p_" + model, MODELS=models, VDC=0 if kind == "cap" else 0.1,
+                      RES="res_typical",
                       INSTANCE="X1 %s %s %s" % (nodes, model, geom), TEMPS=temps, MEASURE=measure)
         log = ngspice(ng, deck, cwd=work)
         xs = [(float(t), abs(float(v))) for t, v in re.findall(r"^RESULT_X (\S+) (\S+)", log, re.M)]
@@ -676,6 +793,10 @@ def run(prefix, ng):
                           vth_t - t["vth0"], vth_t + t["vth0"], "V", 1)
             print()
 
+        mos_5v_checks(rep, data, models, ng, work)
+        sab_checks(rep, data, models, ng, work)
+        nvt_off_checks(rep, data, models, ng, work)
+        res_3k_checks(rep, data, models, ng, work)
         ldmos_checks(rep, data, models, ng, work)
         diode_checks(rep, data, models, ng, work)
         passives(rep, ng, work, models, data)

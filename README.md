@@ -3,8 +3,8 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **2,075 cited device, corner, mismatch, noise
-and interconnect checks** (plus 84 documented upstream deviations).
+on demand, and verified across **2,146 cited device, corner, mismatch, noise
+and interconnect checks** (plus 92 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 2,075-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -25,7 +25,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **681/681** (+43 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **294/294** (+18 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+8 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **388/388** (+19 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -296,7 +296,7 @@ job fails with the measured counts, and the difference is noted here.
     pass cards are BSIM3 (level 49, version 3.2: BSIM3v32). The separately
     installed SONOS flash BSIM3 cards are outside the sanity-suite inventory.
 - **GF180MCU.** Idsat and Vth0 of five FETs against GF's typical EP
-  targets. All match to printed precision (e.g. 510.0 vs 510 µA/µm,
+  targets (the 5 V, SAB and resistor rows are listed below). All match to printed precision (e.g. 510.0 vs 510 µA/µm,
   0.630 vs 0.63 V). Ioff and subthreshold slope are checked against the
   electrical-spec limits.
   - BSIM4 code version: all 198 MOS cards in `sm141064.spice` and both 10 V
@@ -327,6 +327,26 @@ job fails with the measured counts, and the difference is noted here.
     RC ladder is checked against the closed-form Elmore delay with the
     published M1 sheet resistance. Capacitance per length exists only as
     plots, so it is an explicit gap, as is the via height.
+  - 5 V `nfet_05v0` (10/0.6 µm) and `pfet_05v0` (10/0.5 µm) at ss, typical
+    and ff: Idsat and Vth0 against GF's 5 V targets, Ioff at 5.5 V against
+    the 10 pA/µm limit. Seven **known deviations**: nFET Vth0 is 0.842 V at
+    ss and 0.716 V typical (printed 0.82, 0.70); pFET Vth0 is 0.976, 0.846
+    and 0.715 V (printed 0.96, 0.83, 0.70); and pFET Idsat is 189 and
+    235 µA/µm at ss and typical (printed 200, 240). GF's 5 V SAB table
+    prints different values for the same cards (e.g. 0.72 / 0.84 V typical
+    Vth0), and the pFET model follows that one.
+  - SAB (`*_dss`) MOSFETs at 3.3 V (10/0.28 µm), 5 V (10/0.6, 10/0.5) and
+    6 V (10/0.7, 10/0.55), each polarity: Idsat, Vth0 and Idlin at ss,
+    typical and ff. All match. GF states no Idlin bias: |Vds| = 0.1 V is
+    assumed.
+  - `nfet_06v0_nvt` gated-off leakage (Vgs = Vt0 − 0.5 V, 6.6 V) against
+    the 50 µA/µm limit, with the model's own extracted Vt0. The model gives
+    about 1.3·10⁻⁶ µA/µm, so the limit as printed is very loose (the printed
+    typical of 1 would match if the unit were pA/µm; that is not assumed).
+  - `ppolyf_u_3k` sheet resistance at `res_ff`, `res_typical` and `res_ss`
+    (2263, 3017, 3771 Ω/□) against GF's 2250–3750 window. One **known
+    deviation**: `res_ss` is 0.6 % above the maximum. Its TCR1 and VCR1 are
+    gaps.
   - 10 V asymmetric LDMOS (`nfet_10v0_asym`, `pfet_10v0_asym`, 25/0.6 µm)
     at slow, typical and fast: Idsat and Vtlin against GF's HV targets,
     Idlin and Ioff (Vgs = 0 assumed) against the electrical-spec limits.
@@ -395,8 +415,9 @@ Where a PDK publishes corner values, the corners are checked too. How strong
 each check is depends on what was published:
 
 - **GF180MCU (published).** The ss and ff models land on GF's slow and fast
-  EP targets for Idsat and Vth0, for all five FETs, within 2 % / 10 mV. The
-  10 V LDMOS do too, apart from the pFET Vtlin columns (above).
+  EP targets for Idsat and Vth0, for all five 3.3 V, 6 V and native FETs,
+  within 2 % / 10 mV. The SAB FETs do too, as do the 10 V LDMOS apart from
+  the pFET Vtlin columns and the 5 V FETs apart from the rows listed above.
 - **SKY130 (published, relative to TT).** Each corner's shift from TT
   matches the table's own shift: Idsat within 3 %, Vt within 15 mV.
   - FF and SS check out fully.
@@ -693,8 +714,9 @@ IHP's measured silicon.
 
 ### Related work and explanations
 
-A web search (October 2026) found no earlier report of any of these known
-deviations, and no other cross-PDK suite like this one. Related work:
+A web search (October 2026) found no earlier report of any of the known
+deviations recorded at that time (the GF180MCU 5 V and 3 kΩ/□ ones are
+later and were not searched for), and no other cross-PDK suite like this one. Related work:
 
 - GF180MCU's model repository has its own regression suite. It compares
   ngspice with foundry measurements (`models/ngspice/testing/regression`,

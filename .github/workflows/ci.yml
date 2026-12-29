@@ -193,7 +193,7 @@ jobs:
           fi
           if [ "$PDK" = gf180mcu ]; then
             NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
-            python3 -m unittest sanity.gf180mcu.test_model_versions sanity.gf180mcu.test_ldmos_diode
+            python3 -m unittest sanity.gf180mcu.test_model_versions sanity.gf180mcu.test_ldmos_diode sanity.gf180mcu.test_mos5v_sab
           fi
           case "$PDK" in
             asap*|gt2n|tr1um) PDKDIFF_PREFIX="$PREFIX" python3 -m unittest sanity.test_pdkdiff_kits ;;
