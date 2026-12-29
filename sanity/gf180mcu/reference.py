@@ -90,6 +90,88 @@ TOL = dict(
 )
 
 # ---------------------------------------------------------------------------
+# 10 V asymmetric LDMOS and Schottky diode (issue #242).
+#
+# Same repository and commit as [MRG] / [EPS] above. SHA-256 of each file
+# (under docs/analog/):
+#
+# [HVMRG] model_parameters/HV/tables_clear/5_Nominal1.csv
+#         b373ec0fb81e711f7fc31612acdfe33d4efaaf27f5674816598d9765867c2db0
+#         EP targets, slow / typical / fast, W/L = 25/0.6, nf=1; and
+#         .../5_Nominal2.csv
+#         aaaac0f8413ff709bad45924770d7a5508efe2e11c9bdde9ca323c5d7dfa87c7
+#         its biases: Idsat at |Vds| = 10 V, |Vgs| = 6 V; Vtlin at
+#         |Vds| = 0.05 V, |Id| = 0.1 * (W/L) uA.
+# [HVEPS] spice/elec_specs/tables_clear/8_LDMOS1.csv (LDNMOS)
+#         00361dbfaeeb4ac29266e640e576cad4bb6fdbafe30b55528ca6fc581e6099f8
+#         and .../8_LDMOS2.csv (LDPMOS)
+#         4a5a1b7cde281e97ed68ef409d6fefd6d6955c002d725e36e8c68921a22d0932
+#         Idlin at |Vgs| = 6 V, |Vds| = 0.1 V (MIN / TYP / MAX) and Ioff at
+#         |Vds| = 11 V, 25 C (upper limit on the magnitude: 20 pA/um).
+# [SCEP]  model_parameters/LV/tables_clear/24_EP_Nominal.csv
+#         9ec52b0321b2dbeb566b57a40391580a453c59adde7fd6bd3550c3d697ac55ae
+#         sc_diode, W/L/m = 0.62u/20u/4: BV min -10, typ -17 V; I_leak typ 35,
+#         max 200 nA/um^2; Von 0.22 / 0.32 / 0.42 V. The CSV has no bias; the
+#         page that includes it (model_parameters/LV/LV_3.rst, section 3.2)
+#         states them: Von at a forward 1 uA/um^2, BV at a reverse
+#         10 uA/um^2, I_leak at 6.6 V reverse.
+#
+# Assumptions and normalisation:
+#   LDMOS  currents are divided by W = 25 um; source and bulk at 0 V; pFET
+#          values carry GF's negative sign. [HVEPS] gives no gate bias for
+#          Ioff: Vgs = 0 is assumed. Vtlin is interpolated in log(|Id|). The
+#          simulated Ioff includes ngspice's gmin (about 0.4 pA/um here).
+#   diode  area = W * L * m = 0.62 * 20 * 4 = 49.6 um^2 (inferred: m parallel
+#          fingers); current densities are per that area. The instance is
+#          given as area = 12.4 um^2, pj = 41.24 um, m = 4. The card's
+#          sidewall terms (jsw, cjp) are zero. 25 C.
+# Tolerances: the LDMOS targets and the diode's typical targets get an
+# allowance for the printed rounding (Idsat 3 figures, 2 %; Vtlin and Von
+# 2 decimals, 10 mV; I_leak 2 figures, 2 % (+-0.5 nA/um^2 is 1.4 %); BV a
+# whole volt, +-0.5 V). Published MIN / MAX limits are applied as printed,
+# with no allowance.
+LDMOS = dict(w=25, l=0.6, vg=6.0, vlin=0.05, vidlin=0.1, vsat=10.0, voff=11.0, vstep=0.005)
+LDMOS_ICC = 0.1 * LDMOS["w"] / LDMOS["l"] * 1e-6  # A
+# GF corner name -> smbb000149.spice section
+LDMOS_SECTIONS = {"slow": "ss", "typical": "typical", "fast": "ff"}
+# [HVMRG], signed: device -> corner -> (Idsat uA/um, Vtlin V), as printed
+LDMOS_TARGETS = {
+    "nfet_10v0_asym": {"slow": (444, 0.97), "typical": (535, 0.84), "fast": (626, 0.71)},
+    "pfet_10v0_asym": {"slow": (-200, -0.88), "typical": (-260, -1.02), "fast": (-320, -1.16)},
+}
+# [HVEPS] Idlin (uA/um), ordered numerically, and |Ioff| max (pA/um)
+LDMOS_IDLIN = {"nfet_10v0_asym": (20.1, 33.5), "pfet_10v0_asym": (-11.3, -6.75)}
+LDMOS_IOFF_MAX = 20.0
+
+SC_DIODE = dict(w=0.62, l=20.0, m=4)
+SC_AREA = SC_DIODE["w"] * SC_DIODE["l"] * SC_DIODE["m"]  # um^2
+SC_SECTIONS = {"slow": "diode_ss", "typical": "diode_typical", "fast": "diode_ff"}
+SC_BIAS = dict(von_uA_um2=1.0, bv_uA_um2=10.0, vleak=6.6)
+SC_SWEEP = dict(start=-25.0, stop=1.0, step=0.005)
+SC_VON = (0.22, 0.42)      # V, [SCEP] min, max
+SC_BV_MIN = 10.0           # V, magnitude of [SCEP] min -10
+SC_LEAK_MAX = 200.0        # nA/um^2
+SC_TYP = dict(von=(0.32, 0.010), leak=(35.0, 0.7), bv=(17.0, 0.5))  # (target, +-)
+
+# Report row name -> why the pinned model departs from the printed value.
+_PFET_VT = ("[HVMRG] prints |Vtlin| 0.88 V for slow and 1.16 V for fast, against its own slow / fast "
+            "Idsat and the 3.3 V table's order; the model's slow corner has the larger |Vtlin| (1.163 V) "
+            "and fast the smaller (0.887 V), each within 10 mV of the other column")
+HV_KNOWN = {
+    "pfet_10v0_asym slow Vtlin": _PFET_VT,
+    "pfet_10v0_asym fast Vtlin": _PFET_VT,
+    "pfet_10v0_asym |Vtlin| rises slow to fast": _PFET_VT,
+    "nfet_10v0_asym fast Idlin": "the ff model gives 33.51 uA/um, 0.01 above the printed maximum "
+                                 "(within the rounding of its 3 figures)",
+    "sc_diode slow Von": "the diode_ss model gives 0.4207 V, 0.7 mV above the printed maximum "
+                         "(within the rounding of its 2 decimals)",
+    "sc_diode fast I_leak": "the diode_ff model gives 206 nA/um^2 at 6.6 V, 3 % above the printed maximum",
+    "sc_diode w/l instance: current ratio m=4 / m=1":
+        "ngspice 47 applies m twice to a level=3 diode given by w and l (16x instead of 4x); "
+        "give area and pj with m instead",
+}
+
+# ---------------------------------------------------------------------------
 # BSIM4 code version of the pinned MOS cards (issue #192).
 #
 # Every MOS card of sm141064.spice and smbb000149.spice at the pin declares

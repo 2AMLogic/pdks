@@ -187,7 +187,7 @@ jobs:
           fi
           if [ "$PDK" = gf180mcu ]; then
             NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_pdkdiff
-            python3 -m unittest sanity.gf180mcu.test_model_versions
+            python3 -m unittest sanity.gf180mcu.test_model_versions sanity.gf180mcu.test_ldmos_diode
           fi
 
       - name: A copied IHP install is compared through its own OSDI models

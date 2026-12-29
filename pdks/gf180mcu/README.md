@@ -12,6 +12,48 @@ The full open_pdks build of gf180mcu is a 334 MB tarball, most of it
 standard cells and layout; ngspice device simulation needs only these
 four files.
 
+## 10 V LDMOS and Schottky diode
+
+`sanity/gf180mcu/checks.py` checks both 10 V asymmetric LDMOS
+(`smbb000149.spice`, sections `ss`, `typical`, `ff`) and `sc_diode`
+(`sm141064.spice`, sections `diode_ss`, `diode_typical`, `diode_ff`) at 25 °C.
+Sources are public documentation of `google/gf180mcu-pdk` at
+`de3240d7529a6970437ac3344820aaae7839f215`, under `docs/analog/` (fetched only
+to read, nothing is committed):
+
+| File | SHA-256 | Gives |
+|---|---|---|
+| `model_parameters/HV/tables_clear/5_Nominal1.csv` | `b373ec0fb81e711f7fc31612acdfe33d4efaaf27f5674816598d9765867c2db0` | LDMOS Idsat and Vtlin targets (published) |
+| `model_parameters/HV/tables_clear/5_Nominal2.csv` | `aaaac0f8413ff709bad45924770d7a5508efe2e11c9bdde9ca323c5d7dfa87c7` | their biases: Idsat at \|Vds\| 10 V, \|Vgs\| 6 V; Vtlin at \|Vds\| 0.05 V, \|Id\| 0.1·W/L µA |
+| `spice/elec_specs/tables_clear/8_LDMOS1.csv` | `00361dbfaeeb4ac29266e640e576cad4bb6fdbafe30b55528ca6fc581e6099f8` | LDNMOS Idlin and Ioff limits (bounds) |
+| `spice/elec_specs/tables_clear/8_LDMOS2.csv` | `4a5a1b7cde281e97ed68ef409d6fefd6d6955c002d725e36e8c68921a22d0932` | LDPMOS Idlin and Ioff limits (bounds) |
+| `model_parameters/LV/tables_clear/24_EP_Nominal.csv` | `9ec52b0321b2dbeb566b57a40391580a453c59adde7fd6bd3550c3d697ac55ae` | `sc_diode` BV, leakage, Von |
+
+| Device | Quantity | Slow / typical / fast target, or limit |
+|---|---|---|
+| `nfet_10v0_asym` 25/0.6, nf = 1 | Idsat (µA/µm); Vtlin (V) | 444 / 535 / 626; 0.97 / 0.84 / 0.71 |
+| `pfet_10v0_asym` 25/0.6, nf = 1 | Idsat; Vtlin | −200 / −260 / −320; −0.88 / −1.02 / −1.16 |
+| LDNMOS; LDPMOS | Idlin, \|Vgs\| 6 V, \|Vds\| 0.1 V (µA/µm) | 20.1 to 33.5; −11.3 to −6.75 |
+| both | \|Ioff\|, \|Vds\| 11 V (pA/µm) | ≤ 20 |
+| `sc_diode` 0.62/20 µm, m = 4 | Von; \|BV\|; leakage | 0.22 to 0.42 V (typ 0.32); ≥ 10 V (typ 17); ≤ 200 nA/µm² (typ 35) |
+
+- Currents are divided by W = 25 µm; source and bulk are at 0 V.
+- The specification gives no gate bias for Ioff: **Vgs = 0 is assumed**. The
+  simulated 0.45 pA/µm is mostly ngspice's `gmin`.
+- The diode CSV gives no bias. The Model Reference Guide page that includes it
+  (`model_parameters/LV/LV_3.rst`, 3.2) does: Von at 1 µA/µm² forward, BV at
+  10 µA/µm² reverse, leakage at 6.6 V reverse.
+- Diode area is W·L·m = 49.6 µm² (inferred: `m` parallel fingers). The
+  instance is `area=12.4p pj=41.24u m=4`; the card's sidewall terms are zero.
+- The same area given as `w=0.62u l=20u m=4` draws 16× the `m=1` current in
+  ngspice 47, not 4×. Use `area` and `pj`.
+- Targets allow for printed rounding (Idsat 2 %, Vtlin and Von 10 mV, leakage
+  2 %, BV 0.5 V); printed MIN/MAX limits are applied as they stand.
+
+The departures from the printed values are recorded in
+`sanity/gf180mcu/reference.py` (`HV_KNOWN`) and summarised in the
+[repository README](../../README.md).
+
 ## Interconnect
 
 Source research (public documentation of `google/gf180mcu-pdk` at commit
