@@ -70,6 +70,7 @@ Python 3.8+, stdlib only.
 """
 
 import argparse
+import codecs
 import hashlib
 import importlib.util
 import json
@@ -195,33 +196,46 @@ def gf180mcu():
                 conditions=lambda devices: simple_conditions(devices, "typical"))
 
 
-# --- Corner library inputs (SKY130 and IHP) -------------------------------------
+# --- SPICE library inputs -------------------------------------------------------
 
-SPICE_DIRECTIVE = re.compile(r"^[ \t]*\.(include|inc|lib|endl)(?=[ \t\r\n]|$)"
-                             r"([^\r\n]*(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*)", re.I | re.M)
+# Model bytes use the filesystem encoding for paths. Selectors are UTF-8 text.
+SPICE_FILE_BOM = re.escape(os.fsdecode(codecs.BOM_UTF8))
+
+# ngspice expands .inc* on the physical line, before joining continuations.
+# A .lib section can put its second operand on a later + line.
+SPICE_DIRECTIVE = re.compile(
+    rf"^[ \t]*(?:\ufeff|{SPICE_FILE_BOM})?\.(?:"
+    r"(?P<include>inc[^ \t\r\n]*)(?P<line>[^\r\n]*)|"
+    r"(?P<section>lib|endl)(?=[ \t\r\n]|$)(?P<body>[^\r\n]*"
+    r"(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*))",
+    re.I | re.M)
 SPICE_CONTINUATION = re.compile(r"^[ \t]*\+([^\r\n]*)", re.M)
 SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
-SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
+SPICE_ARGUMENT = re.compile(r"[ \t]*" + FILE_ARGUMENT)
 
 
-def spice_lines(body):
-    """Yield uncommented directive lines and their offsets in the original body."""
-    starts = [0] + [m.start(1) for m in SPICE_CONTINUATION.finditer(body)]
-    for start in starts:
-        raw = body[start:].partition("\n")[0]
-        line = SPICE_COMMENT.sub(lambda m: m[1] or "", raw)
-        if line.strip():
-            yield line.lstrip(), start + len(line) - len(line.lstrip())
+def include_parts(match, side, path):
+    """Read an ordinary include's filename and keep the rest of its line verbatim."""
+    command = (match["include"] or match["section"]).lower()
+    if command not in ("include", "inc"):
+        raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
+    line = match["line"]
+    token = SPICE_ARGUMENT.match(SPICE_COMMENT.sub(lambda m: m[1] or "", line))
+    if not token:
+        raise Invalid("%s: missing or invalid filename for .%s in %s" % (side, command, path))
+    return next(value for value in token.groups() if value is not None), line[token.end():]
 
 
-def spice_directive(match):
-    """Read file and section operands, keeping quoted paths intact."""
-    command, body = match[1].lower(), match[2]
+def section_directive(match):
+    """Read .lib file and section operands, keeping quoted paths intact."""
+    command = match["section"].lower()
     if command == "endl":
         return command, ()
-    rest = " ".join(line for line, _ in spice_lines(body))
+    body = match["body"]
+    lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
+    rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
     args = []
-    for _ in range(2 if command == "lib" else 1):
+    for _ in range(2):
         if not rest:
             break
         token = SPICE_ARGUMENT.match(rest)
@@ -232,8 +246,13 @@ def spice_directive(match):
     return command, args
 
 
-def spice_directives(text):
-    return map(spice_directive, SPICE_DIRECTIVE.finditer(text))
+def spice_directives(text, side, path):
+    for match in SPICE_DIRECTIVE.finditer(text):
+        if match["include"]:
+            filename, _ = include_parts(match, side, path)
+            yield "include", (filename,)
+        else:
+            yield section_directive(match)
 
 
 def resolve_include(filename, parent, source_dirs):
@@ -263,7 +282,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             except OSError as e:
                 raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, key, e)) from None
             # Include operands are filesystem paths. Comments need not be UTF-8.
-            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data)))
+            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data), side, path))
         return parsed[key]
 
     def record(paths):
@@ -283,9 +302,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             # inlines .include before selecting and expanding .lib sections.
             source_dirs[os.path.dirname(path)] = None
             for command, args in read(path)[1]:
-                if command in ("include", "inc"):
-                    if not args:
-                        raise Invalid("%s: cannot parse .%s directive in %s" % (side, command, path))
+                if command == "include":
                     included = resolve_include(args[0], path, source_dirs)
                     yield from expand_includes(included, source_dirs, parents)
                 else:
@@ -509,19 +526,6 @@ def commit_stamp(prefix, side, pdk):
     return fields[1], fields[2]
 
 
-def include_parts(match, side, path):
-    """Return the filename and the original text after its operand. A + line
-    can extend the included file's last statement when ngspice expands it."""
-    command, body = match[1].lower(), match[2]
-    if command in ("include", "inc"):
-        line, start = next(spice_lines(body), ("", 0))
-        token = SPICE_ARGUMENT.match(line)
-        if token:
-            filename = next(value for value in token.groups() if value is not None)
-            return filename, body[start + token.end():]
-    raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
-
-
 def local_section(path, section, models, side, pdk):
     """The body of one section of an installed corner selector, to be placed in
     a deck, with every .include pointed at the card of that name in this
@@ -530,7 +534,9 @@ def local_section(path, section, models, side, pdk):
     text = read_text(path, side, pdk + " corner selector")
     start = None
     for m in SPICE_DIRECTIVE.finditer(text):
-        command, args = spice_directive(m)
+        if not m["section"]:
+            continue
+        command, args = section_directive(m)
         if start is None:
             if command == "lib" and len(args) == 1 and args[0].lower() == section:
                 start = m.end()
@@ -566,9 +572,10 @@ def require_leaf_cards(cards, side, pdk):
                 text = os.fsdecode(f.read())
         except OSError as e:
             raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, path, e)) from None
-        if next(spice_directives(text), None) is not None:
-            raise Invalid("%s: %s holds an .include or .lib directive, which this comparison does not follow"
-                          % (side, path))
+        match = SPICE_DIRECTIVE.search(text)
+        if match:
+            raise Invalid("%s: %s holds a .%s directive, which this comparison does not follow"
+                          % (side, path, match["include"] or match["section"]))
 
 
 def compiled_kit(pdk, title, devices, osdi_name, selector, corners, conditions):

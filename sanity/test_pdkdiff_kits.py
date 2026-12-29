@@ -19,6 +19,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from sanity import pdkdiff
@@ -198,6 +199,24 @@ class LibraryTest(Base):
                 self.refused(pdk, root, root, name)
                 shutil.rmtree(root)
 
+    def test_unsupported_include_variants_are_refused_before_simulation(self):
+        for pdk, name, directive in (
+                ("tr1um", "ip62_models", ".incpslt"),
+                ("tr1um", TR_CARDS[0], ".incl"),
+                ("asap5", "asap5.lib", ".IncPsLt"),
+                ("asap7", "7nm_TT.pm", ".incpslt")):
+            with self.subTest(pdk=pdk, name=name, directive=directive):
+                good = stand_in(os.path.join(self.tmp, name), pdk)
+                bad = shutil.copytree(good, good + "-copy")
+                models = models_dir(bad, pdk)
+                card = write(os.path.join(models, "extra.lib"), "* extra model\n")
+                body = '%s "%s"\n' % (directive, card)
+                if name == "asap5.lib":
+                    body = ".lib tt\n" + body + ".endl\n"
+                write(os.path.join(models, name), body)
+                with mock.patch.object(pdkdiff, "simulator", side_effect=AssertionError("launched simulator")):
+                    self.refused(pdk, good, bad, directive.lower())
+
     def test_links_into_the_other_prefix_are_refused(self):
         for pdk in KITS:
             original = stand_in(os.path.join(self.tmp, pdk), pdk)
@@ -304,6 +323,37 @@ class TR1umInstallTest(Base):
         self.assertIn("models_IP62_mos_v2.lib sha256 %s" % pdkdiff.file_sha256(card),
                       report.split("\ncandidate  ")[1])
         self.assertIn("4 comparisons: 2 identical, 2 changed", report)
+
+    def test_candidate_include_needs_a_filename_on_its_own_line(self):
+        original = self.install("original")
+        copy = shutil.copytree(original, os.path.join(self.tmp, "copy"))
+        entry = Path(models_dir(copy, "tr1um")) / "ip62_models"
+        entry.write_text(entry.read_text().replace(".include ", ".include\n+ ", 1))
+        self.refused("tr1um", original, copy, "candidate: missing or invalid filename for .include in %s" % entry)
+
+    def test_bom_prefixed_include_is_staged_and_hashed(self):
+        original = self.install("original")
+        entry = Path(models_dir(original, "tr1um")) / "ip62_models"
+        entry.write_text(".include %s\n" % TR_CARDS[0], encoding="utf-8-sig")
+        copy = shutil.copytree(original, os.path.join(self.tmp, "copy"))
+
+        status, report, err = self.diff("tr1um", original, copy)
+        self.assertEqual((status, err), (0, ""), report + err)
+        self.assertIn("4 comparisons: 4 identical, 0 changed", report)
+        self.assertEqual(report.count("sha256 " + pdkdiff.file_sha256(entry)), 2)
+
+        # An absolute include can simulate successfully even if the manifest misses it.
+        models = Path(models_dir(copy, "tr1um"))
+        card = models / TR_CARDS[0]
+        entry = models / "ip62_models"
+        entry.write_text('.include "%s"\n' % card, encoding="utf-8-sig")
+        card.write_text(card.read_text().replace("vth0=0.7 ", "vth0=0.71 "))
+        status, report, err = self.diff("tr1um", original, copy)
+        self.assertEqual((status, err), (1, ""), report + err)
+        self.assertIn("4 comparisons: 2 identical, 2 changed", report)
+        candidate = report.split("\ncandidate  ")[1]
+        for path in (entry, card):
+            self.assertIn("%-14s sha256 %s" % (path.name, pdkdiff.file_sha256(path)), candidate)
 
     def test_continuation_after_include_matches_native_ngspice(self):
         original = self.install("original")

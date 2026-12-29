@@ -735,6 +735,8 @@ comparison resolves each relative include by searching the model directories
 in the order first opened, then beside the including file. It hashes the
 original files and points each include at its selected copy in the simulation
 directory. A space in either prefix therefore preserves the model selection.
+The comparison follows `.include` and `.inc` with a filename on the same
+line. Other include variants, such as `.incpslt`, exit 2 before simulation.
 
 Prepare two prefixes, one per pin, and compare them with one binary:
 
