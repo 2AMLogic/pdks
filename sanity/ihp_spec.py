@@ -42,7 +42,7 @@ _pmos, [G2] 2.4-2.5; the [C5L] HV rows have the same values).
               window, and no formula. Printed here as Ic(0.9) / slope - 0.9,
               slope the secant from VCE = 0.7 to 1.1 V. The model's Ic(VCE)
               is not a straight line over that span for every type, so the
-              number depends on this choice.
+              number depends on this choice. A zero slope leaves VA undefined.
   A.s  fT:    |h21| at 40 GHz times 40 GHz (a -20 dB/decade extrapolation),
               VCE = 1.2 V, maximum over VBE (four emitters, Nx = 4).
   A.s  fmax:  sqrt(U) at 40 GHz times 40 GHz, U Mason's unilateral gain from
@@ -769,10 +769,17 @@ def hbt_checks(rep, ng, work, models, spiceinit):
             else:
                 rep.check(name, "published", value, lo, hi, u, s, "(typ %g %s)" % (typ * s, u))
         slope = (abs(r["ic_va_hi"]) - abs(r["ic_va_lo"])) / 0.4
-        vals["va"] = abs(r["ic_va"]) / slope - 0.9
-        rep.info("%s_VA" % dev.upper(), vals["va"], "V", 1,
-                 "(target %g V, no window; A.o, not checked)" % t["va"])
+        if slope == 0:
+            vals["va"] = None
+            note = "(undefined: zero slope of Ic from VCE = 0.7 to 1.1 V)"
+        else:
+            vals["va"] = abs(r["ic_va"]) / slope - 0.9
+            note = "(target %g V, no window; A.o, not checked)" % t["va"]
+        rep.info("%s_VA" % dev.upper(), vals["va"], "V", 1, note)
         data[dev] = vals
+        if dev == "npn13G2":
+            # Preserve the original results.hbt fields alongside the per-device results.
+            data.update(beta=vals["beta"], ic07=vals["ic07"], ft=vals["ft"])
     return data
 
 
