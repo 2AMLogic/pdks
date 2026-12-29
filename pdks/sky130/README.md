@@ -49,6 +49,42 @@ poly generic resistors. `res_generic_nw`, `_l1` and `_m1`–`_m5` exist only as
 `.model` cards (`sky130_fd_pr__model__r+c.model.spice`), so they are used as
 `R` instances. Instance `w` and `l` are in µm (`.option scale=1.0u`).
 
+## Vertical BJTs and capacitors
+
+The checks use the binned `sky130.lib.spice` at 30 °C. The reference module
+records each table's SHA-256 and the extraction conventions.
+[SkyWater Device Details](https://github.com/google/skywater-pdk/tree/7198cf647113f56041e02abf3eb623692820c5e1/docs/rules/device-details) ·
+[bjt_cap_reference.py](../../sanity/sky130/bjt_cap_reference.py)
+
+| Device | Measurement at TT | Corner check |
+|---|---|---|
+| 5 V vertical NPN and PNP | Force emitter current with collector and base at 0 V. Read IC/IB and forward VBE for both currents on each of the four emitter sizes. All 16 values pass. | Forward gain increases from SS to TT to FF. VBE decreases. |
+| MiM `cap_mim_m3_1` and `cap_mim_m3_2` | Measure 10 µm and 30 µm squares. Correct each side for the layer's linewidth offset and solve for area and perimeter capacitance. Both layers give 2.00 fF/µm² and 0.19 fF/µm. | Both coefficients increase from LL to TT to HH. |
+| VPP | Measure input capacitance per cell on c0 with c1, body and any metal shield grounded. Use 0 V DC except for `CGGIVPPNATIVE`, which needs inversion (+1.8 V). The deck explicitly includes six cells omitted by the binned library. | All 17 increase from LL to TT to HH. |
+| LVT and HVT varactors | One 5 × 5 µm cell per bias, with c1 and body grounded. Accumulation (+1.8 V) gives more capacitance than inversion (−1.8 V) at each corner. | Capacitance at each bias increases from SS to TT to FF. |
+
+The capacitor measurements use the imaginary part of the input admittance
+at 1 MHz. The e-test tables leave temperature, AC frequency and shield
+termination unspecified. For the 3.4 µm PNP, `BF3P4_10` and `VBE3P4_10`
+describe 1 µA. At 30 °C, 1 µA gives 14.50 and 0.6738 V, while 10 µA gives
+the printed nominals of 14.65 and 0.7351 V. The checks use 10 µA.
+
+Two VPP input capacitances exceed their published upper limits. For
+`VPP_100_M3S`, grounded shield and body coupling adds 22.73 fF to the
+93.41 fF finger network, giving 116.14 fF (USL 110.79). For
+`VPP_100_POLYM5S`, the corresponding terms add 21.03 fF to 141.23 fF,
+giving 162.26 fF (USL 161.57). Each cell has a counted check against
+the sum of its pinned TT model terms, with a tolerance of ±0.02 fF.
+A measurement is reported as a known deviation when it matches that
+sum within tolerance and exceeds the published upper limit.
+
+The pinned primitives lack a poly-gated 05v5 NPN and the VPP models named
+by `VPPSYM4` and `VPP25PYSM1M4M5S`. Both MiM `RSCAPM` rows describe
+top-plate sheet resistance. The models contain bottom-metal and via
+resistance only. The eight absolute varactor rows remain gaps because
+the public table omits test multiplicity and its descriptions conflict
+with the row IDs on geometry and bias.
+
 ## Interconnect
 
 Source research (all public documentation of `google/skywater-pdk` at commit

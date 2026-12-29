@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,784 cited device, corner, mismatch, noise
-and interconnect checks** (plus 45 documented upstream deviations).
+on demand, and verified across **1,868 cited device, corner, mismatch, noise
+and interconnect checks** (plus 47 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,784-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,868-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -22,7 +22,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **392/392** (+16 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **476/476** (+18 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **292/292** (+12 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
@@ -226,6 +226,16 @@ job fails with the measured counts, and the difference is noted here.
     - Not covered: deep N-well (`RSDNW`, no model found), the electrical
       linewidths `WN`, `WP` and `WGPUC15`, and `RP0P69NONLIN` (voltages not
       published).
+- **SKY130 vertical BJTs and capacitors.** At 30 °C, all 16 forward gain
+  and base-emitter voltage rows for the two NPN and two PNP sizes pass their
+  e-test limits. Both MiM layers meet the area and perimeter limits. Of 17
+  VPP cells measured at 1 MHz, two exceed their upper limits with the body
+  and shields grounded. `VPP_100_M3S` gives 116.14 fF (limit 110.79) and
+  `VPP_100_POLYM5S` gives 162.26 fF (limit 161.57). Both cells have
+  separate checks against their pinned model capacitance. The LVT and HVT MOS
+  varactors have derived bias and corner checks. Their absolute e-test
+  limits need an unpublished device multiplicity.
+  [Measurement conditions and omitted rows](pdks/sky130/README.md#vertical-bjts-and-capacitors).
 - **SKY130 5 V and native FETs** (`sanity/sky130/hv.py`, sources and
   definitions in `hv_reference.py`). The tables state no temperature, bias
   or Vt method, so these are this repo's conventions: 27 °C, Vds 50 mV for

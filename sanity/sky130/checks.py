@@ -1,8 +1,6 @@
-"""SKY130 sanity checks: threshold voltage, saturation current and leakage of
-the 1.8 V nFET and pFET (plus the LVT nFET and LVT/HVT pFET), and resistance of
-the precision poly and generic resistors, against SkyWater's published e-test
-windows; mismatch, noise, installed decks and interconnect. Sources
-and definitions: reference.py. Run via sanity/run.py --pdk sky130.
+"""SKY130 sanity checks for MOSFETs, vertical BJTs, capacitors, resistors,
+mismatch, noise, installed decks and interconnect. The device modules cite
+their references and extraction methods. Run via sanity/run.py --pdk sky130.
 """
 
 import math
@@ -12,6 +10,7 @@ import os
 import re
 import tempfile
 
+import bjt_cap
 import hv
 import reference as ref
 from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
@@ -610,6 +609,7 @@ def run(prefix, ng):
                     rep.check(label, "published", v, lo, hi, unit, 1, "(table %+.3f)" % want if qty == "vt" else "(table %.3f)" % want)
         resistors(rep, data, ng, work, lib, spiceinit)
         hv.run(rep, data, lib, ng, work, spiceinit)
+        bjt_cap.run(rep, data, lib, os.path.join(prefix, SPICE), ng, work, spiceinit)
         print("")
         mismatch_and_noise(rep, data, prefix, ng, work, spiceinit)
         ngdir = os.path.join(prefix, "sky130", "ngspice")
