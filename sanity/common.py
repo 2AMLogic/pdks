@@ -142,7 +142,9 @@ class Report:
         self.rows, self.failed = [], 0
 
     def info(self, name, value, unit, scale, note=""):
-        print("%-4s %-38s %-9s %10s %-6s  %s" % ("--", name, "info", "%.4g" % (value * scale), unit, note))
+        """Print an informational measurement, or a gap when it is unavailable."""
+        measurement = "gap" if value is None else "%.4g" % (value * scale)
+        print("%-4s %-38s %-9s %10s %-6s  %s" % ("--", name, "info", measurement, unit, note))
 
     def check(self, name, kind, value, lo, hi, unit, scale, note=""):
         ok = math.isfinite(value) and lo <= value <= hi
