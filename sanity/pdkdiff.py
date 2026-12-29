@@ -204,13 +204,22 @@ SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
 SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
 
 
+def spice_lines(body):
+    """Yield uncommented directive lines and their offsets in the original body."""
+    starts = [0] + [m.start(1) for m in SPICE_CONTINUATION.finditer(body)]
+    for start in starts:
+        raw = body[start:].partition("\n")[0]
+        line = SPICE_COMMENT.sub(lambda m: m[1] or "", raw)
+        if line.strip():
+            yield line.lstrip(), start + len(line) - len(line.lstrip())
+
+
 def spice_directive(match):
     """Read file and section operands, keeping quoted paths intact."""
     command, body = match[1].lower(), match[2]
     if command == "endl":
         return command, ()
-    lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
-    rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
+    rest = " ".join(line for line, _ in spice_lines(body))
     args = []
     for _ in range(2 if command == "lib" else 1):
         if not rest:
@@ -500,6 +509,19 @@ def commit_stamp(prefix, side, pdk):
     return fields[1], fields[2]
 
 
+def include_parts(match, side, path):
+    """Return the filename and the original text after its operand. A + line
+    can extend the included file's last statement when ngspice expands it."""
+    command, body = match[1].lower(), match[2]
+    if command in ("include", "inc"):
+        line, start = next(spice_lines(body), ("", 0))
+        token = SPICE_ARGUMENT.match(line)
+        if token:
+            filename = next(value for value in token.groups() if value is not None)
+            return filename, body[start + token.end():]
+    raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
+
+
 def local_section(path, section, models, side, pdk):
     """The body of one section of an installed corner selector, to be placed in
     a deck, with every .include pointed at the card of that name in this
@@ -520,16 +542,16 @@ def local_section(path, section, models, side, pdk):
     cards = []
 
     def redirect(m):
-        command, args = spice_directive(m)
-        directory, name = os.path.split(args[0]) if args else ("", "")
+        filename, tail = include_parts(m, side, path)
+        directory, name = os.path.split(filename)
         # bootstrap.sh writes <prefix>/<pdk>/ngspice/models/<card>.
         installed = os.path.join(os.sep + pdk, "ngspice", "models")
-        if command == "lib" or not name or directory and not (
+        if not name or directory and not (
                 os.path.isabs(directory) and os.path.normpath(directory).endswith(installed)):
             raise Invalid("%s: cannot point directive %s of %s at this install's own models"
                           % (side, m[0].strip(), path))
         cards.append(os.path.join(models, name))
-        return ".include %s" % include_path(cards[-1])
+        return ".include " + include_path(cards[-1]) + tail
 
     body = SPICE_DIRECTIVE.sub(redirect, body).strip()
     return body, cards
@@ -647,10 +669,9 @@ def included_models(entry, models, prefix, side):
         source_dirs[os.path.dirname(path)] = None
 
         def redirect(match):
-            command, args = spice_directive(match)
-            if command not in ("include", "inc") or not args:
-                raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
-            return visit(resolve_include(args[0], path, source_dirs), parents + ((path, real),))
+            filename, tail = include_parts(match, side, path)
+            child = resolve_include(filename, path, source_dirs)
+            return visit(child, parents + ((path, real),)) + tail
 
         # Round-trip paths and comments even when their bytes aren't UTF-8.
         text = SPICE_DIRECTIVE.sub(redirect, os.fsdecode(data))

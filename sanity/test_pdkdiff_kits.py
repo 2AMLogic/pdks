@@ -138,6 +138,14 @@ class LibraryTest(Base):
                     self.assertEqual(lib["pre"], "pre_osdi '%s'\n" % osdi_file(copy, pdk))
                     self.assertEqual(lib["osdi"], [(OSDI[pdk] + ".osdi", pdkdiff.file_sha256(osdi_file(copy, pdk)))])
 
+    def test_selector_keeps_continuations_after_a_quoted_include(self):
+        root = stand_in(os.path.join(self.tmp, "a copy"), "asap5")
+        models = models_dir(root, "asap5")
+        write(os.path.join(models, "asap5.lib"),
+              '.lib tt\n.inc "asap5_TT.pm"\n+ vth0=0.70\n+ tox=2e-8\n.endl tt\n')
+        header = self.library("asap5", root)["header"](None, "tt")
+        self.assertEqual(header, '.include "%s"\n+ vth0=0.70\n+ tox=2e-8' % os.path.join(models, "asap5_TT.pm"))
+
     def test_missing_files_and_bad_stamps_are_refused_on_either_side(self):
         for pdk in KITS:
             good = stand_in(os.path.join(self.tmp, pdk), pdk)
@@ -296,6 +304,35 @@ class TR1umInstallTest(Base):
         self.assertIn("models_IP62_mos_v2.lib sha256 %s" % pdkdiff.file_sha256(card),
                       report.split("\ncandidate  ")[1])
         self.assertIn("4 comparisons: 2 identical, 2 changed", report)
+
+    def test_continuation_after_include_matches_native_ngspice(self):
+        original = self.install("original")
+        models = models_dir(original, "tr1um")
+        card = os.path.join(models, TR_CARDS[0])
+        with open(card) as f:
+            text = f.read()
+        # The + line extends the last statement of the included file.
+        write(os.path.join(models, "nmos_base.lib"), ".model NMOS_card nmos level=14 version=4.7 tox=2e-8\n")
+        text = text.replace(".model NMOS_card nmos level=14 version=4.7 vth0=0.7 tox=2e-8",
+                            ".include nmos_base.lib\n+ vth0=0.70")
+        write(card, text)
+        copy = shutil.copytree(original, os.path.join(self.tmp, "copy"))
+        write(os.path.join(models_dir(copy, "tr1um"), TR_CARDS[0]), text.replace("0.70", "0.71"))
+
+        def native(entry, models, prefix, side):
+            return ".include " + pdkdiff.include_path(entry), [], {}
+
+        with mock.patch.object(pdkdiff, "included_models", native), \
+                mock.patch.object(pdkdiff, "compare", wraps=pdkdiff.compare) as reference:
+            status, report, err = self.diff("tr1um", original, copy)
+        self.assertEqual((status, err), (1, ""), report + err)
+        with mock.patch.object(pdkdiff, "compare", wraps=pdkdiff.compare) as staged:
+            status, report, err = self.diff("tr1um", original, copy)
+        self.assertEqual((status, err), (1, ""), report + err)
+        self.assertIn("4 comparisons: 2 identical, 2 changed", report)
+        for sweep in ("vg_lin", "vg_sat"):
+            self.assertRegex(report, r"(?m)^NMOS +%s +changed: 501 of 501 points" % sweep)
+        self.assertEqual(staged.call_args_list, reference.call_args_list)
 
     def test_a_card_name_in_two_directories_is_listed_as_simulated(self):
         original = self.install("original")
