@@ -32,6 +32,23 @@ are derived from the model files, and the gaps are listed there.
 | Noise model | BSIM4 `fnoimod=1`, `tnoimod=1`, the same in every bin of each device. Flicker: `noia=2.5e42`, `ef=0.84` (nFET); `noia=1.5e42`, `ef=1.0` (pFET). Thermal: `rnoia=0.94`, `rnoib=0.26`, `tnoia=1.5e7`, `tnoib=9.9e6` (nFET); `rnoia=0.69`, `rnoib=0.34`, `tnoia=25e6`, `tnoib=0` (pFET). `kf=0` and unused |
 | BSIM4 code version | Of the 6,115 primitive-library MOS cards and 373 continuous MOS cards read by the sanity suite, all declare `level=54` except the six latch and pass cards, which are BSIM3 (`level=49`, `version=3.2`). The separate SONOS flash BSIM3 library is excluded from this inventory. `version=4.5` on every other scanned binned and continuous card except `pfet_20v0` (`4.62`); ngspice 47 runs them as BSIM4v5, BSIM4v6 and BSIM3v32 respectively, choosing from that field as it reads the card. `showmod` names the choice, and `altermod` cannot change it. |
 
+## Resistors
+
+Checked at TT against the e-test tables at the pinned documentation commit
+(`sanity/sky130/reference.py`, `RES_*`): all 24 P+ precision poly geometries
+as end-to-end resistance, and 13 generic sheet-resistance rows. The tables
+publish no test conditions; 30 °C (the cards' `tnom`), 10 mV and a drawn
+100 × 1000 µm generic geometry are chosen. The isolated P-well row (`RSPW`)
+is the exception: it is 2.65 × 1000 µm, because `res_iso_pw` keeps its default
+width of 2.65 µm. Each row's model, limits, applied
+size, bulk connection and the `ll` / `tt` / `hh` values are written to
+`sanity-results.json` under `results`.
+
+The primitive library has subcircuits for the diffusion, isolated P-well and
+poly generic resistors. `res_generic_nw`, `_l1` and `_m1`–`_m5` exist only as
+`.model` cards (`sky130_fd_pr__model__r+c.model.spice`), so they are used as
+`R` instances. Instance `w` and `l` are in µm (`.option scale=1.0u`).
+
 ## Interconnect
 
 Source research (all public documentation of `google/skywater-pdk` at commit

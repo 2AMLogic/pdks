@@ -1,5 +1,7 @@
 """SKY130 sanity checks: threshold voltage, saturation current and leakage of
-the 1.8 V nFET and pFET (plus the LVT nFET and LVT/HVT pFET) against SkyWater's published e-test windows. Sources
+the 1.8 V nFET and pFET (plus the LVT nFET and LVT/HVT pFET), and resistance of
+the precision poly and generic resistors, against SkyWater's published e-test
+windows; mismatch, noise, installed decks and interconnect. Sources
 and definitions: reference.py. Run via sanity/run.py --pdk sky130.
 """
 
@@ -196,6 +198,105 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
     a = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep1_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
     b = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep2_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
     same_seed(rep, "same seed, same result %s" % dev, a, b, ("sigma_dvgs_V", "sigma_vt_V"))
+
+
+def resistor_deck(ng, work, lib, spiceinit, corner):
+    """Every resistor of reference.RES_PRECISION and RES_SHEET in one
+    operating point under `corner`: {key: end-to-end resistance in ohm}.
+    Resistance is signed, from one terminal's source alone: a negative or
+    open resistor does not read as a good one."""
+    v = ref.RES_V
+    deck, reads = [], {}
+
+    def add(key, device, bulk=None, read_high=False):
+        k = len(reads)
+        deck.extend(["Vh%d h%d 0 %g" % (k, k, v), "Vl%d l%d 0 0" % (k, k)])
+        nodes = "h%d l%d" % (k, k)
+        if bulk == "high":
+            # A source of its own, so the bulk's current is not read as the
+            # resistor's.
+            deck.append("Vb%d b%d 0 %g" % (k, k, v))
+            nodes += " b%d" % k
+        elif bulk is not None:
+            nodes += " %s" % bulk
+        deck.append(device % (k, nodes))
+        # ngspice's i(V) flows from + through the source: a positive resistor
+        # gives i < 0 at the driven end and i > 0 at the 0 V end.
+        reads[key] = "-i(vh%d)" % k if read_high else "i(vl%d)" % k
+
+    for width, tag, rows in ref.RES_PRECISION:
+        for sq in rows:
+            add((tag, sq), "X%%d %%s sky130_fd_pr__res_high_po_%s l=%g" % (tag, width * sq), "0")
+    size = "w=%g l=%g" % (ref.RES_W, ref.RES_L)
+    for row, model, _, _, _, form in ref.RES_SHEET:
+        name = "sky130_fd_pr__" + model
+        if form == "card":
+            add(row, "R%%d %%s %s %s" % (name, size))
+        elif form == "poly":
+            add(row, "X%%d %%s %s %s" % (name, size))
+        elif form == "pw":
+            add(row, "X%%d %%s %s w=%g l=%g" % (name, ref.RES_PW_W, ref.RES_L), "0")
+        else:
+            add(row, "X%%d %%s %s %s" % (name, size), "high" if form == "pd" else "0", form == "pd")
+    add("unit", "R%%d %%s sky130_fd_pr__res_generic_m5 w=%g l=%g" % (ref.RES_UNIT_W, ref.RES_UNIT_L))
+    text = ["SKY130 resistors, corner " + corner, '.lib "%s" %s' % (lib, corner), ".option temp=%g" % ref.RES_TEMP]
+    text += deck + [".control", "op"]
+    for k, source in enumerate(reads.values()):
+        # Divided below: ngspice stops the whole deck on a zero current.
+        text += ["let amps = %s" % source, "echo RESULT r%d $&amps" % k]
+    path = os.path.join(work, "resistors_%s.sp" % corner)
+    with open(path, "w") as f:
+        f.write("\n".join(text + [".endc", ".end"]) + "\n")
+    out = results(ngspice(ng, path, cwd=work, spiceinit=spiceinit))
+    amps = {key: out.get("r%d" % k, float("nan")) for k, key in enumerate(reads)}
+    return {key: v / i if i else float("nan") for key, i in amps.items()}
+
+
+def resistors(rep, data, ng, work, lib, spiceinit):
+    """The published resistor rows at TT, and ll < tt < hh for each
+    (reference.py: RES_*)."""
+    print("\nResistors, %g C, %g mV (chosen: the tables give no e-test conditions); ll < tt < hh is checked\n"
+          % (ref.RES_TEMP, ref.RES_V * 1e3))
+    r = {c: resistor_deck(ng, work, lib, spiceinit, c) for c in ref.RES_CORNERS}
+    library = "sky130/sky130A/libs.tech/ngspice/sky130.lib.spice"
+
+    def row_checks(row, model, value, nom, lsl, usl, unit, quantity, chosen, **how):
+        """`value` is {corner: simulated quantity in `unit`}."""
+        data["resistor " + row] = dict(
+            model="sky130_fd_pr__" + model, row=row, library=library, quantity=quantity, unit=unit,
+            nominal=nom, lsl=lsl, usl=usl, temperature_C=ref.RES_TEMP, bias_V=ref.RES_V,
+            chosen=["temperature", "bias", "bulk"] + chosen, limit_corner="tt", values=value, **how)
+        name = "%s %s" % (row, model)
+        tt = value["tt"]
+        note = "(NOM %g, %+.1f %%)" % (nom, 100 * (tt / nom - 1))
+        if row in ref.KNOWN_DEVIATIONS:
+            rep.known(name, tt, lsl, usl, unit, 1, "%s %s" % (ref.KNOWN_DEVIATIONS[row], note))
+            card = ref.RES_DEVIATING_CARD[row]
+            rep.check("%s at its TT card value" % row, "derived", tt, card * (1 - ref.RES_CARD_TOL),
+                      card * (1 + ref.RES_CARD_TOL), unit, 1, "(card %g)" % card)
+        else:
+            rep.check(name, "published", tt, lsl, usl, unit, 1, note)
+        ordered = 0 < value["ll"] < value["tt"] < value["hh"] < math.inf
+        rep.check("%s R(ll) < R(tt) < R(hh)" % row, "derived", float(ordered), 1, 1, "", 1,
+                  "(%s %s)" % (", ".join("%.4g" % value[c] for c in ref.RES_CORNERS), unit))
+
+    for width, tag, rows in ref.RES_PRECISION:
+        for sq, (nom, lsl, usl) in rows.items():
+            row = "RP%sX%sSQ" % (("%.2f" % width).replace(".", "P"), "P5" if sq == 0.5 else "%d" % sq)
+            row_checks(row, "res_high_po_" + tag, {c: r[c][(tag, sq)] for c in r}, nom, lsl, usl, "ohm",
+                       "end-to-end resistance", [], table_width_um=width, l_um=width * sq, bulk="0 V",
+                       extraction="V/I between r0 and r1 (end/contact resistance included)")
+    for row, model, nom, lsl, usl, form in ref.RES_SHEET:
+        w = ref.RES_PW_W if form == "pw" else ref.RES_W
+        bulk = {"nd": "0 V", "pd": "driven end", "pw": "0 V"}.get(form, "none")
+        row_checks(row, model, {c: r[c][row] * w / ref.RES_L for c in r}, nom, lsl, usl, "ohm/sq",
+                   "sheet resistance", ["geometry"], w_um=w, l_um=ref.RES_L, bulk=bulk,
+                   extraction="(V/I) x drawn W / drawn L")
+    w, dw = ref.RES_UNIT_W, ref.RES_M5_DW
+    ratio = (r["tt"]["unit"] * w / ref.RES_UNIT_L) / (r["tt"]["RSM5"] * ref.RES_W / ref.RES_L)
+    want = (w / (w - dw)) / (ref.RES_W / (ref.RES_W - dw))
+    rep.check("sizes in um: met5 %g um / %g um wide Rsh" % (w, ref.RES_W), "derived", ratio,
+              want * (1 - ref.RES_UNIT_TOL), want * (1 + ref.RES_UNIT_TOL), "", 1, "(card m5_dw: %.4f)" % want)
 
 
 def installed_decks_rendered(rep, ngdir):
@@ -399,6 +500,7 @@ def run(prefix, ng):
                     rep.known(label, v, lo, hi, unit, 1, ref.KNOWN_DEVIATIONS[(name, corner)])
                 else:
                     rep.check(label, "published", v, lo, hi, unit, 1, "(table %+.3f)" % want if qty == "vt" else "(table %.3f)" % want)
+        resistors(rep, data, ng, work, lib, spiceinit)
         hv.run(rep, data, lib, ng, work, spiceinit)
         print("")
         mismatch_and_noise(rep, data, prefix, ng, work, spiceinit)

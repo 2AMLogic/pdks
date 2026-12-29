@@ -156,6 +156,11 @@ jobs:
           PY
           NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
 
+      - name: SKY130 resistor deck cases
+        if: matrix.pdk == 'sky130'
+        shell: bash
+        run: NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.sky130.test_resistors
+
       - name: Re-pin comparison of the install against itself, and the comparison cases
         if: matrix.pdk == 'gf180mcu' || matrix.pdk == 'sky130' || matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
         shell: bash

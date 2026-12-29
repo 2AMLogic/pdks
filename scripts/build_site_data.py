@@ -1033,7 +1033,7 @@ def load_ci_audit(ci_dir):
                 "gt2n": cell("gap", "GAP — no passive models in the TT device set"),
                 "asap5": cell("gap", "GAP — no passive device models in ASAP5"),
                 "asap7": cell("gap", "GAP — no passive device models in ASAP7"),
-                "sky130": cell("gap", "GAP — no published transistor/passive temp table"),
+                "sky130": cell("published", "P+ poly R and generic Rsh e-test limits (TCR: GAP)", devs=2),
                 "ihp-sg13g2": cell("published", "Rsil, Rppd, Rhigh + 1.5 fF/µm² MIM"),
                 "ihp-sg13cmos5l": cell("published", "Rsil, Rppd, Rhigh TC1 & TC2 (no MIM)"),
                 "gf180mcu": cell("published", "poly/metal TCR + MIM (#46 1.5fF DEV)", devs=1),
