@@ -199,6 +199,10 @@ jobs:
             asap*|gt2n|tr1um) PDKDIFF_PREFIX="$PREFIX" python3 -m unittest sanity.test_pdkdiff_kits ;;
           esac
 
+      - name: Check IHP Schottky and differential varactor port extraction
+        if: matrix.pdk == 'ihp-sg13g2'
+        run: NGSPICE="$PREFIX/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_ihp_rf
+
       - name: A copied IHP install is compared through its own OSDI models
         if: matrix.pdk == 'ihp-sg13g2' || matrix.pdk == 'ihp-sg13cmos5l'
         shell: bash

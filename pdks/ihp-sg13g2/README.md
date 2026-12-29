@@ -7,7 +7,14 @@
 | Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. Release v.0.4.0 was evaluated on 2026-12-19 and not adopted; see *Pin held at v0.3.0* below, which also gives the two lock assignments that select it: the sanity checks run at both releases. |
 | Licence | Apache-2.0: `LICENSE` here, verbatim. The bundled Verilog-A models carry their own terms: PSP 103.6 and JUNCAP 200 (ECL-2.0, in the file headers), R3_CMC (ECL-2.0; `r3_cmc-LICENSE.txt` and `r3_cmc-NOTICE.txt` here, verbatim), MOSVAR (ASU / Si2 terms in its header). |
 | Adaptations | none to PDK files. Bootstrap compiles psp103, psp103_nqs, r3_cmc and mosvar to OSDI with IHP's own flags into `ihp-sg13g2/ngspice/osdi/`, and writes a spiceinit that loads them by absolute path (see `ngspice/ADAPTATIONS.md`). A tree that has the MoM capacitors (v.0.4.0) also gets cap_cmomi and cap_cmomf compiled and loaded: the OSDI set of the PDK's own `.spiceinit`. The HBTs are VBIC, built into ngspice. |
-| Sanity checks | 292/292 passed, with 12 known deviations reported. At v.0.4.0 (the candidate lock assignments): 317/317 passed, with 9 known deviations reported. |
+| Sanity checks | 294/294 passed, with 18 known deviations reported. At v.0.4.0 (the candidate lock assignments), 319/319 passed, with 15 known deviations reported. |
+
+At 27 °C the `schottky_nbl1` anode measures 0.3761 V at 30 µA and
+−0.07731 µA/µm² at −2.5 V, within the specification's VFNBL1 and IRNBL1
+windows. For `sg13_hv_svaricap`, the differential gate port at 15.8 GHz
+gives 2.011, 3.101 and 3.653 fF/µm² and Q of 38.72, 31.44 and 27.77 at
+−3, 0 and +3 V respectively. All six are below their published minima.
+The geometry and port extraction are documented in `sanity/ihp_spec.py`.
 
 ## HBTs against the process specification
 
@@ -181,8 +188,8 @@ the two audit rows changed verdict, from pass to FAIL: the `*_mismatch.lib`
 file set and its statistical terms were not the audited ones.
 
 **What the suite runs at v.0.4.0.** With the two lock assignments above and
-the checks as they are now, the candidate bootstrap completes: 326 rows,
-317 passed and 9 known deviations, against 304 rows (292 passed, 12 known
+the checks as they are now, the candidate bootstrap completes: 334 rows,
+319 passed and 15 known deviations, against 312 rows (294 passed, 18 known
 deviations) at the pin. What the two releases differ in:
 
 - **Resistors** (24 checks, both releases). Upstream moved the resistor

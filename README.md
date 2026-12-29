@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,868 cited device, corner, mismatch, noise
-and interconnect checks** (plus 47 documented upstream deviations).
+on demand, and verified across **1,870 cited device, corner, mismatch, noise
+and interconnect checks** (plus 59 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,868-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,870-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -23,8 +23,8 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **476/476** (+18 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
-| `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **292/292** (+12 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **294/294** (+18 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
+| `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+8 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
@@ -336,6 +336,15 @@ job fails with the measured counts, and the difference is noted here.
     Its fmax, 267.5 GHz (≥ 280), is a **known deviation**.
   - The Early voltage has a target (150 V) but no limits, so it is printed
     as information and not checked.
+  - The SG13G2 Schottky diode gives 0.3761 V at 100 µA/µm² and
+    −0.07731 µA/µm² at −2.5 V. Both meet the published limits at 27 °C.
+  - Both PDKs have six S-varicap deviations at 15.8 GHz. At −3, 0 and
+    +3 V gate-to-well bias, differential capacitance is 22.56, 34.79 and
+    40.99 fF. Those numbers are close to the table's targets in fF/µm².
+    Dividing by its stated 11.22 µm² gives 2.011, 3.101 and 3.653 fF/µm²,
+    all below the published minima. Q is 38.72, 31.44 and 27.77 against
+    minima of 50, 35 and 35. The differential port follows IHP's 15.8 GHz
+    example. The specification leaves the terminal connections unspecified.
   - Interconnect: the layer table (`interconnect.csv`) is checked against
     the process specification and layout rules (width, spacing, thickness,
     sheet resistance and its temperature coefficient, area capacitance, via
