@@ -257,6 +257,25 @@ job fails with the measured counts, and the difference is noted here.
     are transposed as the 1.8 V pFET's are.
   - Not compared: the narrow (0.42 µm) 5 V rows, leakage rows, and 10/4 for
     `nfet_03v3_nvt`, which has no model bin there.
+- **SKY130 16 V, 20 V and ESD nFETs/pFETs** (`sanity/sky130/power_esd.py`,
+  sources, biases and evidence in `power_esd_reference.py`): five 20 V
+  devices, both 16 V devices and the 5 V and 1.8 V ESD nFETs. Vt and drain
+  currents at TT against the e-test MIN–MAX window, on-resistance where the
+  table gives it, and ff, ss, sf and fs relative to TT.
+  - The tables state no temperature or bias. The released TT models
+    reproduce the printed values at 30 °C, `m=2` for the 20 V devices and
+    R<sub>on</sub> = 0.5 V / I<sub>d</sub>(Vg 5 V, Vd 0.5 V).
+  - The `pfet_g5v0d16v0` 20/2.2 µm rows are simulated at L = 2.16 µm, the
+    only installed long bin.
+  - **Known deviations**, each with a counted check of its explanation:
+    FS and SF are exchanged on 22 corner rows (`pfet_20v0`, the 16 V nFET
+    current, the 16 V pFET R<sub>on</sub> and the ESD nFET current); the
+    zero-VT nFET's model columns disagree with its own EDR (four Vt shifts);
+    and the 1.8 V ESD nFET's current is outside its EDR window, as the
+    table's own TT column is.
+  - Gaps: body-biased Vt, breakdown, body current, leakage, specific
+    on-resistance, and installed models with no table row.
+    [Full list](pdks/sky130/README.md#16-v-20-v-and-esd-transistors).
   - Interconnect: the layer table (`interconnect.csv`) is checked against
     SkyWater's periphery design rules (width, spacing of li1, met1–met5
     and the cuts), the RCX sheet resistance and the three published
@@ -370,6 +389,8 @@ each check is depends on what was published:
     once FS and SF are swapped.
   - The 5 V devices follow the same rule. Only the pFET's Idsat row is
     transposed (two more known deviations).
+  - The 16 V, 20 V and ESD devices follow it too; their exchanged FS/SF
+    rows are listed with them above.
 - **SKY130 mismatch and noise (derived; nothing published).** SkyWater's
   documentation at the pinned commit gives no Pelgrom coefficient, no
   flicker level and no thermal-noise gamma, so these are gaps, not

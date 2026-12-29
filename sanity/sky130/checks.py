@@ -1,4 +1,4 @@
-"""SKY130 sanity checks for MOSFETs, vertical BJTs, capacitors, resistors,
+"""SKY130 sanity checks for MOSFETs (core, 5 V, 16 V, 20 V, ESD), vertical BJTs, capacitors, resistors,
 mismatch, noise, installed decks and interconnect. The device modules cite
 their references and extraction methods. Run via sanity/run.py --pdk sky130.
 """
@@ -12,6 +12,7 @@ import tempfile
 
 import bjt_cap
 import hv
+import power_esd
 import reference as ref
 from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_check, load_interconnect, mc_tol,
                     mos_cards, mos_declared_version, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
@@ -609,6 +610,7 @@ def run(prefix, ng):
                     rep.check(label, "published", v, lo, hi, unit, 1, "(table %+.3f)" % want if qty == "vt" else "(table %.3f)" % want)
         resistors(rep, data, ng, work, lib, spiceinit)
         hv.run(rep, data, lib, ng, work, spiceinit)
+        power_esd.run(rep, data, lib, ng, work, spiceinit)
         bjt_cap.run(rep, data, lib, os.path.join(prefix, SPICE), ng, work, spiceinit)
         print("")
         mismatch_and_noise(rep, data, prefix, ng, work, spiceinit)
