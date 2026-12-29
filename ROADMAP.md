@@ -71,14 +71,17 @@ What landed to get here, all merged:
   #149, #156, #158). A binned device or corner deck costs about 10.4 s to
   launch whether it runs one sweep or five, nearly all of it loading the
   binned library (the continuous-library deck took about 2.85 s), so the 30 of them take about 300 s of a 1,324 s run and fewer
-  sweeps would not shorten them. Most of the rest is the mismatch loop, where
-  each of the 2,781 Monte Carlo samples reloads the library: PR #158 timed it
-  at about 930 s on another host. The unread sweeps were removed anyway, 150
-  DC sweeps down to 50, and the mismatch decks now reload once per sample
-  rather than once more, 2,835 reloads down to 2,781. Each change left the
-  results it touched byte-identical before and after, and none claimed a
-  wall-clock saving. What is left to shorten is the mismatch loop, not the
-  sweeps.
+  sweeps would not shorten them. Most of the rest was the mismatch loop: 2,781
+  Monte Carlo samples, one `reset` each, which PR #158 timed at about 930 s on
+  another host. The unread sweeps were removed anyway, 150 DC sweeps down to
+  50, and the mismatch decks went from 2,835 reloads to 2,781. Each of those
+  changes left the results it touched byte-identical and claimed no
+  wall-clock saving. The mismatch checks now draw many samples per `reset`, in
+  15 ngspice processes (#239). Measured before three of them (switch-off
+  controls) were added: 735 s down to 303 s for that stage and 1094 s down to
+  689 s for the run, side by side on one loaded host (README.md has the host
+  and command). Loading the library once per process is what costs
+  there; `reset` does not re-read the file.
 - **Pins**: SKY130 and GF180MCU re-pinned to open_pdks `f6eeac7` (#16);
   OSDI models compile for a generic CPU target (PR #28).
 - **Upstream reports** filed for three deviations, with the maintainers'

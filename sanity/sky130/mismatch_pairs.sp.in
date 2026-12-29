@@ -1,0 +1,41 @@
+* SKY130 mismatch, batched offset pairs of every checked device: the pair half
+* of ngspice/sky130/mismatch.sp.in as sanity/sky130/checks.py runs it. That
+* deck draws one pair per `reset`; this one instantiates all of them together.
+* In tt_mm every subcircuit instance draws its own mismatch terms and there is
+* no global variation (mc_pr_switch=0), so one expansion of the circuit gives
+* independent samples. Models, bias (20u*W/L into each diode-connected device),
+* extraction and RESULT names are those of mismatch.sp.in, which documents
+* them; keep them in step. The draws are not the same sample for sample.
+* W and L must stay parameters ({w<d>}, {l<d>}), as there: 1/0.5 um is a
+* corner of four model bins, and a literal w=1 l=0.5 selects another bin, whose
+* mismatch slopes differ (pfet_01v8_lvt: pair offset spread 28 against
+* 36 mV um at the same nominal id and vth; reference.py, "WHICH BIN APPLIES").
+*
+* Loading the library is most of an ngspice run, so all devices share one
+* process. Each entry of the run list (mult, seed) then costs one `reset`,
+* which re-expands the circuit already in memory, so a run is repeatable from
+* its seed. RESULT names are <device>__<name>_run<k>.
+*
+* The pairs stay out of the decks that sweep the single devices
+* (mismatch_devices.sp.in), because every swept point would solve them again,
+* and nonlinear devices in the same circuit cost the sweep extra iterations:
+* one diode-connected 1.8 V LVT pFET beside one swept device took a 181-point
+* `dc` from 724 to 1810 (`rusage totiter`, ngspice-47).
+.lib "@PDK_DIR@/libs.tech/ngspice/sky130.lib.spice" @CORNER@
+.temp 27
+.options reltol=1e-6 vntol=1e-9 abstol=1e-13
+.param mdev=1
+@INSTANCES@
+.control
+set mults = ( @MULTS@ )
+set seeds = ( @SEEDS@ )
+foreach r @RUNS@
+  alterparam mdev=$mults[$r]
+  setseed $seeds[$r]
+  reset
+  op
+@EXTRACT@
+  destroy all
+end
+.endc
+.end

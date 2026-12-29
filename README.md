@@ -383,17 +383,19 @@ each check is depends on what was published:
     overdrive as the nFET.
   - 14 of 1308 MOS models lack `ntnoi`/`tnoia` (or `noia`); none has
     `noia = 0`. They are listed in `sanity/sky130/reference.py`.
-  - The mismatch checks run 2781 single-core Monte Carlo samples (nine
-    devices x three areas x 100 pairs, plus the switch and seed controls),
-    each re-reading the library. Adding the pFET doubled that sample count
-    but raised the whole SKY130 sanity run by only about 13 % (measured
-    481 s -> 542 s on one 8-core Linux box), because the device and corner
-    sweeps, not the Monte Carlo loop, dominate the run. Adding the three
-    LVT/HVT devices took the sample count to 1545 and raised the run by a
-    further 58 % (measured 562 s -> 890 s on one shared 16-core Linux box).
-    The four 3.3 V / 5 V devices add 1236 samples, which took 243 s and
-    256 s for two devices each on one shared Linux box, about 0.4 s a
-    sample.
+  - The mismatch checks draw 100 offset pairs and 200 single devices for
+    each of nine devices at three areas, plus the switch and seed controls,
+    on one core. They draw them in batched decks
+    (`sanity/sky130/mismatch_{pairs,devices}.sp.in`): one ngspice process
+    holds every device's pairs per library corner and one sweeps each
+    device's single devices, so the mismatch stage loads the library in 15
+    processes (three run a device's single devices with the switch off, one
+    runs the example deck at two samples), against 54 processes and 2781 `reset`s when it drew one sample per `reset`. Measured
+    with `sanity/run.py --pdk sky130 --prefix <prefix>`, ngspice 47, both
+    versions running side by side on one loaded 16-core / 32-thread AMD Ryzen
+    AI MAX+ 395 Linux box (load average 29 to 50): the mismatch stage took
+    735 s before and 303 s after, the whole run 1094 s before and 689 s after.
+    The "after" times predate the three switch-off processes.
 - **IHP mismatch and noise (derived; nothing published).** Neither process
   specification gives a MOS Pelgrom coefficient, a flicker level or a
   thermal-noise gamma ([G2] Attachment A.am defines the matching

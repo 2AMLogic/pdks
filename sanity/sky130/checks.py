@@ -18,6 +18,8 @@ from common import (MOS_SWEEPS, Report, area_scaling, at, elmore_ladder, gap_che
                     mos_cards, mos_declared_version, mos_sweeps, ngspice, render, results, same_seed, showmod, vt_max_gm)
 
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ngspice", "sky130")
+# The batched forms of mismatch.sp.in the checks run (mismatch_pairs, mismatch_devices).
+BATCHED = os.path.dirname(os.path.abspath(__file__))
 # The sweep of decks/mos_iv.sp that each quantity of the binned TT table (reference.ROWS) is read from.
 READ_FROM = {"vt": "vg_lin", "idsat": "vg_sat", "ilk": "vg_off"}
 # Where the binned and the continuous MOS cards live under a prefix.
@@ -25,21 +27,96 @@ SPICE = os.path.join("sky130", "sky130A", "libs.ref", "sky130_fd_pr", "spice")
 CONTINUOUS = os.path.join("sky130", "sky130A", "libs.tech", "combined", "continuous", "models_fet")
 
 
-def mismatch_deck(ng, work, prefix, spiceinit, name, dev, corner, w, l, m, n, seed):
-    """One Monte Carlo run of ngspice/sky130/mismatch.sp.in for `dev`. Bias and
-    sweep voltages go in as device-terms magnitudes plus a polarity, as
-    mos_sweeps does for decks/mos_iv.sp; the deck signs them with POL."""
+def batched_deck(ng, work, prefix, spiceinit, half, name, corner, mults, seeds, n, **subs):
+    """One ngspice process running mismatch_<half>.sp.in: one run per (mult,
+    seed). Returns one dict per run of its RESULT values."""
+    deck = render(os.path.join(BATCHED, "mismatch_%s.sp.in" % half), work, name,
+                  PDK_DIR=os.path.join(prefix, "sky130", "sky130A"), CORNER=corner,
+                  MULTS=" ".join(map(str, mults)), SEEDS=" ".join(map(str, seeds)),
+                  RUNS=" ".join(map(str, range(1, len(mults) + 1))),
+                  INDICES=" ".join(map(str, range(1, n + 1))), **subs)
+    out = [{} for _ in mults]
+    for key, value in results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit)).items():
+        key, k = key.rsplit("_run", 1)
+        out[int(k) - 1][key] = value
+    return out
+
+
+def mismatch_pairs(ng, work, prefix, spiceinit, name, corner, plan, n):
+    """n diode-connected offset pairs of every device of ref.MISMATCH_DEVS,
+    all in one process. `plan` is one (mult, seed) per run. Returns {device:
+    one dict per run} with the pair RESULT names of
+    ngspice/sky130/mismatch.sp.in."""
+    instances, extract = [], []
+    for d, dev in enumerate(ref.MISMATCH_DEVS):
+        pol = -1 if dev.startswith("p") else 1
+        w, l = ref.MISMATCH_AREAS[dev][0][:2]
+        # W and L reach the instance as parameters, as in mismatch.sp.in:
+        # 1/0.5 um is a corner of four model bins, and a literal w=1 l=0.5
+        # selects a different one, with other mismatch slopes.
+        instances.append(".param w%d=%g l%d=%g" % (d, w, d, l))
+        for k in range(1, n + 1):
+            for i in (1, 2):
+                node = "g%d_%d_%d" % (i, d, k)
+                instances.append("i%s 0 %s {%d*20u*%g/%g}" % (node, node, pol, w, l))
+                instances.append("X%s %s %s 0 0 sky130_fd_pr__%s w={w%d} l={l%d} mult={mdev}" % (node, node, node, dev, d, d))
+        extract.append("""  let ds1=0
+  let ds2=0
+  foreach k @INDICES@
+    let dpair=%(pol)d*(v(g1_%(d)d_$k)-v(g2_%(d)d_$k))
+    let ds1=ds1+dpair
+    let ds2=ds2+dpair*dpair
+  end
+  let mean_d=ds1/@N@
+  let sig_d=sqrt(abs(ds2-ds1*ds1/@N@)/(@N@-1))
+  let avt_d=1e3*sig_d*sqrt(%(area)g*$mults[$r])
+  echo RESULT %(dev)s__n_pairs_run$r @N@
+  echo RESULT %(dev)s__mean_dvgs_V_run$r $&mean_d
+  echo RESULT %(dev)s__sigma_dvgs_V_run$r $&sig_d
+  echo RESULT %(dev)s__avt_dvgs_mVum_run$r $&avt_d""" % dict(d=d, dev=dev, pol=pol, area=w * l))
+    indices = " ".join(map(str, range(1, n + 1)))
+    extract = "\n".join(extract).replace("@INDICES@", indices).replace("@N@", str(n))
+    runs = batched_deck(ng, work, prefix, spiceinit, "pairs", name, corner, [m for m, _ in plan],
+                        [seed for _, seed in plan], n, INSTANCES="\n".join(instances), EXTRACT=extract)
+    return {dev: [{key.split("__", 1)[1]: v for key, v in r.items() if key.split("__", 1)[0] == dev} for r in runs]
+            for dev in ref.MISMATCH_DEVS}
+
+
+def mismatch_devices(ng, work, prefix, spiceinit, name, dev, plan, n, corner="tt_mm"):
+    """n single devices of `dev` under one swept gate, under library corner
+    `corner`, one run per (mult, seed) of `plan`. Returns one dict per run with the single-device RESULT
+    names of ngspice/sky130/mismatch.sp.in. Bias and sweep voltages go in as
+    device-terms magnitudes plus a polarity, as mos_sweeps does for
+    decks/mos_iv.sp. The seeds are offset so that the single devices do not
+    repeat the pairs' draws."""
     pol = -1 if dev.startswith("p") else 1
-    deck = render(os.path.join(DECKS, "mismatch.sp.in"), work, name, PDK_DIR=os.path.join(prefix, "sky130", "sky130A"),
-                  NGSPICE=ng, DEV="sky130_fd_pr__" + dev, CLASS=ref.MISMATCH_LABEL[dev], POL=pol,
-                  VDD=ref.MISMATCH_VDD[dev], VDS=ref.MISMATCH_VDS, VSTEP=ref.MISMATCH_VSTEP,
-                  CORNER=corner, W=w, L=l, M=m, N=n, SEED=seed)
-    return results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
+    w, l = ref.MISMATCH_AREAS[dev][0][:2]
+    instances = "\n".join("vd%d d%d 0 {vdsn}\nXs%d d%d gs 0 0 sky130_fd_pr__%s w={wdev} l={ldev} mult={mdev}"
+                          % (k, k, k, k, dev) for k in range(1, n + 1))
+    return batched_deck(ng, work, prefix, spiceinit, "devices", name, corner, [m for m, _ in plan],
+                        [seed + ref.MISMATCH_SEED_DEVICES for _, seed in plan], n, INSTANCES=instances,
+                        CLASS=ref.MISMATCH_LABEL[dev], W=w, L=l, POL=pol, N=n, VDS=ref.MISMATCH_VDS,
+                        VSTOP=pol * ref.MISMATCH_VDD[dev], VSTEP=pol * ref.MISMATCH_VSTEP)
+
+
+def example_smoke(ng, work, prefix, spiceinit, names, dev="pfet_01v8"):
+    """The checks run the batched decks, so run the installed example's
+    template (ngspice/sky130/mismatch.sp.in) too, at 2 samples: stop if it
+    fails or no longer reports the RESULT names `names`. A pFET takes the
+    deck through its sign handling. Not a counted check."""
+    w, l, m, seed = ref.MISMATCH_AREAS[dev][0]
+    deck = render(os.path.join(DECKS, "mismatch.sp.in"), work, "mm_example", NGSPICE=ng,
+                  PDK_DIR=os.path.join(prefix, "sky130", "sky130A"), DEV="sky130_fd_pr__" + dev,
+                  CLASS=ref.MISMATCH_LABEL[dev], POL=-1, VDD=ref.MISMATCH_VDD[dev], VDS=ref.MISMATCH_VDS,
+                  VSTEP=ref.MISMATCH_VSTEP, CORNER="tt_mm", W=w, L=l, M=m, N=2, SEED=seed)
+    got = set(results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit)))
+    if got != set(names):
+        raise SystemExit("mismatch.sp.in RESULT names differ from the batched decks: %s" % sorted(got ^ set(names)))
 
 
 def noise_deck(ng, work, prefix, spiceinit, name, dev, bias):
     """One ngspice/sky130/noise.sp.in run for `dev` at `bias` (device-terms
-    magnitudes), signed by the deck's POL as mismatch_deck does."""
+    magnitudes), signed by the deck's POL as mismatch_devices does."""
     pol = -1 if dev.startswith("p") else 1
     deck = render(os.path.join(DECKS, "noise.sp.in"), work, name, PDK_DIR=os.path.join(prefix, "sky130", "sky130A"),
                   NGSPICE=ng, DEV="sky130_fd_pr__" + dev, CLASS=ref.MISMATCH_LABEL[dev], POL=pol,
@@ -143,9 +220,10 @@ def model_versions(rep, data, prefix, ng, work, spiceinit):
     print()
 
 
-def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
+def mismatch(rep, data, prefix, ng, work, spiceinit, dev, plan, pairs, off):
     """Pelgrom area scaling, the sigma(Vt) floor and the switch/seed controls
-    for one device. Everything is derived: SkyWater publishes no coefficient."""
+    for one device. `pairs` and `off` are its mismatch_pairs results under
+    tt_mm (one per run of `plan`) and tt. Everything is derived: SkyWater publishes no coefficient."""
     label, slopes = ref.MISMATCH_LABEL[dev], ref.MISMATCH_SLOPES[dev]
     print("\nMismatch (Monte Carlo, library corner tt_mm: mc_mm_switch=1), %s, %d pairs per area"
           % (label, ref.MISMATCH_N))
@@ -153,9 +231,11 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
     print("  Mismatch terms of this device: %s.\n"
           % ", ".join("%s_slope %g" % (k, v) for k, v in sorted(slopes.items())))
     n = ref.MISMATCH_N
+    w, l = ref.MISMATCH_AREAS[dev][0][:2]
+    singles = mismatch_devices(ng, work, prefix, spiceinit, "mm_%s" % dev, dev, plan, 2 * n)
+    *sets, again = [dict(p, **q) for p, q in zip(pairs, singles)]
     runs = []
-    for w, l, m, seed in ref.MISMATCH_AREAS[dev]:
-        r = mismatch_deck(ng, work, prefix, spiceinit, "mm_%s_%g_%g_%g" % (dev, w, l, m), dev, "tt_mm", w, l, m, n, seed)
+    for (m, _), r in zip(plan, sets):
         runs.append(("%g/%g x%g" % (w, l, m), r))
         data["mismatch %s %g/%g x%g" % (dev, w, l, m)] = r
         rep.info("sigma(dVgs) %s %g/%g x%g" % (dev, w, l, m), r["sigma_dvgs_V"], "mV", 1e3)
@@ -189,15 +269,44 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev):
                   "mV um", 1, note)
     rep.info("ABeta vs model toxe_slope", sum(r["abeta_pcum"] for _, r in runs) / len(runs), "%um", 1,
              "(model toxe_slope %.3f %%um; beta ~ 1/tox)" % (slopes["toxe"] * 100))
-    # The switch and seed controls at the device's own geometry: only a
-    # tabulated size has a bin for every device (reference.py).
-    w, l = ref.MISMATCH_AREAS[dev][0][:2]
-    off = mismatch_deck(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev, "tt", w, l, 1, 3, 1)
-    rep.check("mismatch off (corner tt): sigma(dVgs) %s" % dev, "derived", off["sigma_dvgs_V"], 0, 1e-9, "V", 1,
-              "(mc_mm_switch=0)")
-    a = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep1_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
-    b = mismatch_deck(ng, work, prefix, spiceinit, "mm_rep2_%s" % dev, dev, "tt_mm", w, l, 1, 3, 5)
-    same_seed(rep, "same seed, same result %s" % dev, a, b, ("sigma_dvgs_V", "sigma_vt_V"))
+    # The switch and seed controls use the device's own tabulated geometry.
+    dvgs = off["sigma_dvgs_V"]
+    voltage_limit = 1e-9
+    if dev in ref.MISMATCH_OFF_SINGLES:
+        off_singles = mismatch_devices(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev,
+                                       [(1, plan[0][1])], 2 * n, "tt")[0]
+        spreads = (
+            ("sigma(dVgs)", dvgs, "V", voltage_limit),
+            ("sigma(Vt)", off_singles["sigma_vt_V"], "V", voltage_limit),
+            ("relative sigma(beta)", off_singles["sigma_beta_rel"], "", 1e-9),
+        )
+        ok = all(math.isfinite(value) and 0 <= value <= limit for _, value, _, limit in spreads)
+        for name, value, unit, limit in spreads:
+            rep.info("mismatch off: %s %s" % (name, dev), value, unit, 1, "[0, %g]" % limit)
+        rep.check("mismatch off (corner tt): sigma(dVgs, Vt, beta) %s" % dev, "derived", float(ok), 1, 1, "", 1,
+                  "(mc_mm_switch=0)")
+    else:
+        rep.check("mismatch off (corner tt): sigma(dVgs) %s" % dev, "derived", dvgs, 0, voltage_limit, "V", 1,
+                  "(mc_mm_switch=0)")
+    same_seed(rep, "same seed, same result %s" % dev, sets[0], again, ("sigma_dvgs_V", "sigma_vt_V"))
+
+
+def mismatches(rep, data, prefix, ng, work, spiceinit):
+    """The mismatch checks of every device of ref.MISMATCH_DEVS."""
+    # One W/L per device: the areas differ in mult alone (reference.py). The
+    # last run repeats the first, for the same-seed control. The pairs of all
+    # devices share a process, so they are seeded by the first device's rows.
+    mults = [a[2] for a in ref.MISMATCH_AREAS[ref.MISMATCH_DEVS[0]]]
+    for areas in ref.MISMATCH_AREAS.values():
+        assert [a[2] for a in areas] == mults and all(a[:2] == areas[0][:2] for a in areas)
+    seeds = [a[3] for a in ref.MISMATCH_AREAS[ref.MISMATCH_DEVS[0]]]
+    plan = list(zip(mults, seeds))
+    on = mismatch_pairs(ng, work, prefix, spiceinit, "mm_pairs", "tt_mm", plan + plan[:1], ref.MISMATCH_N)
+    off = mismatch_pairs(ng, work, prefix, spiceinit, "mm_pairs_off", "tt", [(1, 1)], 3)
+    for dev in ref.MISMATCH_DEVS:
+        own = [(a[2], a[3]) for a in ref.MISMATCH_AREAS[dev]]
+        mismatch(rep, data, prefix, ng, work, spiceinit, dev, own + own[:1], on[dev], off[dev][0])
+    example_smoke(ng, work, prefix, spiceinit, next(v for k, v in data.items() if k.startswith("mismatch ")))
 
 
 def resistor_deck(ng, work, lib, spiceinit, corner):
@@ -351,8 +460,7 @@ def noise(rep, data, prefix, ng, work, spiceinit, dev):
 
 
 def mismatch_and_noise(rep, data, prefix, ng, work, spiceinit):
-    for dev in ref.MISMATCH_DEVS:
-        mismatch(rep, data, prefix, ng, work, spiceinit, dev)
+    mismatches(rep, data, prefix, ng, work, spiceinit)
 
     for dev in ref.NOISE_DEVS:
         noise(rep, data, prefix, ng, work, spiceinit, dev)
