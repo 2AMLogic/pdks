@@ -7,7 +7,33 @@
 | Pin | release v0.3.0, commit `5cccb161` (`upstream.lock`). Sparse, blob-filtered fetch of `ihp-sg13g2/libs.tech/{ngspice,verilog-a}` and `LICENSE` only, about 2.5 MB. Plus eight measured-MOS files from `ihp-sg13g2/libs.doc/meas/MOS` (four temperatures, about 0.65 MB), fetched from the same commit and checked against `meas.sha256`. Release v.0.4.0 was evaluated on 2026-12-19 and not adopted; see *Pin held at v0.3.0* below, which also gives the two lock assignments that select it: the sanity checks run at both releases. |
 | Licence | Apache-2.0: `LICENSE` here, verbatim. The bundled Verilog-A models carry their own terms: PSP 103.6 and JUNCAP 200 (ECL-2.0, in the file headers), R3_CMC (ECL-2.0; `r3_cmc-LICENSE.txt` and `r3_cmc-NOTICE.txt` here, verbatim), MOSVAR (ASU / Si2 terms in its header). |
 | Adaptations | none to PDK files. Bootstrap compiles psp103, psp103_nqs, r3_cmc and mosvar to OSDI with IHP's own flags into `ihp-sg13g2/ngspice/osdi/`, and writes a spiceinit that loads them by absolute path (see `ngspice/ADAPTATIONS.md`). A tree that has the MoM capacitors (v.0.4.0) also gets cap_cmomi and cap_cmomf compiled and loaded: the OSDI set of the PDK's own `.spiceinit`. The HBTs are VBIC, built into ngspice. |
-| Sanity checks | 284/284 passed, with 11 known deviations reported. At v.0.4.0 (the candidate lock assignments): 309/309 passed, with 8 known deviations reported. |
+| Sanity checks | 292/292 passed, with 12 known deviations reported. At v.0.4.0 (the candidate lock assignments): 317/317 passed, with 9 known deviations reported. |
+
+## HBTs against the process specification
+
+Process Specification Rev. 1.2, sections 3.1-3.3 (pp. 20-21), measurement
+conditions in Attachment A; definitions in `sanity/ihp_spec.py`. `hbt_typ`,
+27 °C, measured at v0.3.0 (v.0.4.0 gives the same values). BETA and IC07:
+one emitter, VBE = 0.7 V, VCB = 0. fT and fmax: four emitters, VCE = 1.2 V,
+40 GHz, the peak over VBE. `npn13G2l` and `npn13G2v` are given `le=1e-6`,
+the emitter length of the specification's test structure (their subcircuits
+default to 2.5 µm).
+
+| Type | β (300 to 1200) | Ic at 0.7 V, µA | fT, GHz | fmax, GHz | VA, V (target 150) |
+|---|---|---|---|---|---|
+| `npn13G2` (0.07×0.9 µm²) | 722 | 3.69 (2.6 to 5.2) | 353 (≥ 300) | 456 (≥ 400) | 14 |
+| `npn13G2l` (0.07×1 µm²) | 718 | 3.82 (2.6 to 5.2) | 351 (≥ 280) | 457 (≥ 380) | 15 |
+| `npn13G2v` (0.12×1 µm²) | 773 | 4.72 (3.4 to 6.2) | 105 (≥ 90) | **267.5 (≥ 280)** | 231 |
+
+- **Known deviation**: the `npn13G2v` model's peak fmax is 267.5 GHz, under
+  the 280 GHz minimum. The specification states one bias for fT and fmax,
+  VCE = 1.2 V, with no separate condition for the high-voltage type.
+- **VA is information, not a check.** The specification gives a target with
+  no MIN-MAX window and no formula. The value here is Ic(0.9 V)/slope − 0.9,
+  with IB held at its VBE = 0.7 V, VCB = 0 value and the slope taken from
+  VCE = 0.7 to 1.1 V. It depends on that choice where the model's Ic(VCE)
+  is curved.
+- Not checked: the breakdown voltages, ICMAX and the `_5t` variants.
 
 ## Mismatch and noise
 
@@ -130,7 +156,8 @@ The `r3_cmc` and `mosvar` sources, the MOS card files the checks read
 are the eight measured MOS files of `meas.sha256` (SHA-256 at the new
 commit).
 
-**Checked values that move.** Both runs produce 260 rows in common: 177 are
+**Checked values that move.** This comparison predates the `npn13G2l`,
+`npn13G2v` and fmax checks. Both runs produced 260 rows in common: 177 are
 identical and 83 change. 63 of the 83 move by under 0.02 % and not at the
 four significant digits the report prints. The others:
 
@@ -154,8 +181,8 @@ the two audit rows changed verdict, from pass to FAIL: the `*_mismatch.lib`
 file set and its statistical terms were not the audited ones.
 
 **What the suite runs at v.0.4.0.** With the two lock assignments above and
-the checks as they are now, the candidate bootstrap completes: 317 rows,
-309 passed and 8 known deviations, against 295 rows (284 passed, 11 known
+the checks as they are now, the candidate bootstrap completes: 326 rows,
+317 passed and 9 known deviations, against 304 rows (292 passed, 12 known
 deviations) at the pin. What the two releases differ in:
 
 - **Resistors** (24 checks, both releases). Upstream moved the resistor

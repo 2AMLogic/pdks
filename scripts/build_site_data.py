@@ -1047,7 +1047,7 @@ def load_ci_audit(ci_dir):
                 "asap5": cell("gap", "GAP — predictive CMOS nanowire PDK (no silicon)"),
                 "asap7": cell("gap", "GAP — predictive FinFET PDK (no silicon)"),
                 "sky130": cell("gap", "GAP — no wafer MDM curves in open_pdks release"),
-                "ihp-sg13g2": cell("measured", "HBT (fT 353 GHz) + IC-CAP temperature shifts (233–398 K)", devs=6),
+                "ihp-sg13g2": cell("measured", "HBTs (npn13G2 fT 353 GHz; l, v) + IC-CAP temperature shifts (233–398 K)", devs=7),
                 "ihp-sg13cmos5l": cell("gap", "GAP — pure CMOS variant (no HBT / MDM files)"),
                 "gf180mcu": cell("gap", "GAP — upstream regression CSV is model output"),
                 "tr1um": cell("published", "Table I-2-7 silicon points plotted as info"),
