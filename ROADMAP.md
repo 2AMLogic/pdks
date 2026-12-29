@@ -17,8 +17,8 @@ live source and grows as new checks land.
 | `asap5` | 116/116 | 1 | checked, gaps marked | not modelled (predictive) | derived checks on BSIM-CMG defaults (level: gap) |
 | `asap7` | 134/134 | 0 | checked, gaps marked | not modelled (predictive) | derived checks on BSIM-CMG defaults (level: gap) |
 | `sky130` | 275/275 | 9 | checked, gaps marked | all nine `*_mm` FETs, 1.8 V to 5 V, derived | nFET `ef=0.84`, pFET `ef=1.0` (level: gap; nFET γ and both Nyquist ratios: deviations) |
-| `ihp-sg13g2` | 284/284 | 11 | checked, gaps marked | 1.2 V and 3.3 V MOS, resistors, MIM, varactor and HBT, derived | PSP 103, all four MOS (level: gap; Nyquist ratio: deviation) |
-| `ihp-sg13cmos5l` | 240/240 | 2 | checked, gaps marked | 1.2 V and 3.3 V MOS, resistors, varactor and MOS caps, derived | PSP 103, all four MOS (level: gap; Nyquist ratio: deviation) |
+| `ihp-sg13g2` | 286/286 | 17 | checked, gaps marked | 1.2 V and 3.3 V MOS, resistors, MIM, varactor and HBT, derived | PSP 103, all four MOS (level: gap; Nyquist ratio: deviation) |
+| `ihp-sg13cmos5l` | 240/240 | 8 | checked, gaps marked | 1.2 V and 3.3 V MOS, resistors, varactor and MOS caps, derived | PSP 103, all four MOS (level: gap; Nyquist ratio: deviation) |
 | `gf180mcu` | 265/265 | 3 | checked, gaps marked | six `fets_mm` FETs and four vertical PNPs, derived; the 3.3 V pair also against GF's plotted lines | `ef=0.95` nFET, `1.12` pFET (level: gap) |
 | `tr1um` | 34/34 | 2 | checked, gaps marked | none published (gap) | BSIM3v3 defaults (level: gap; Nyquist ratio: deviation) |
 
