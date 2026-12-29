@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-28T18:19:01Z (snapshot; compare against live labels)_
+_Generated: 2026-12-29T21:27:02Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -30,8 +30,7 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#230**: Check SKY130 poly and diffusion resistors against the published e-test limits
-- **#231**: Check SKY130 5 V and 3.3 V transistors: threshold and drive current at every corner
+_None._
 
 ## Ready
 
@@ -49,13 +48,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#252**: gf180mcu: check 5 V MOSFET operating rows, SAB MOSFETs and 3k poly resistor against GF's tables
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#220**: Bump Repo Skills 0.29.29 -> 0.31.11
+- **#253**: feat(sanity): check GF180MCU 5 V and SAB MOSFETs, native off-current and 3k poly
 
 ## Approved (Awaiting Merge)
 
@@ -67,11 +66,12 @@ _None._
 
 Issues carrying `loom:curated`.
 
-_None._
+- **#252**: gf180mcu: check 5 V MOSFET operating rows, SAB MOSFETs and 3k poly resistor against GF's tables *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#217**: Retire the standalone BSIM-CMG 111 check, now largely covered by the GT2N CI job *(hermit)* *(held)*
+- **#236**: Skip unread DC sweeps in the two IHP sanity suites *(hermit)*
 
 ## Epics
 
@@ -83,13 +83,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 0 |
-| Important | 2 |
+| Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 1 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 0 |
-| Architect / Hermit proposals | 1 |
+| Curated | 1 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
