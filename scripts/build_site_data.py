@@ -984,7 +984,7 @@ def load_ci_audit(ci_dir):
                 "sky130": cell("published", "EDR windows (1.8 V, 5 V, native, 16 V, 20 V, ESD) + continuous TT", devs=6),
                 "ihp-sg13g2": cell("published", "[G2] LV 1.2V & HV 3.3V spec"),
                 "ihp-sg13cmos5l": cell("published", "[C5L] LV 1.2V & HV 3.3V spec"),
-                "gf180mcu": cell("published", "[MRG] EP targets, [EPS], BSIM4 version and Schottky instance form", devs=2),
+                "gf180mcu": cell("published", "[MRG] EP targets, [EPS], 5 V and SAB rows, BSIM4 version and Schottky instance form", devs=5),
                 "tr1um": cell("published", "[OS00] digitized I–V curves", devs=1),
             },
         ),
@@ -997,7 +997,7 @@ def load_ci_audit(ci_dir):
                 "sky130": cell("published", "1.8 V, 5 V, 16 V, 20 V and ESD corner shifts (FS/SF transposed)", devs=30),
                 "ihp-sg13g2": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
                 "ihp-sg13cmos5l": cell("published", "MIN/MAX spec edges (#1259)", devs=1),
-                "gf180mcu": cell("published", "Slow/fast EP targets; 10 V LDMOS and Schottky corners", devs=6),
+                "gf180mcu": cell("published", "Slow/fast EP targets incl. 5 V and SAB; 10 V LDMOS and Schottky corners", devs=10),
                 "tr1um": cell("gap", "GAP — corner models are not public upstream"),
             },
         ),
@@ -1036,7 +1036,7 @@ def load_ci_audit(ci_dir):
                 "sky130": cell("published", "Poly R, Rsh, MiM area/perimeter and 17 VPP cells; derived varactor tuning (TCR: GAP)", devs=4),
                 "ihp-sg13g2": cell("published", "Poly resistors, MIM, Schottky VF/IR and 15.8 GHz S-varicap C/Q", devs=6),
                 "ihp-sg13cmos5l": cell("published", "Poly resistor TC1/TC2 and 15.8 GHz S-varicap C/Q", devs=6),
-                "gf180mcu": cell("published", "poly/metal TCR + MIM (#46 1.5fF DEV)", devs=1),
+                "gf180mcu": cell("published", "poly/metal TCR, 3 kΩ poly + MIM (#46 1.5fF DEV)", devs=2),
                 "tr1um": cell("gap", "GAP — R(T)/C(T) plotted only, no printed window"),
             },
         ),
@@ -1431,8 +1431,8 @@ def validate_site(repo_root):
         raise SystemExit("pdk_instrument.json contains raw .model card text (forbidden)")
     check_site_counts(repo_root, data)
     # Includes the full audit ledger and GT2N's per-quantity BEOL citations.
-    if not (120.0 <= size_kb <= 512.0):
-        raise SystemExit(f"pdk_instrument.json size {size_kb:.1f} KB outside expected 120..512 KB budget")
+    if not (120.0 <= size_kb <= 544.0):
+        raise SystemExit(f"pdk_instrument.json size {size_kb:.1f} KB outside expected 120..544 KB budget")
 
     assert len(data["devices"]) >= 20, "expected >= 20 characterized MOS devices"
     assert data["hbt"]["spec_checks"]["peak_ft_ghz"] >= 300.0, "expected HBT peak fT >= 300 GHz"
