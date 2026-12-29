@@ -11,8 +11,32 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-29
+
+- **PR #251**: Check SKY130 16 V, 20 V and ESD transistors against the published e-test limits
+- **PR #249**: Check SG13G2 npn13G2l and npn13G2v HBTs, and HBT fmax, against IHP's specification
+- **PR #250**: feat(sanity): measure IHP Schottky and differential varactor spec rows
+- **PR #245**: Check SKY130 vertical BJTs and capacitors against e-test limits
+- **PR #244**: gf180mcu: check the 10 V asymmetric LDMOS and sc_diode against GF's tables
+- **PR #240**: feat(sanity): compare asap7, asap5, gt2n and tr1um pins in pdkdiff.py
+- **PR #241**: perf(sanity): batch SKY130 mismatch samples per parse
+- **PR #237**: Store sanity check numbers in their labelled unit
+- **PR #234**: sky130: check poly and generic resistors against the published e-test limits
+- **Issue #247** (closed): Check SKY130 20 V, 16 V and ESD transistors against the published e-test limits
+- **Issue #246** (closed): Check the SG13G2 npn13G2l and npn13G2v transistors against IHP's process specification
+- **Issue #248** (closed): Check the SG13G2 Schottky diode and MOS varactor against IHP's process specification
+- **Issue #243** (closed): Check SKY130 5 V vertical BJTs (npn_05v0, pnp_05v0) and capacitors (cap_mim, cap_vpp, cap_var) against SkyWater e-test limits
+- **Issue #242** (closed): Check GF180MCU 10 V asymmetric LDMOS (nfet_10v0_asym, pfet_10v0_asym) and sc_diode against GlobalFoundries' HV/EPS tables
+- **Issue #238** (closed): Extend sanity/pdkdiff.py re-pin sweep comparisons to asap7, asap5, gt2n, and tr1um
+- **Issue #239** (closed): Batch SKY130 sanity-suite Monte Carlo mismatch pairs per library parse to avoid 2,781 binned-library reloads
+- **Issue #235** (closed): sanity-results.json stores unscaled values under scaled unit labels
+- **Issue #230** (closed): Check SKY130 poly and diffusion resistors against the published e-test limits
+
 ### 2026-12-28
 
+- **PR #233**: Check SKY130 5 V and native transistor Vt and Idsat against SkyWater's tables
+- **PR #220**: Bump Repo Skills 0.29.29 -> 0.31.11
+- **Issue #231** (closed): Check SKY130 5 V and 3.3 V transistors: threshold and drive current at every corner
 - **Issue #226** (closed): Use the CSV gap status as the only sheet-resistance filter
 - **PR #229**: Drop the norsheet switch from interconnect_inc
 - **Issue #225** (closed): Run GT2N sanity once in the path-with-spaces CI step
