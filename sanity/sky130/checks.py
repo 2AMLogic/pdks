@@ -269,17 +269,25 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev, plan, pairs, off):
                   "mV um", 1, note)
     rep.info("ABeta vs model toxe_slope", sum(r["abeta_pcum"] for _, r in runs) / len(runs), "%um", 1,
              "(model toxe_slope %.3f %%um; beta ~ 1/tox)" % (slopes["toxe"] * 100))
-    # The switch and seed controls, at the device's own geometry: only a
-    # tabulated size has a bin for every device (reference.py).
-    # The single devices are a deck of their own, so the devices of
-    # ref.MISMATCH_OFF_SINGLES run it under tt too, and the check takes the
-    # largest of the three spreads (sigma(beta) is relative).
-    spreads, what = [off["sigma_dvgs_V"]], "dVgs"
+    # The switch and seed controls use the device's own tabulated geometry.
+    dvgs = off["sigma_dvgs_V"]
+    voltage_limit = 1e-9
     if dev in ref.MISMATCH_OFF_SINGLES:
-        s = mismatch_devices(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev, [(1, plan[0][1])], 2 * n, "tt")[0]
-        spreads, what = spreads + [s["sigma_vt_V"], s["sigma_beta_rel"]], "dVgs, Vt, beta"
-    rep.check("mismatch off (corner tt): sigma(%s) %s" % (what, dev), "derived", max(spreads), 0, 1e-9, "V", 1,
-              "(mc_mm_switch=0)")
+        off_singles = mismatch_devices(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev,
+                                       [(1, plan[0][1])], 2 * n, "tt")[0]
+        spreads = (
+            ("sigma(dVgs)", dvgs, "V", voltage_limit),
+            ("sigma(Vt)", off_singles["sigma_vt_V"], "V", voltage_limit),
+            ("relative sigma(beta)", off_singles["sigma_beta_rel"], "", 1e-9),
+        )
+        ok = all(math.isfinite(value) and 0 <= value <= limit for _, value, _, limit in spreads)
+        for name, value, unit, limit in spreads:
+            rep.info("mismatch off: %s %s" % (name, dev), value, unit, 1, "[0, %g]" % limit)
+        rep.check("mismatch off (corner tt): sigma(dVgs, Vt, beta) %s" % dev, "derived", float(ok), 1, 1, "", 1,
+                  "(mc_mm_switch=0)")
+    else:
+        rep.check("mismatch off (corner tt): sigma(dVgs) %s" % dev, "derived", dvgs, 0, voltage_limit, "V", 1,
+                  "(mc_mm_switch=0)")
     same_seed(rep, "same seed, same result %s" % dev, sets[0], again, ("sigma_dvgs_V", "sigma_vt_V"))
 
 

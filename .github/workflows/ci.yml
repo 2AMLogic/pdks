@@ -245,9 +245,9 @@ jobs:
           edited=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$parm")
           grep -q "sg13g2_moslv_parm.lib sha256 $edited" copy.txt
 
-      - name: SKY130 report rows are stored in the unit they name
+      - name: SKY130 report units and mismatch switch-off checks
         if: matrix.pdk == 'sky130'
-        run: python3 -m unittest sanity.sky130.test_hv
+        run: python3 -m unittest sanity.sky130.test_hv sanity.sky130.test_mismatch
 
       - name: Upload sanity results
         if: always()
