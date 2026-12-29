@@ -159,8 +159,9 @@ SC_LEAK_MAX = 200.0        # nA/um^2
 SC_TYP = dict(von=(0.32, 0.010), leak=(35.0, 0.7), bv=(17.0, 0.5))  # (target, +-)
 
 # Report row name -> (window, why the pinned model departs from the printed
-# value). The row is a known deviation only while the value is inside the
-# window, the observed behaviour; otherwise the published limits decide.
+# value). The row is a known deviation only while the value is outside the
+# published limits and inside the window, the observed behaviour; otherwise the
+# published limits decide.
 _PFET_VT = ("[HVMRG] prints |Vtlin| 0.88 V for slow and 1.16 V for fast, against its own slow / fast "
             "Idsat and the 3.3 V table's order; the model's slow corner has the larger |Vtlin| (1.163 V) "
             "and fast the smaller (0.887 V), each within 10 mV of the other column")

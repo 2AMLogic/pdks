@@ -6,8 +6,11 @@ import io
 import json
 import math
 import os
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 from sanity.run import json_numbers, load
 
@@ -142,9 +145,9 @@ class DiodeTest(unittest.TestCase):
             if v >= 0:
                 out.append(on * 10 ** ((v - von) / 0.1))
             elif -v <= 6.6:
-                out.append(leak * ref.SC_AREA * 1e-9)
+                out.append(-leak * ref.SC_AREA * 1e-9)
             else:
-                out.append(10 * on * 10 ** ((-v - bv) / 2))
+                out.append(-10 * on * 10 ** ((-v - bv) / 2))
         return vs, out
 
     def test_extraction_and_area_scaling(self):
@@ -168,6 +171,49 @@ class DiodeTest(unittest.TestCase):
         kept = [(v, i) for v, i in zip(vs, currents) if v >= -6.5]
         self.assertTrue(math.isnan(checks.diode_metrics(*zip(*kept))["i_leak_nA_um2"]))
 
+    def test_raw_current_direction_reaches_the_report(self):
+        """Through the wrdata file: i(va) is the supply current, minus the
+        anode current, and either branch flowing the wrong way must fail."""
+        vs, currents = self.curve(0.32, 17.0, 35.0)
+        for fwd, rev in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+            with tempfile.TemporaryDirectory() as work:
+                path = os.path.join(work, "x.iv")
+                with open(path, "w") as f:
+                    f.writelines("%r %r\n" % (v, -(fwd if v >= 0 else rev) * i) for v, i in zip(vs, currents))
+                m = checks.diode_metrics(*checks.diode_sweep(path))
+            _, rows = report(checks.diode_report, "typical", m)
+            self.assertEqual(rows["sc_diode typical Von"]["ok"], fwd > 0)
+            self.assertEqual(rows["sc_diode typical BV"]["ok"], rev > 0)
+            self.assertEqual(rows["sc_diode typical I_leak"]["ok"], rev > 0)
+
+    def test_geometry_ratio_needs_reverse_current(self):
+        self.assertAlmostEqual(checks.wl_ratio(-1e-9, -4e-9), 4)
+        for one, many in ((1e-9, 4e-9), (-1e-9, 4e-9), (0.0, -4e-9)):
+            self.assertTrue(math.isnan(checks.wl_ratio(one, many)))
+
+    def test_one_sided_sweep_keeps_the_other_branch(self):
+        vs, currents = self.curve(0.32, 17.0, 35.0)
+        forward = [(v, i) for v, i in zip(vs, currents) if v > 0]
+        reverse = [(v, i) for v, i in zip(vs, currents) if v < 0]
+        m = checks.diode_metrics(*zip(*forward))
+        self.assertAlmostEqual(m["von_V"], 0.32, places=6)
+        self.assertTrue(math.isnan(m["bv_V"]) and math.isnan(m["i_leak_nA_um2"]))
+        m = checks.diode_metrics(*zip(*reverse))
+        self.assertTrue(math.isnan(m["von_V"]))
+        self.assertAlmostEqual(m["bv_V"], 17.0, places=6)
+        self.assertAlmostEqual(m["i_leak_nA_um2"], 35.0)
+
+    def test_value_on_a_limit_passes(self):
+        cases = [(checks.diode_report, "slow", dict(von_V=von, bv_V=14.0, i_leak_nA_um2=30.0), "sc_diode slow Von", kind)
+                 for von, kind in ((ref.SC_VON[1], "bound"), (0.4207, "known-deviation"))]
+        for idlin, kind in ((33.5, "bound"), (33.51, "known-deviation")):
+            corners = nominal("nfet_10v0_asym")
+            corners["fast"]["idlin_uA_um"] = idlin
+            cases.append((checks.ldmos_report, "nfet_10v0_asym", corners, "nfet_10v0_asym fast Idlin", kind))
+        for fn, first, second, name, kind in cases:
+            _, rows = report(fn, first, second)
+            self.assertEqual((rows[name]["kind"], rows[name]["ok"]), (kind, kind == "bound"))
+
     def test_breakdown_has_no_upper_limit(self):
         _, rows = report(checks.diode_report, "slow", dict(von_V=0.3, bv_V=10.5, i_leak_nA_um2=30.0))
         self.assertIsNone(json_numbers(rows["sc_diode slow BV"])["hi"])
@@ -178,6 +224,14 @@ class DiodeTest(unittest.TestCase):
         self.assertEqual(rep.failed, 6)
         for row in json_numbers(rep.rows):
             json.dumps(row, allow_nan=False)
+
+
+class LoadTest(unittest.TestCase):
+    def test_another_pdks_reference_module_is_neither_used_nor_replaced(self):
+        other = types.ModuleType("reference")
+        with mock.patch.dict(sys.modules, {"reference": other}):
+            self.assertTrue(load("gf180mcu").ref.HV_KNOWN)
+            self.assertIs(sys.modules["reference"], other)
 
 
 if __name__ == "__main__":

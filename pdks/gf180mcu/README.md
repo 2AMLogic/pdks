@@ -55,7 +55,8 @@ to read, nothing is committed):
 
 The departures from the printed values are recorded in
 `sanity/gf180mcu/reference.py` (`HV_KNOWN`), each with the window it covers (a
-value outside it is checked against the printed limits), and summarised in the
+value outside it, or within the printed limits, is checked against those
+limits), and summarised in the
 [repository README](../../README.md).
 
 ## Interconnect

@@ -26,10 +26,11 @@ NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 def hv_check(rep, name, kind, value, lo, hi, unit, note=""):
     """A row of the LDMOS / Schottky checks. It is a known deviation only while
-    the value stays in the window recorded for it (reference.HV_KNOWN);
-    anything else, NaN included, is checked against the published limits."""
+    the value is outside the published limits and inside the window recorded
+    for it (reference.HV_KNOWN); anything else, a value on a limit or NaN
+    included, is checked against the published limits."""
     window, reason = ref.HV_KNOWN.get(name, (None, None))
-    if window is not None and window[0] <= value <= window[1]:
+    if window is not None and window[0] <= value <= window[1] and not lo <= value <= hi:
         rep.known(name, value, lo, hi, unit, 1, reason)
     else:
         rep.check(name, kind, value, lo, hi, unit, 1, note)
@@ -113,16 +114,33 @@ def ldmos_checks(rep, data, models, ng, work):
 
 def diode_metrics(vs, currents):
     """Von (V), BV (V, magnitude) and leakage (nA/um^2) of the Schottky diode
-    from an ascending anode-voltage sweep and the |current| at each point,
-    normalised to reference.SC_AREA. NaN where a current is never reached."""
+    from an ascending anode-voltage sweep and the signed anode current at each
+    point, normalised to reference.SC_AREA. Current must flow into the anode
+    under forward bias and out of it under reverse bias. NaN where the sweep
+    does not cover the bias or a current is never reached; a leakage of the
+    wrong direction is negative."""
     b = ref.SC_BIAS
     area = ref.SC_AREA
-    fwd = [(v, i) for v, i in zip(vs, currents) if v >= 0]
-    rev = [(-v, i) for v, i in zip(vs[::-1], currents[::-1]) if v <= 0]
-    leak = at_bias([v for v, _ in rev], [i for _, i in rev], b["vleak"]) / area * 1e9
-    return dict(von_V=vt_cc(*zip(*fwd), b["von_uA_um2"] * area * 1e-6),
-                bv_V=vt_cc(*zip(*rev), b["bv_uA_um2"] * area * 1e-6),
-                i_leak_nA_um2=leak)
+    fwd_v = [v for v in vs if v >= 0]
+    fwd_i = [i for v, i in zip(vs, currents) if v >= 0]
+    rev_v = [-v for v in vs[::-1] if v <= 0]
+    rev_i = [-i for v, i in zip(vs[::-1], currents[::-1]) if v <= 0]
+    # vt_cc interpolates in log(I): floor the zero-bias and wrong-way samples.
+    reach = lambda v, i, j: vt_cc(v, [max(x, 1e-30) for x in i], j * area * 1e-6)  # noqa: E731
+    return dict(von_V=reach(fwd_v, fwd_i, b["von_uA_um2"]),
+                bv_V=reach(rev_v, rev_i, b["bv_uA_um2"]),
+                i_leak_nA_um2=at_bias(rev_v, rev_i, b["vleak"]) / area * 1e9)
+
+
+def diode_sweep(path):
+    """Anode voltage and anode current, -i(va), from decks/sc_diode.sp."""
+    vs, supply = read_xy(path, 1, signed_y=True)
+    return vs, [-i for i in supply]
+
+
+def wl_ratio(one, many):
+    """Ratio of two reverse currents; NaN unless both flow out of the anode."""
+    return many / one if one < 0 and many < 0 else float("nan")
 
 
 def diode_report(rep, corner, m):
@@ -146,7 +164,7 @@ def diode_checks(rep, data, models, ng, work):
                       INSTANCE="D1 a 0 sc_diode %s m=%d" % (geometry, d["m"]),
                       SWEEP="%g %g %g" % (sw["start"], sw["stop"], sw["step"]), OUT=section)
         ngspice(ng, deck, cwd=work)
-        m = diode_metrics(*read_xy(os.path.join(work, section + ".iv"), 1))
+        m = diode_metrics(*diode_sweep(os.path.join(work, section + ".iv")))
         data["sc_diode_" + section] = m
         diode_report(rep, corner, m)
     # The w/l form of the instance: m parallel devices must draw m times one.
@@ -157,9 +175,9 @@ def diode_checks(rep, data, models, ng, work):
                       INSTANCE="D1 a 0 sc_diode w=%gu l=%gu m=%d" % (d["w"], d["l"], mult),
                       SWEEP="%g %g 1" % (-ref.SC_BIAS["vleak"], -ref.SC_BIAS["vleak"]), OUT=name)
         ngspice(ng, deck, cwd=work)
-        vs, i = read_xy(os.path.join(work, name + ".iv"), 1)
+        vs, i = diode_sweep(os.path.join(work, name + ".iv"))
         currents.append(at_bias(vs, i, -ref.SC_BIAS["vleak"]))
-    ratio = currents[1] / currents[0]
+    ratio = wl_ratio(*currents)
     data["sc_diode_wl_m_ratio"] = ratio
     hv_check(rep, "sc_diode w/l instance: current ratio m=4 / m=1", "derived", ratio, 0.99 * d["m"], 1.01 * d["m"], "")
     print()
