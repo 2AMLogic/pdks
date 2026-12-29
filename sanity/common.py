@@ -132,6 +132,11 @@ def ss_decade(vg, id_, i0):
 
 
 class Report:
+    """Collects the checks of one PDK. value, lo and hi arrive in the deck's
+    units; the rows (serialized to sanity-results.json) and the console hold
+    them multiplied by `scale`, that is, in `unit`. Verdicts are decided on
+    the numbers as passed in."""
+
     def __init__(self):
         self.rows, self.failed = [], 0
 
@@ -141,7 +146,8 @@ class Report:
     def check(self, name, kind, value, lo, hi, unit, scale, note=""):
         ok = math.isfinite(value) and lo <= value <= hi
         self.failed += not ok
-        self.rows.append(dict(check=name, kind=kind, value=value, lo=lo, hi=hi, unit=unit, ok=ok))
+        self.rows.append(dict(check=name, kind=kind, value=value * scale, lo=lo * scale, hi=hi * scale,
+                              unit=unit, ok=ok))
         fmt = lambda x: "%.4g" % (x * scale)  # noqa: E731
         print("%-4s %-38s %-9s %10s %-6s  [%s, %s] %s" % (
             "ok" if ok else "FAIL", name, kind, fmt(value), unit, fmt(lo), fmt(hi), note))
@@ -151,8 +157,8 @@ class Report:
         README) but not counted as a failure. `reason` must say why."""
         fmt = lambda x: "%.4g" % (x * scale)  # noqa: E731
         ok = lo <= value <= hi
-        self.rows.append(dict(check=name, kind="known-deviation", value=value, lo=lo, hi=hi,
-                              unit=unit, ok=ok, reason=reason))
+        self.rows.append(dict(check=name, kind="known-deviation", value=value * scale, lo=lo * scale,
+                              hi=hi * scale, unit=unit, ok=ok, reason=reason))
         print("%-4s %-38s %-9s %10s %-6s  [%s, %s] %s" % (
             "ok" if ok else "DEV", name, "known", fmt(value), unit, fmt(lo), fmt(hi), reason))
 
