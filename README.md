@@ -3,8 +3,8 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,862 cited device, corner, mismatch, noise
-and interconnect checks** (plus 58 documented upstream deviations).
+on demand, and verified across **2,082 cited device, corner, mismatch, noise
+and interconnect checks** (plus 85 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
 *(Curve Tracer & `gm/Id` Workbench · 1,862-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
@@ -22,7 +22,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
-| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **476/476** (+18 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
+| `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **696/696** (+45 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **286/286** (+17 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+8 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
