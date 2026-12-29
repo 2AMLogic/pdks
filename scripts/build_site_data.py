@@ -1033,7 +1033,7 @@ def load_ci_audit(ci_dir):
                 "gt2n": cell("gap", "GAP — no passive models in the TT device set"),
                 "asap5": cell("gap", "GAP — no passive device models in ASAP5"),
                 "asap7": cell("gap", "GAP — no passive device models in ASAP7"),
-                "sky130": cell("published", "P+ poly R and generic Rsh e-test limits (TCR: GAP)", devs=2),
+                "sky130": cell("published", "Poly R, Rsh, MiM area/perimeter and 17 VPP cells; derived varactor tuning (TCR: GAP)", devs=4),
                 "ihp-sg13g2": cell("published", "Rsil, Rppd, Rhigh + 1.5 fF/µm² MIM"),
                 "ihp-sg13cmos5l": cell("published", "Rsil, Rppd, Rhigh TC1 & TC2 (no MIM)"),
                 "gf180mcu": cell("published", "poly/metal TCR + MIM (#46 1.5fF DEV)", devs=1),
@@ -1041,12 +1041,12 @@ def load_ci_audit(ci_dir):
             },
         ),
         dict(
-            domain="RF SiGe HBT & Wafer Silicon vs Temp",
+            domain="Bipolar Devices & Wafer Silicon vs Temp",
             cells={
                 "gt2n": cell("gap", "GAP — predictive nanosheet PDK, no wafer data"),
                 "asap5": cell("gap", "GAP — predictive CMOS nanowire PDK (no silicon)"),
                 "asap7": cell("gap", "GAP — predictive FinFET PDK (no silicon)"),
-                "sky130": cell("gap", "GAP — no wafer MDM curves in open_pdks release"),
+                "sky130": cell("published", "5 V NPN/PNP gain and VBE at 30 °C (wafer MDM: GAP)"),
                 "ihp-sg13g2": cell("measured", "HBT (fT 353 GHz) + IC-CAP temperature shifts (233–398 K)", devs=6),
                 "ihp-sg13cmos5l": cell("gap", "GAP — pure CMOS variant (no HBT / MDM files)"),
                 "gf180mcu": cell("gap", "GAP — upstream regression CSV is model output"),
