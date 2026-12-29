@@ -67,7 +67,8 @@ cshield c0 m3 7f
         self.assertAlmostEqual(result["VPP_100_M3S"], 113)  # fF, including both grounded parasitics
 
     def test_report_preserves_vpp_windows_and_checks_varactor_tuning(self):
-        rows = [r for r in ref.VPP if r[0] in ("VPP100LISM1M2M3", "VPP_100_M3S")]
+        names = ("VPP100LISM1M2M3", "VPP_100_M3S", "VPP_100_POLYM5S")
+        rows = [r for r in ref.VPP if r[0] in names]
         var = "cap_var_lvt"
 
         def simulate(ng, directory, lib, spice, corner, spiceinit):
@@ -75,7 +76,7 @@ cshield c0 m3 7f
             # capacitances have the expected ss < tt < ff corner ordering.
             factor = {"ss": 0.9, "ll": 0.9, "tt": 1, "ff": 1.1, "hh": 1.1}[corner]
             return {key: value * factor for key, value in
-                    (("VPP100LISM1M2M3", 100), ("VPP_100_M3S", 116.137),
+                    (("VPP100LISM1M2M3", 100), ("VPP_100_M3S", 116.137), ("VPP_100_POLYM5S", 162.26),
                      (var + "_acc", 20), (var + "_inv", 200))}
 
         rep, data = Report(), {}
@@ -85,15 +86,48 @@ cshield c0 m3 7f
             bjt_cap.run(rep, data, None, None, None, work, None)
         self.assertCountEqual([c.args[4] for c in ng.call_args_list], ["tt", "ss", "ff", "ll", "hh"])
         checks = {r["check"]: r for r in rep.rows}
-        for name, kind, numbers in (("VPP100LISM1M2M3", "published", (100, 82.92, 111.05)),
-                                    ("VPP_100_M3S", "known-deviation", (116.137, 84.63, 110.79))):
+        expected = (
+            ("VPP100LISM1M2M3", "published", (100, 82.92, 111.05)),
+            ("VPP_100_M3S", "known-deviation", (116.137, 84.63, 110.79)),
+            ("VPP_100_POLYM5S", "known-deviation", (162.26, 120.89, 161.57)),
+        )
+        for name, kind, numbers in expected:
             r = checks[name]
             self.assertEqual((r["kind"], r["unit"]), (kind, "fF/cell"))
             self.assertEqual(tuple(r[k] for k in ("value", "lo", "hi")), numbers)
             self.assertEqual(data[name]["values"]["tt"], r["value"])
+            if kind == "known-deviation":
+                card = checks[f"{name} at its TT card capacitance"]
+                self.assertEqual((card["kind"], card["unit"], card["value"]),
+                                 ("derived", "fF/cell", r["value"]))
+                self.assertTrue(card["ok"])
         self.assertEqual(rep.failed, 3)
         for corner in ("ss", "tt", "ff"):
             self.assertFalse(checks[f"{var} C(acc) > C(inv) at {corner}"]["ok"])
+
+    def test_vpp_card_mismatch_fails_even_with_ordered_corners(self):
+        def simulate(ng, directory, lib, spice, corner, spiceinit):
+            return {name: values[corner]} if corner in values else {}
+
+        for name in ("VPP_100_M3S", "VPP_100_POLYM5S"):
+            row, = (r for r in ref.VPP if r[0] == name)
+            _, lsl, usl = row[-1]
+            for tt in (23.6611, (lsl + usl) / 2, 300):
+                with self.subTest(name=name, tt=tt):
+                    values = {"ll": 0.67 * tt, "tt": tt, "hh": 1.49 * tt}
+                    rep = Report()
+                    with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()), \
+                            mock.patch.multiple(ref, BJT=[], MIM=[], VPP=[row], VARACTORS=[]), \
+                            mock.patch.object(bjt_cap, "simulate", side_effect=simulate):
+                        bjt_cap.run(rep, {}, None, None, None, work, None)
+                        self.assertEqual(rep.summary(), 1)
+                    checks = {r["check"]: r for r in rep.rows}
+                    self.assertTrue(checks[f"{name} ll < tt < hh"]["ok"])
+                    self.assertFalse(checks[f"{name} at its TT card capacitance"]["ok"])
+                    published = checks[name]
+                    self.assertEqual((published["kind"], published["lo"], published["hi"]),
+                                     ("published", lsl, usl))
+                    self.assertEqual(published["ok"], lsl <= tt <= usl)
 
 
 if __name__ == "__main__":

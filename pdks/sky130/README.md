@@ -73,7 +73,10 @@ Two VPP input capacitances exceed their published upper limits. For
 `VPP_100_M3S`, grounded shield and body coupling adds 22.73 fF to the
 93.41 fF finger network, giving 116.14 fF (USL 110.79). For
 `VPP_100_POLYM5S`, the corresponding terms add 21.03 fF to 141.23 fF,
-giving 162.26 fF (USL 161.57).
+giving 162.26 fF (USL 161.57). Each cell has a counted check against
+the sum of its pinned TT model terms, with a tolerance of ±0.02 fF.
+A measurement is reported as a known deviation when it matches that
+sum within tolerance and exceeds the published upper limit.
 
 The pinned primitives lack a poly-gated 05v5 NPN and the VPP models named
 by `VPPSYM4` and `VPP25PYSM1M4M5S`. Both MiM `RSCAPM` rows describe

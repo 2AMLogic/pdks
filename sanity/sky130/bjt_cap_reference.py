@@ -90,11 +90,16 @@ VPP = [
 VPP_INCLUDE = {"VPP100M1M2", "VPP12M1M2", "VPP1LIM1M2", "VPPSYM3", "VPPSYM5", "VPP_100_M3S"}
 VARACTORS = ("cap_var_lvt", "cap_var_hvt")
 
-KNOWN_DEVIATIONS = {
-    "VPP_100_M3S": "TT input C is 116.14 fF: the 93.41 fF finger network also drives "
-                   "7.16 fF to the M3 shield and 15.57 fF to the body.",
-    "VPP_100_POLYM5S": "TT input C is 162.26 fF: the 141.23 fF finger network also drives "
-                       "5.11 fF to the M5 shield and 15.92 fF to the body.",
+# Pinned cap_vpp_<suffix>.model.spice, in fF/cell: ctot_a (the rat_*
+# fractions sum to 1), cm3_c0 or cm5_c0, and cpl2s. At TT the corner
+# multipliers are one and MC_MM_SWITCH is zero. The shield term on
+# c1 contributes nothing because both of its terminals are grounded.
+# Allow 0.02 fF for the low-frequency sum versus the 1 MHz extraction
+# through the card's series resistances and ngspice's output rounding.
+VPP_TT_CARD_TOL_FF = 0.02
+VPP_TT_CARD_COMPONENTS = {
+    "VPP_100_M3S": (93.41, 7.16, 15.567),
+    "VPP_100_POLYM5S": (141.23, 5.11, 18.06 - 2.14),
 }
 
 LEFT_OUT = [

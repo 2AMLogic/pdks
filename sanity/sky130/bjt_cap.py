@@ -99,8 +99,18 @@ def run(rep, data, lib, spice, ng, work, spiceinit):
         if window is not None:
             nom, lsl, usl = window
             record.update(nominal=nom, lsl=lsl, usl=usl)
-            if name in ref.KNOWN_DEVIATIONS:
-                rep.known(name, tt, lsl, usl, unit, 1, ref.KNOWN_DEVIATIONS[name])
+            deviation = None
+            if name in ref.VPP_TT_CARD_COMPONENTS:
+                finger, shield, body = ref.VPP_TT_CARD_COMPONENTS[name]
+                card = finger + shield + body
+                card_lo, card_hi = card - ref.VPP_TT_CARD_TOL_FF, card + ref.VPP_TT_CARD_TOL_FF
+                rep.check(f"{name} at its TT card capacitance", "derived", tt, card_lo, card_hi, unit, 1,
+                          f"(pinned card sum {card:g})")
+                if usl < tt and card_lo <= tt <= card_hi:
+                    deviation = (f"Pinned TT input C is {card:.2f} fF: the {finger:g} fF finger network also "
+                                 f"drives {shield:g} fF to the shield and {body:.2f} fF to the body.")
+            if deviation:
+                rep.known(name, tt, lsl, usl, unit, 1, deviation)
             else:
                 note = "(NOM TBD)" if nom is None else f"(NOM {nom:g})"
                 rep.check(name, "published", tt, lsl, usl, unit, 1, note)
