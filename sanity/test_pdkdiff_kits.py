@@ -132,9 +132,9 @@ class LibraryTest(Base):
                 self.assertEqual(dict(lib["files"]), {n: pdkdiff.file_sha256(os.path.join(models_dir(copy, pdk), n))
                                                       for n in selected(pdk)})
                 header = lib["header"](pdkdiff.KITS[pdk]()["devices"][0], "tt")
-                self.assertIn(copy, header)
                 self.assertNotIn(original, header + lib.get("pre", ""))
                 if pdk in OSDI:
+                    self.assertIn(copy, header)
                     self.assertEqual(lib["pre"], "pre_osdi '%s'\n" % osdi_file(copy, pdk))
                     self.assertEqual(lib["osdi"], [(OSDI[pdk] + ".osdi", pdkdiff.file_sha256(osdi_file(copy, pdk)))])
 
@@ -219,14 +219,16 @@ class LibraryTest(Base):
         write(os.path.join(models, "ip62_models"), ".include outer/choose.lib\n")
         write(os.path.join(models, "outer", "choose.lib"), ".include inner/select.lib\n")
         write(os.path.join(models, "outer", "inner", "select.lib"), ".include card.lib\n.include only.lib\n")
-        write(os.path.join(models, "outer", "card.lib"), "* opened first\n")
+        with open(os.path.join(models, "outer", "card.lib"), "wb") as f:
+            f.write(b"* opened first: \xff\r\n")
         write(os.path.join(models, "outer", "inner", "card.lib"), "* beside the selector\n")
         write(os.path.join(models, "outer", "inner", "only.lib"), "* only beside the selector\n")
         lib = self.library("tr1um", root)
         self.assertEqual([n.replace(os.sep, "/") for n, _ in lib["files"]],
                          ["ip62_models", "outer/choose.lib", "outer/inner/select.lib", "outer/card.lib",
                           "outer/inner/only.lib"])
-        self.assertEqual(lib["header"](None, "typical"), '.include "%s"' % os.path.join(models, "ip62_models"))
+        self.assertIn(b"* opened first: \xff\r\n", lib["staged"].values())
+        self.assertNotIn(b"* beside the selector\n", lib["staged"].values())
 
     def test_the_sweep_counts_and_each_sides_own_paths_in_the_decks(self):
         roots = [stand_in(os.path.join(self.tmp, side), pdk) for side in ("a", "b") for pdk in KITS][::4]
@@ -257,9 +259,13 @@ class LibraryTest(Base):
                         self.assertRegex(report, r"(?m)^\S+ ss +vg_lin")
                         self.assertRegex(report, r"(?m)^\S+ ff +vg_sat")
                     for name, text in decks:
-                        own, other = roots if name.startswith("baseline") else roots[::-1]
-                        self.assertIn(own + os.sep, text)
-                        self.assertNotIn(other + os.sep, text)
+                        side = name.split("_", 1)[0]
+                        if pdk == "tr1um":
+                            self.assertIn(".include tr1um-%s-" % side, text)
+                        else:
+                            own, other = roots if side == "baseline" else roots[::-1]
+                            self.assertIn(own + os.sep, text)
+                            self.assertNotIn(other + os.sep, text)
 
 
 @unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
@@ -311,24 +317,37 @@ class TR1umInstallTest(Base):
                 self.assertIn(summary, report)
                 self.assertEqual("sha256 %s" % pdkdiff.file_sha256(path) in report, edited)
 
-    def test_a_nested_layout_compares_as_a_native_include_does(self):
-        original = self.install("the original")
+    def test_nested_includes_select_the_same_card_across_a_copy_with_spaces(self):
+        original = self.install("original")
         models = models_dir(original, "tr1um")
         with open(os.path.join(models, "models_IP62_mos_v2.lib")) as f:
             text = f.read()
         write(os.path.join(models, "ip62_models"), ".include outer/choose.lib\n")
         write(os.path.join(models, "outer", "choose.lib"), ".include inner/select.lib\n")
         write(os.path.join(models, "outer", "inner", "select.lib"), ".include card.lib\n")
-        for directory in ("outer", os.path.join("outer", "inner")):
-            write(os.path.join(models, directory, "card.lib"), text)
+        selected = os.path.join("outer", "card.lib")
+        shadowed = os.path.join("outer", "inner", "card.lib")
+        original_card = write(os.path.join(models, selected), text)
+        write(os.path.join(models, shadowed), text.replace("vth0=0.7 ", "vth0=0.71 "))
         copy = shutil.copytree(original, os.path.join(self.tmp, "the copy"))
-        # ngspice reads outer/card.lib, not the one beside the including file.
-        card = write(os.path.join(models_dir(copy, "tr1um"), "outer", "card.lib"),
-                     text.replace("vth0=0.7 ", "vth0=0.71 "))
+        status, report, err = self.diff("tr1um", original, copy)
+        self.assertEqual((status, err), (0, ""), report + err)
+        self.assertIn("4 comparisons: 4 identical, 0 changed", report)
+        selected_hash = "%-14s sha256 %s" % (selected, pdkdiff.file_sha256(original_card))
+        self.assertEqual(report.count(selected_hash), 2)
+        self.assertNotIn(shadowed, report)
+
+        card = write(os.path.join(models_dir(copy, "tr1um"), selected),
+                     text.replace("vth0=0.7 ", "vth0=0.72 "))
         status, report, err = self.diff("tr1um", original, copy)
         self.assertEqual((status, err), (1, ""))
-        self.assertIn("2 identical, 2 changed", report)
-        self.assertIn("sha256 %s" % pdkdiff.file_sha256(card), report.split("\ncandidate  ")[1])
+        self.assertIn("4 comparisons: 2 identical, 2 changed", report)
+        for sweep in ("vg_lin", "vg_sat"):
+            self.assertRegex(report, r"(?m)^NMOS +%s +changed:" % sweep)
+        baseline, candidate = report.split("\ncandidate  ")
+        self.assertIn(selected_hash, baseline)
+        self.assertIn("%-14s sha256 %s" % (selected, pdkdiff.file_sha256(card)), candidate)
+        self.assertNotIn(shadowed, report)
 
     def test_placeholder_text_in_a_model_is_left_alone(self):
         root = self.install("original")

@@ -714,10 +714,11 @@ and `gt2n.lib` name their cards by absolute path; the comparison reads each
 `<kit>/` and the kit's `tools/bsimcmg*/` directory.
 
 A selected ASAP, GT2N or TR-1um file (stamp, selector, card or `.osdi`) that
-links out of its side's prefix exits 2. The TR-1um decks include
-`ip62_models`, and the files listed are found in ngspice 47's include search
-order: the directories of the files opened so far, first opened first, then
-the including file's.
+links out of its side's prefix exits 2. Starting at `ip62_models`, the TR-1um
+comparison resolves each relative include by searching the model directories
+in the order first opened, then beside the including file. It hashes the
+original files and points each include at its selected copy in the simulation
+directory. A space in either prefix therefore preserves the model selection.
 
 Prepare two prefixes, one per pin, and compare them with one binary:
 

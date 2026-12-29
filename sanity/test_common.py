@@ -27,7 +27,6 @@ ELMORE = dict(l="20u", w="1u", rsh=1.0, cpl="1e-10", rs="1k", cl="10f", tstop="1
 RSH, L, W, CPL, RS, CL = 1.0, 20e-6, 1e-6, 1e-10, 1e3, 10e-15
 
 
-@unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
 class RenderTest(unittest.TestCase):
     def test_values_are_not_rescanned_for_placeholders(self):
         tmp = tempfile.mkdtemp()
@@ -41,6 +40,7 @@ class RenderTest(unittest.TestCase):
             common.render(template, tmp, "d", HEADER="")
 
 
+@unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
 class WireLadderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.mkdtemp()

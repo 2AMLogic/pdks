@@ -45,8 +45,8 @@ The installed asap5.lib and gt2n.lib name their cards by absolute path; each
 .include of the compared section is read from the card of that name in the
 side's own models directory, so a copied prefix does not read the original.
 An ASAP, GT2N or TR-1um input that links out of its side's prefix is refused.
-The TR-1um decks include ip62_models; the files listed are found in ngspice's
-include search order.
+For TR-1um, the comparison resolves includes starting at ip62_models and
+supplies the same model files to the report and the simulation.
 
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
@@ -204,32 +204,32 @@ SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
 SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
 
 
-def spice_directives(text):
+def spice_directive(match):
     """Read file and section operands, keeping quoted paths intact."""
-    for command, body in SPICE_DIRECTIVE.findall(text):
-        command = command.lower()
-        if command == "endl":
-            yield command, ()
-            continue
-        lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
-        rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
-        args = []
-        for _ in range(2 if command == "lib" else 1):
-            if not rest:
-                break
-            token = SPICE_ARGUMENT.match(rest)
-            if token is None:
-                args = []
-                break
-            args.append(next(value for value in token.groups() if value is not None))
-            rest = rest[token.end():].lstrip()
-        yield command, args
+    command, body = match[1].lower(), match[2]
+    if command == "endl":
+        return command, ()
+    lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
+    rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
+    args = []
+    for _ in range(2 if command == "lib" else 1):
+        if not rest:
+            break
+        token = SPICE_ARGUMENT.match(rest)
+        if token is None:
+            return command, []
+        args.append(next(value for value in token.groups() if value is not None))
+        rest = rest[token.end():].lstrip()
+    return command, args
+
+
+def spice_directives(text):
+    return map(spice_directive, SPICE_DIRECTIVE.finditer(text))
 
 
 def resolve_include(filename, parent, source_dirs):
-    """The file ngspice 47 reads for an include operand. It searches the
-    directories of the files opened so far, in the order first opened
-    (`source_dirs`), then the including file's."""
+    """Look in previously opened directories in first-opened order, then
+    beside the including file."""
     filename = os.path.expanduser(filename)
     if os.path.isabs(filename):
         return filename
@@ -508,7 +508,7 @@ def local_section(path, section, models, side, pdk):
     text = read_text(path, side, pdk + " corner selector")
     start = None
     for m in SPICE_DIRECTIVE.finditer(text):
-        command, args = next(spice_directives(m[0]))
+        command, args = spice_directive(m)
         if start is None:
             if command == "lib" and len(args) == 1 and args[0].lower() == section:
                 start = m.end()
@@ -520,7 +520,7 @@ def local_section(path, section, models, side, pdk):
     cards = []
 
     def redirect(m):
-        command, args = next(spice_directives(m[0]))
+        command, args = spice_directive(m)
         directory, name = os.path.split(args[0]) if args else ("", "")
         # bootstrap.sh writes <prefix>/<pdk>/ngspice/models/<card>.
         installed = os.path.join(os.sep + pdk, "ngspice", "models")
@@ -619,12 +619,15 @@ def gt2n():
 
 
 def included_models(entry, models, prefix, side):
-    """[(path under `models`, SHA-256)] of a model file and every file it
-    includes, in the order ngspice reads them (resolve_include). A file outside
-    `models`, such as an absolute path into another install, or linked from
-    outside `prefix`, is refused."""
+    """Snapshot the TR-1um include tree for the report and the simulator.
+
+    Hash the original bytes and rewrite each include to its selected copy in
+    the run directory. Unique filenames keep ngspice's own path search from
+    changing the selection when the prefix contains spaces.
+    """
     root = os.path.realpath(models)
     files = {}
+    staged = {}
     source_dirs = {}
 
     def visit(path, parents):
@@ -642,14 +645,21 @@ def included_models(entry, models, prefix, side):
             raise Invalid("%s: cannot read tr1um model file %s (%s)" % (side, path, e)) from None
         files[os.path.relpath(path, models)] = hashlib.sha256(data).hexdigest()
         source_dirs[os.path.dirname(path)] = None
-        # fsdecode keeps the bytes of an include operand; other non-UTF-8 bytes are comment text.
-        for command, args in spice_directives(os.fsdecode(data)):
+
+        def redirect(match):
+            command, args = spice_directive(match)
             if command not in ("include", "inc") or not args:
                 raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
-            visit(resolve_include(args[0], path, source_dirs), parents + ((path, real),))
+            return visit(resolve_include(args[0], path, source_dirs), parents + ((path, real),))
 
-    visit(entry, ())
-    return list(files.items())
+        # Round-trip paths and comments even when their bytes aren't UTF-8.
+        text = SPICE_DIRECTIVE.sub(redirect, os.fsdecode(data))
+        name = "tr1um-%s-%d.lib" % (side, len(staged))
+        staged[name] = os.fsencode(text)
+        return ".include " + name
+
+    header = visit(entry, ())
+    return header, list(files.items()), staged
 
 
 def tr1um():
@@ -661,10 +671,10 @@ def tr1um():
         commit, digest = commit_stamp(prefix, side, "tr1um")
         models = os.path.join(prefix, "tr1um", "TR-1um", "libs.tech", "spice", "models")
         entry = os.path.join(models, "ip62_models")
-        files = included_models(entry, models, prefix, side)
-        return dict(prefix=prefix, files=files, osdi=[], spiceinit=None,
+        header, files, staged = included_models(entry, models, prefix, side)
+        return dict(prefix=prefix, files=files, staged=staged, osdi=[], spiceinit=None,
                     revision=["tr1um %s, setup %s, TR-1um/libs.tech/spice/models" % (commit, digest)],
-                    header=lambda dev, corner: ".include %s" % include_path(entry))
+                    header=lambda dev, corner: header)
 
     return dict(title="TR-1um", typical="typical", corners=(), devices=devices, library=library,
                 conditions=lambda devices: simple_conditions(devices, "typical"))
@@ -810,6 +820,10 @@ def run(kit, baseline, candidate, ng, corners):
     sim = simulator(ng)
     results = []
     with tempfile.TemporaryDirectory(prefix="pdkdiff-") as work:
+        for _, lib in sides:
+            for name, data in lib.get("staged", {}).items():
+                with open(os.path.join(work, name), "wb") as f:
+                    f.write(data)
         for dev in kit["devices"]:
             for corner in corners:
                 base, cand = [sweep(ng, work, side, dev, corner, lib, kit["typical"]) for side, lib in sides]

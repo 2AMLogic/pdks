@@ -156,6 +156,8 @@ jobs:
           assert any(k.startswith("wire_elmore_") for k in results), "no wire ladder result recorded"
           PY
           NGSPICE="$spaced/tools/ngspice/bin/ngspice" python3 -m unittest sanity.test_common
+          # Exercise the renderer and the simulator-only skips without ngspice.
+          env -u NGSPICE PATH=/nonexistent "$(command -v python3)" -m unittest sanity.test_common
 
       - name: Re-pin comparison of the install against itself, and the comparison cases
         shell: bash
