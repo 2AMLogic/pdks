@@ -3,7 +3,9 @@
 * @N@ devices in one circuit (mismatch_pairs.sp.in says why that is a valid
 * sample, why the pairs are a separate deck and what the run list is). Each
 * device has its own drain source; the gate sweep is shared. RESULT names are
-* <name>_run<k>.
+* <name>_run<k>. Mean and sum of squared deviations are updated per device
+* (Welford): a difference of two nearly equal sums would report a spread of
+* tens of nV for identical devices.
 .lib "@PDK_DIR@/libs.tech/ngspice/sky130.lib.spice" @CORNER@
 .temp 27
 .options reltol=1e-6 vntol=1e-9 abstol=1e-13
@@ -23,10 +25,10 @@ foreach r @RUNS@
   let n2=@N@
   let area=@W@*@L@*$mults[$r]
   let pol=@POL@
-  let ts1=0
-  let ts2=0
-  let gs1=0
-  let gs2=0
+  let mean_t=0
+  let ss_t=0
+  let mean_b=0
+  let ss_b=0
   foreach k @INDICES@
     let id=-pol*i(vd$k)
     let gm=pol*deriv(id)
@@ -34,15 +36,15 @@ foreach r @RUNS@
     let sel=(gm >= gp)
     let vt=pol*mean(sel*v(gs))/mean(sel)-mean(sel*id)/mean(sel)/gp-@VDS@/2
     let bt=gp/@VDS@
-    let ts1=ts1+vt
-    let ts2=ts2+vt*vt
-    let gs1=gs1+bt
-    let gs2=gs2+bt*bt
+    let dt=vt-mean_t
+    let mean_t=mean_t+dt/$k
+    let ss_t=ss_t+dt*(vt-mean_t)
+    let db=bt-mean_b
+    let mean_b=mean_b+db/$k
+    let ss_b=ss_b+db*(bt-mean_b)
   end
-  let mean_t=ts1/n2
-  let sig_t=sqrt(abs(ts2-ts1*ts1/n2)/(n2-1))
-  let mean_b=gs1/n2
-  let sig_b=sqrt(abs(gs2-gs1*gs1/n2)/(n2-1))/mean_b
+  let sig_t=sqrt(ss_t/(n2-1))
+  let sig_b=sqrt(ss_b/(n2-1))/mean_b
   let avt_t=1e3*sig_t*sqrt(area)
   let abeta=1e2*sig_b*sqrt(area)
   echo RESULT n_devices_run$r $&n2

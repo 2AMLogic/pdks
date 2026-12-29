@@ -77,9 +77,10 @@ What landed to get here, all merged:
   50, and the mismatch decks went from 2,835 reloads to 2,781. Each of those
   changes left the results it touched byte-identical and claimed no
   wall-clock saving. The mismatch checks now draw many samples per `reset`, in
-  12 ngspice processes (#239): 735 s down to 303 s for that stage and 1094 s
-  down to 689 s for the run, side by side on one loaded host (README.md has
-  the host and command). Loading the library once per process is what costs
+  15 ngspice processes (#239). Measured before three of them (switch-off
+  controls) were added: 735 s down to 303 s for that stage and 1094 s down to
+  689 s for the run, side by side on one loaded host (README.md has the host
+  and command). Loading the library once per process is what costs
   there; `reset` does not re-read the file.
 - **Pins**: SKY130 and GF180MCU re-pinned to open_pdks `f6eeac7` (#16);
   OSDI models compile for a generic CPU target (PR #28).

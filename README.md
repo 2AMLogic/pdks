@@ -388,13 +388,14 @@ each check is depends on what was published:
     on one core. They draw them in batched decks
     (`sanity/sky130/mismatch_{pairs,devices}.sp.in`): one ngspice process
     holds every device's pairs per library corner and one sweeps each
-    device's single devices, so the mismatch stage loads the library in 12
-    processes (one of them runs the example deck at two samples), against 54
-    processes and 2781 `reset`s when it drew one sample per `reset`. Measured
+    device's single devices, so the mismatch stage loads the library in 15
+    processes (three run a device's single devices with the switch off, one
+    runs the example deck at two samples), against 54 processes and 2781 `reset`s when it drew one sample per `reset`. Measured
     with `sanity/run.py --pdk sky130 --prefix <prefix>`, ngspice 47, both
     versions running side by side on one loaded 16-core / 32-thread AMD Ryzen
     AI MAX+ 395 Linux box (load average 29 to 50): the mismatch stage took
     735 s before and 303 s after, the whole run 1094 s before and 689 s after.
+    The "after" times predate the three switch-off processes.
 - **IHP mismatch and noise (derived; nothing published).** Neither process
   specification gives a MOS Pelgrom coefficient, a flicker level or a
   thermal-noise gamma ([G2] Attachment A.am defines the matching

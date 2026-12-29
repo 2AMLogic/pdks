@@ -82,9 +82,9 @@ def mismatch_pairs(ng, work, prefix, spiceinit, name, corner, plan, n):
             for dev in ref.MISMATCH_DEVS}
 
 
-def mismatch_devices(ng, work, prefix, spiceinit, name, dev, plan, n):
-    """n single devices of `dev` under one swept gate, one run per (mult,
-    seed) of `plan`. Returns one dict per run with the single-device RESULT
+def mismatch_devices(ng, work, prefix, spiceinit, name, dev, plan, n, corner="tt_mm"):
+    """n single devices of `dev` under one swept gate, under library corner
+    `corner`, one run per (mult, seed) of `plan`. Returns one dict per run with the single-device RESULT
     names of ngspice/sky130/mismatch.sp.in. Bias and sweep voltages go in as
     device-terms magnitudes plus a polarity, as mos_sweeps does for
     decks/mos_iv.sp. The seeds are offset so that the single devices do not
@@ -93,7 +93,7 @@ def mismatch_devices(ng, work, prefix, spiceinit, name, dev, plan, n):
     w, l = ref.MISMATCH_AREAS[dev][0][:2]
     instances = "\n".join("vd%d d%d 0 {vdsn}\nXs%d d%d gs 0 0 sky130_fd_pr__%s w={wdev} l={ldev} mult={mdev}"
                           % (k, k, k, k, dev) for k in range(1, n + 1))
-    return batched_deck(ng, work, prefix, spiceinit, "devices", name, "tt_mm", [m for m, _ in plan],
+    return batched_deck(ng, work, prefix, spiceinit, "devices", name, corner, [m for m, _ in plan],
                         [seed + ref.MISMATCH_SEED_DEVICES for _, seed in plan], n, INSTANCES=instances,
                         CLASS=ref.MISMATCH_LABEL[dev], W=w, L=l, POL=pol, N=n, VDS=ref.MISMATCH_VDS,
                         VSTOP=pol * ref.MISMATCH_VDD[dev], VSTEP=pol * ref.MISMATCH_VSTEP)
@@ -271,7 +271,14 @@ def mismatch(rep, data, prefix, ng, work, spiceinit, dev, plan, pairs, off):
              "(model toxe_slope %.3f %%um; beta ~ 1/tox)" % (slopes["toxe"] * 100))
     # The switch and seed controls, at the device's own geometry: only a
     # tabulated size has a bin for every device (reference.py).
-    rep.check("mismatch off (corner tt): sigma(dVgs) %s" % dev, "derived", off["sigma_dvgs_V"], 0, 1e-9, "V", 1,
+    # The single devices are a deck of their own, so the devices of
+    # ref.MISMATCH_OFF_SINGLES run it under tt too, and the check takes the
+    # largest of the three spreads (sigma(beta) is relative).
+    spreads, what = [off["sigma_dvgs_V"]], "dVgs"
+    if dev in ref.MISMATCH_OFF_SINGLES:
+        s = mismatch_devices(ng, work, prefix, spiceinit, "mm_off_%s" % dev, dev, [(1, plan[0][1])], 2 * n, "tt")[0]
+        spreads, what = spreads + [s["sigma_vt_V"], s["sigma_beta_rel"]], "dVgs, Vt, beta"
+    rep.check("mismatch off (corner tt): sigma(%s) %s" % (what, dev), "derived", max(spreads), 0, 1e-9, "V", 1,
               "(mc_mm_switch=0)")
     same_seed(rep, "same seed, same result %s" % dev, sets[0], again, ("sigma_dvgs_V", "sigma_vt_V"))
 
