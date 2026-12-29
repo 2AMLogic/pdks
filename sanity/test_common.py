@@ -29,6 +29,19 @@ ELMORE = dict(l="20u", w="1u", rsh=1.0, cpl="1e-10", rs="1k", cl="10f", tstop="1
 RSH, L, W, CPL, RS, CL = 1.0, 20e-6, 1e-6, 1e-10, 1e3, 10e-15
 
 
+class RenderTest(unittest.TestCase):
+    def test_values_are_not_rescanned_for_placeholders(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        template = os.path.join(tmp, "t.sp")
+        with open(template, "w") as f:
+            f.write("@HEADER@\n.temp @TEMP@\n")
+        with open(common.render(template, tmp, "d", HEADER="* @TEMP@ @OTHER@", TEMP=25)) as f:
+            self.assertEqual(f.read(), "* @TEMP@ @OTHER@\n.temp 25\n")
+        with self.assertRaisesRegex(SystemExit, "TEMP"):
+            common.render(template, tmp, "d", HEADER="")
+
+
 class ReportSerializationTest(unittest.TestCase):
     """The rows written to sanity-results.json are in the unit they name."""
 

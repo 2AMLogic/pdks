@@ -16,9 +16,16 @@ def render(deck_path, out_dir, name, **subs):
     """Fill @KEY@ placeholders in a deck template and write it to out_dir/name.sp."""
     with open(deck_path) as f:
         text = f.read()
-    for k, v in subs.items():
-        text = text.replace("@%s@" % k, str(v))
-    left = re.findall(r"@[A-Z_]+@", text)
+    # One pass over the template: a value, such as model text, is never rescanned.
+    left = []
+
+    def fill(m):
+        if m[1] in subs:
+            return str(subs[m[1]])
+        left.append(m[0])
+        return m[0]
+
+    text = re.sub(r"@([A-Z0-9_]+)@", fill, text)
     if left:
         raise SystemExit("unfilled placeholders in %s: %s" % (deck_path, sorted(set(left))))
     path = os.path.join(out_dir, name + ".sp")
