@@ -60,6 +60,17 @@ class SiteDataTest(unittest.TestCase):
         row = self.data["audit"]["checks"].pop()
         self.check_rejected(self.data["pdks"][row[0]]["id"])
 
+    def test_tr1um_deviation_uses_milliamps_in_both_site_tables(self):
+        name = "PMOS Id-Vd |Vgs|=3 |Vds|=7"
+        audit = self.data["audit"]
+        row, = (r for r in audit["checks"]
+                if self.data["pdks"][r[0]]["id"] == "tr1um" and r[1] == name)
+        dev, = (d for d in audit["deviations"] if d["pdk"] == "tr1um" and d["check"] == name)
+
+        # The [OS00] reference is 1.26 mA with a 5% tolerance.
+        self.assertEqual(row[4:7], [1.197, 1.323, "mA"])
+        self.assertEqual([dev[key] for key in ("value", "lo", "hi", "unit")], row[3:7])
+
     def test_model_card_in_json_string(self):
         self.data["meta"]["note"] = "* example\n.MODEL test bsimcmg_va\n+ TYPE=1"
         self.check_rejected(r"\.model")

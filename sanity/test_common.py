@@ -13,18 +13,55 @@ are skipped.
 
 import contextlib
 import io
+import json
+import math
 import os
 import shutil
 import tempfile
 import unittest
 
-from sanity import common
+from sanity import common, run
 
 NGSPICE = os.environ.get("NGSPICE") or shutil.which("ngspice")
 WIRE_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ngspice", "wire.inc")
 # Test inputs, as a PDK's reference constants state them: a 20 um line.
 ELMORE = dict(l="20u", w="1u", rsh=1.0, cpl="1e-10", rs="1k", cl="10f", tstop="10n")
 RSH, L, W, CPL, RS, CL = 1.0, 20e-6, 1e-6, 1e-10, 1e3, 10e-15
+
+
+class ReportSerializationTest(unittest.TestCase):
+    """The rows written to sanity-results.json are in the unit they name."""
+
+    def report(self, *calls):
+        rep, out = common.Report(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for method, args in calls:
+                getattr(rep, method)(*args)
+        rows = json.loads(json.dumps(run.json_numbers(rep.rows), allow_nan=False))
+        return rep, rows, out.getvalue()
+
+    def test_scaled_check_and_known_deviation(self):
+        rep, rows, out = self.report(
+            ("check", ("in", "published", 0.002, 0.001, 0.003, "mA", 1000)),
+            ("known", ("out", 0.004, 0.001, 0.003, "mA", 1000, "why")))
+        self.assertEqual(rows, [
+            dict(check="in", kind="published", value=2.0, lo=1.0, hi=3.0, unit="mA", ok=True),
+            dict(check="out", kind="known-deviation", value=4.0, lo=1.0, hi=3.0, unit="mA", ok=False,
+                 reason="why")])
+        self.assertEqual(rep.failed, 0)
+        self.assertEqual([line.split()[3:7] for line in out.splitlines()],
+                         [["2", "mA", "[1,", "3]"], ["4", "mA", "[1,", "3]"]])
+
+    def test_scale_1_keeps_numbers_already_in_the_unit(self):
+        _, rows, _ = self.report(("check", ("x", "bound", 3.6758, 3.039, 3.981, "mA", 1)))
+        self.assertEqual((rows[0]["value"], rows[0]["lo"], rows[0]["hi"]), (3.6758, 3.039, 3.981))
+
+    def test_unbounded_and_unavailable_stay_null(self):
+        rep, rows, _ = self.report(("check", ("x", "bound", math.nan, 3e11, math.inf, "GHz", 1e-9)),
+                                   ("check", ("y", "bound", 1e11, -math.inf, 3e11, "GHz", 1e-9)))
+        self.assertEqual([(r["value"], r["lo"], r["hi"], r["ok"]) for r in rows],
+                         [(None, 300.0, None, False), (100.0, None, 300.0, True)])
+        self.assertEqual(rep.failed, 1)
 
 
 @unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
