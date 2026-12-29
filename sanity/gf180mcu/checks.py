@@ -25,24 +25,51 @@ NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
 
 
 def hv_check(rep, name, kind, value, lo, hi, unit, note=""):
-    """A row of the LDMOS / Schottky checks: a recorded deviation
-    (reference.HV_KNOWN) keeps the original limits, anything else is checked."""
-    reason = ref.HV_KNOWN.get(name)
-    if reason is None:
-        rep.check(name, kind, value, lo, hi, unit, 1, note)
-    else:
+    """A row of the LDMOS / Schottky checks. It is a known deviation only while
+    the value stays in the window recorded for it (reference.HV_KNOWN);
+    anything else, NaN included, is checked against the published limits."""
+    window, reason = ref.HV_KNOWN.get(name, (None, None))
+    if window is not None and window[0] <= value <= window[1]:
         rep.known(name, value, lo, hi, unit, 1, reason)
+    else:
+        rep.check(name, kind, value, lo, hi, unit, 1, note)
+
+
+def at_bias(xs, ys, x):
+    """common.at() for a point the sweep covers, NaN otherwise: at() returns
+    the end sample for a bias past the sweep."""
+    if not xs or not xs[0] - 1e-9 <= x <= xs[-1] + 1e-9:
+        return float("nan")
+    return at(xs, ys, x)
+
+
+def ordering(values, rising):
+    """1 if values are strictly in the expected order, 0 if strictly in the
+    opposite one, NaN if neither or if one is unavailable."""
+    a, b, c = values if rising else values[::-1]
+    if a < b < c:
+        return 1.0
+    return 0.0 if a > b > c else float("nan")
+
+
+def ldmos_sweeps(prefix, pol):
+    """The sweeps decks/ldmos.sp wrote: gate voltage in device terms, drain
+    supply current i(vd) with its sign."""
+    return {s: read_xy("%s.%s" % (prefix, s), pol, signed_y=True)
+            for s in ("vg_lin", "vg_idlin", "vg_sat", "vg_off")}
 
 
 def ldmos_metrics(sweeps, pol):
     """Signed Idsat (uA/um), Vtlin (V), Idlin (uA/um) and Ioff magnitude
-    (pA/um) from the sweeps of decks/ldmos.sp: gate voltage in device terms,
-    |Id|. A sweep that never reaches the threshold current gives Vtlin NaN."""
+    (pA/um) from ldmos_sweeps(). The drain current is -i(vd). Vtlin and Ioff
+    are defined on |Id|. NaN where a sweep does not cover the bias or never
+    reaches the threshold current."""
     p = ref.LDMOS
-    return dict(idsat_uA_um=pol * at(*sweeps["vg_sat"], p["vg"]) / p["w"] * 1e6,
-                vtlin_V=pol * vt_cc(*sweeps["vg_lin"], ref.LDMOS_ICC),
-                idlin_uA_um=pol * at(*sweeps["vg_idlin"], p["vg"]) / p["w"] * 1e6,
-                ioff_pA_um=at(*sweeps["vg_off"], 0.0) / p["w"] * 1e12)
+    vg_lin, i_lin = sweeps["vg_lin"]
+    return dict(idsat_uA_um=-at_bias(*sweeps["vg_sat"], p["vg"]) / p["w"] * 1e6,
+                vtlin_V=pol * vt_cc(vg_lin, [abs(i) for i in i_lin], ref.LDMOS_ICC),
+                idlin_uA_um=-at_bias(*sweeps["vg_idlin"], p["vg"]) / p["w"] * 1e6,
+                ioff_pA_um=abs(at_bias(*sweeps["vg_off"], 0.0)) / p["w"] * 1e12)
 
 
 def ldmos_report(rep, dev, corners):
@@ -60,10 +87,10 @@ def ldmos_report(rep, dev, corners):
     order = [corners[c] for c in ("slow", "typical", "fast")]
     idsat = [abs(m["idsat_uA_um"]) for m in order]
     vt = [abs(m["vtlin_V"]) for m in order]
-    hv_check(rep, dev + " |Idsat| rises slow to fast", "derived", float(idsat[0] < idsat[1] < idsat[2]), 1, 1, "")
+    hv_check(rep, dev + " |Idsat| rises slow to fast", "derived", ordering(idsat, True), 1, 1, "")
     # The order GF's table prints: |Vtlin| falls (nFET) or rises (pFET).
     hv_check(rep, "%s |Vtlin| %s slow to fast" % (dev, "falls" if pol > 0 else "rises"), "derived",
-             float(pol * vt[0] > pol * vt[1] > pol * vt[2]), 1, 1, "")
+             ordering(vt, pol < 0), 1, 1, "")
 
 
 def ldmos_checks(rep, data, models, ng, work):
@@ -78,8 +105,7 @@ def ldmos_checks(rep, data, models, ng, work):
                           W=p["w"], L=p["l"], VLIN=pol * p["vlin"], VIDLIN=pol * p["vidlin"], VSAT=pol * p["vsat"],
                           VOFF=pol * p["voff"], VG=pol * p["vg"], VSTEP=pol * p["vstep"], OUT=name)
             ngspice(ng, deck, cwd=work)
-            sweeps = {s: read_xy(os.path.join(work, "%s.%s" % (name, s)), pol)
-                      for s in ("vg_lin", "vg_idlin", "vg_sat", "vg_off")}
+            sweeps = ldmos_sweeps(os.path.join(work, name), pol)
             corners[corner] = data["%s_%s" % (dev, section)] = ldmos_metrics(sweeps, pol)
         ldmos_report(rep, dev, corners)
         print()
@@ -93,7 +119,7 @@ def diode_metrics(vs, currents):
     area = ref.SC_AREA
     fwd = [(v, i) for v, i in zip(vs, currents) if v >= 0]
     rev = [(-v, i) for v, i in zip(vs[::-1], currents[::-1]) if v <= 0]
-    leak = at([v for v, _ in rev], [i for _, i in rev], b["vleak"]) / area * 1e9
+    leak = at_bias([v for v, _ in rev], [i for _, i in rev], b["vleak"]) / area * 1e9
     return dict(von_V=vt_cc(*zip(*fwd), b["von_uA_um2"] * area * 1e-6),
                 bv_V=vt_cc(*zip(*rev), b["bv_uA_um2"] * area * 1e-6),
                 i_leak_nA_um2=leak)
@@ -102,7 +128,7 @@ def diode_metrics(vs, currents):
 def diode_report(rep, corner, m):
     name = "sc_diode %s " % corner
     hv_check(rep, name + "Von", "bound", m["von_V"], *ref.SC_VON, "V")
-    hv_check(rep, name + "BV", "bound", m["bv_V"], ref.SC_BV_MIN, 1e9, "V")
+    hv_check(rep, name + "BV", "bound", m["bv_V"], ref.SC_BV_MIN, math.inf, "V")
     hv_check(rep, name + "I_leak", "bound", m["i_leak_nA_um2"], 0, ref.SC_LEAK_MAX, "nA/um2")
     if corner == "typical":
         for key, field, label, unit in (("von", "von_V", "Von", "V"), ("bv", "bv_V", "BV", "V"),
@@ -131,7 +157,8 @@ def diode_checks(rep, data, models, ng, work):
                       INSTANCE="D1 a 0 sc_diode w=%gu l=%gu m=%d" % (d["w"], d["l"], mult),
                       SWEEP="%g %g 1" % (-ref.SC_BIAS["vleak"], -ref.SC_BIAS["vleak"]), OUT=name)
         ngspice(ng, deck, cwd=work)
-        currents.append(read_xy(os.path.join(work, name + ".iv"), 1)[1][0])
+        vs, i = read_xy(os.path.join(work, name + ".iv"), 1)
+        currents.append(at_bias(vs, i, -ref.SC_BIAS["vleak"]))
     ratio = currents[1] / currents[0]
     data["sc_diode_wl_m_ratio"] = ratio
     hv_check(rep, "sc_diode w/l instance: current ratio m=4 / m=1", "derived", ratio, 0.99 * d["m"], 1.01 * d["m"], "")

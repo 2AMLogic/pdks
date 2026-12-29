@@ -125,11 +125,16 @@ TOL = dict(
 #          fingers); current densities are per that area. The instance is
 #          given as area = 12.4 um^2, pj = 41.24 um, m = 4. The card's
 #          sidewall terms (jsw, cjp) are zero. 25 C.
-# Tolerances: the LDMOS targets and the diode's typical targets get an
-# allowance for the printed rounding (Idsat 3 figures, 2 %; Vtlin and Von
-# 2 decimals, 10 mV; I_leak 2 figures, 2 % (+-0.5 nA/um^2 is 1.4 %); BV a
-# whole volt, +-0.5 V). Published MIN / MAX limits are applied as printed,
-# with no allowance.
+# Tolerances. The tables above state no model-to-target tolerance.
+#   LDMOS Idsat: 2 % (TOL["idsat"]). This is not the printed rounding, which
+#     is only +-0.5 uA/um (0.09 to 0.25 %). It is this repository's allowance
+#     for how closely a model is centred on an EP target, the one already
+#     applied to the 3.3 V and 6 V [MRG] Idsat rows; it predates these rows
+#     and is an engineering choice, not a GF figure.
+#   Vtlin 10 mV (TOL["vth0"], likewise shared). The diode's typical targets
+#     get an allowance for the printed rounding (Von 2 decimals, 10 mV; I_leak
+#     2 figures, 2 % (+-0.5 nA/um^2 is 1.4 %); BV a whole volt, +-0.5 V).
+#     Published MIN / MAX limits are applied as printed, with no allowance.
 LDMOS = dict(w=25, l=0.6, vg=6.0, vlin=0.05, vidlin=0.1, vsat=10.0, voff=11.0, vstep=0.005)
 LDMOS_ICC = 0.1 * LDMOS["w"] / LDMOS["l"] * 1e-6  # A
 # GF corner name -> smbb000149.spice section
@@ -153,22 +158,33 @@ SC_BV_MIN = 10.0           # V, magnitude of [SCEP] min -10
 SC_LEAK_MAX = 200.0        # nA/um^2
 SC_TYP = dict(von=(0.32, 0.010), leak=(35.0, 0.7), bv=(17.0, 0.5))  # (target, +-)
 
-# Report row name -> why the pinned model departs from the printed value.
+# Report row name -> (window, why the pinned model departs from the printed
+# value). The row is a known deviation only while the value is inside the
+# window, the observed behaviour; otherwise the published limits decide.
 _PFET_VT = ("[HVMRG] prints |Vtlin| 0.88 V for slow and 1.16 V for fast, against its own slow / fast "
             "Idsat and the 3.3 V table's order; the model's slow corner has the larger |Vtlin| (1.163 V) "
             "and fast the smaller (0.887 V), each within 10 mV of the other column")
 HV_KNOWN = {
-    "pfet_10v0_asym slow Vtlin": _PFET_VT,
-    "pfet_10v0_asym fast Vtlin": _PFET_VT,
-    "pfet_10v0_asym |Vtlin| rises slow to fast": _PFET_VT,
-    "nfet_10v0_asym fast Idlin": "the ff model gives 33.51 uA/um, 0.01 above the printed maximum "
-                                 "(within the rounding of its 3 figures)",
-    "sc_diode slow Von": "the diode_ss model gives 0.4207 V, 0.7 mV above the printed maximum "
-                         "(within the rounding of its 2 decimals)",
-    "sc_diode fast I_leak": "the diode_ff model gives 206 nA/um^2 at 6.6 V, 3 % above the printed maximum",
+    # the other column +-10 mV
+    "pfet_10v0_asym slow Vtlin": ((-1.17, -1.15), _PFET_VT),
+    "pfet_10v0_asym fast Vtlin": ((-0.89, -0.87), _PFET_VT),
+    # 0: strictly the opposite order
+    "pfet_10v0_asym |Vtlin| rises slow to fast": ((0, 0), _PFET_VT),
+    # within half a unit of the last printed figure above the maximum
+    "nfet_10v0_asym fast Idlin": ((33.5, 33.55),
+                                  "the ff model gives 33.51 uA/um, 0.01 above the printed maximum "
+                                  "(within the rounding of its 3 figures)"),
+    "sc_diode slow Von": ((0.42, 0.425),
+                          "the diode_ss model gives 0.4207 V, 0.7 mV above the printed maximum "
+                          "(within the rounding of its 2 decimals)"),
+    # 206 +-2 %
+    "sc_diode fast I_leak": ((201.9, 210.1),
+                             "the diode_ff model gives 206 nA/um^2 at 6.6 V, 3 % above the printed maximum"),
+    # 16x +-1 %
     "sc_diode w/l instance: current ratio m=4 / m=1":
-        "ngspice 47 applies m twice to a level=3 diode given by w and l (16x instead of 4x); "
-        "give area and pj with m instead",
+        ((15.84, 16.16),
+         "ngspice 47 applies m twice to a level=3 diode given by w and l (16x instead of 4x); "
+         "give area and pj with m instead"),
 }
 
 # ---------------------------------------------------------------------------

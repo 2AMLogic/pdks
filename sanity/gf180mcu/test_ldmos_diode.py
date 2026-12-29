@@ -5,6 +5,8 @@ from contextlib import redirect_stdout
 import io
 import json
 import math
+import os
+import tempfile
 import unittest
 
 from sanity.run import json_numbers, load
@@ -13,13 +15,15 @@ checks = load("gf180mcu")
 ref = checks.ref
 
 
-def sweeps(vt, idlin, idsat, ioff):
-    """Device-terms sweeps: exponential Id through LDMOS_ICC at |vt|, then the
-    given currents (A) at Vg = 6 V."""
+def sweeps(vt, idlin, idsat, ioff, pol=1):
+    """Sweeps as ldmos_sweeps() returns them: gate voltage in device terms and
+    i(vd) = -Id (negative for an nFET). Exponential Id through LDMOS_ICC at
+    |vt|, then the given current magnitudes (A) at Vg = 6 V."""
     vg = [i * 0.01 for i in range(601)]
     lin = [ref.LDMOS_ICC * 10 ** ((v - vt) / 0.1) for v in vg]
-    return dict(vg_lin=(vg, lin), vg_idlin=(vg, [idlin * v / 6 for v in vg]),
-                vg_sat=(vg, [idsat * v / 6 for v in vg]), vg_off=(vg, [ioff] * len(vg)))
+    amps = dict(vg_lin=lin, vg_idlin=[idlin * v / 6 for v in vg],
+                vg_sat=[idsat * v / 6 for v in vg], vg_off=[ioff] * len(vg))
+    return {s: (vg, [-pol * i for i in y]) for s, y in amps.items()}
 
 
 def report(fn, *args):
@@ -37,8 +41,8 @@ def nominal(dev):
 
 class LdmosTest(unittest.TestCase):
     def test_polarity_and_normalisation(self):
-        s = sweeps(0.84, 25 * 9e-6, 25 * 260e-6, 25 * 2e-12)
         for pol in (1, -1):
+            s = sweeps(0.84, 25 * 9e-6, 25 * 260e-6, 25 * 2e-12, pol)
             m = checks.ldmos_metrics(s, pol)
             self.assertAlmostEqual(m["idsat_uA_um"], pol * 260)
             self.assertAlmostEqual(m["idlin_uA_um"], pol * 9)
@@ -78,6 +82,47 @@ class LdmosTest(unittest.TestCase):
         self.assertFalse(rows["pfet_10v0_asym typical Ioff"]["ok"])
         self.assertEqual(rep.failed, 2)
 
+    def test_raw_current_sign_reaches_the_report(self):
+        """Through the wrdata files: a reversed i(vd) must not pass."""
+        for pol in (1, -1):
+            for flip in (1, -1):
+                s = sweeps(0.84, 25 * 9e-6, 25 * 260e-6, 25 * 2e-12, pol)
+                with tempfile.TemporaryDirectory() as work:
+                    prefix = os.path.join(work, "x")
+                    for name, (vg, amps) in s.items():
+                        with open("%s.%s" % (prefix, name), "w") as f:
+                            f.writelines("%r %r\n" % (pol * v, flip * i) for v, i in zip(vg, amps))
+                    m = checks.ldmos_metrics(checks.ldmos_sweeps(prefix, pol), pol)
+                self.assertAlmostEqual(m["idsat_uA_um"], flip * pol * 260)
+                self.assertAlmostEqual(m["idlin_uA_um"], flip * pol * 9)
+
+    def test_truncated_sweep_fails(self):
+        """Ending at 5.94 V leaves currents within tolerance of the 6 V ones."""
+        s = sweeps(0.84, 25 * 27e-6, 25 * 535e-6, 25 * 1e-12)
+        s = {k: (vg[:595], amps[:595]) for k, (vg, amps) in s.items()}
+        m = checks.ldmos_metrics(s, 1)
+        self.assertTrue(math.isnan(m["idsat_uA_um"]))
+        self.assertTrue(math.isnan(m["idlin_uA_um"]))
+        corners = nominal("nfet_10v0_asym")
+        corners["typical"] = m
+        _, rows = report(checks.ldmos_report, "nfet_10v0_asym", corners)
+        self.assertFalse(rows["nfet_10v0_asym typical Idsat"]["ok"])
+        self.assertFalse(rows["nfet_10v0_asym typical Idlin"]["ok"])
+
+    def test_known_deviation_covers_only_the_observed_value(self):
+        dev = "pfet_10v0_asym"
+        observed = nominal(dev)
+        observed["slow"]["vtlin_V"], observed["fast"]["vtlin_V"] = -1.163, -0.887
+        rep, rows = report(checks.ldmos_report, dev, observed)
+        self.assertEqual(rep.failed, 0)
+        self.assertEqual(sum(r["kind"] == "known-deviation" for r in rows.values()), 3)
+        for value in (float("nan"), -1.3):
+            observed["slow"]["vtlin_V"] = value
+            rep, rows = report(checks.ldmos_report, dev, observed)
+            self.assertFalse(rows[dev + " slow Vtlin"]["ok"])
+            self.assertEqual(rows[dev + " slow Vtlin"]["kind"], "published")
+            self.assertGreater(rep.failed, 0)
+
     def test_known_deviation_keeps_the_original_limits(self):
         corners = nominal("nfet_10v0_asym")
         corners["fast"]["idlin_uA_um"] = 33.51
@@ -112,6 +157,20 @@ class DiodeTest(unittest.TestCase):
         self.assertEqual(rep.failed, 0)
         self.assertEqual(rows["sc_diode typical I_leak"]["unit"], "nA/um2")
         self.assertAlmostEqual(rows["sc_diode typical I_leak"]["value"], 35.0)
+
+    def test_materially_different_leakage_is_not_a_known_deviation(self):
+        for value, kind, failed in ((205.94, "known-deviation", 0), (1001.95, "bound", 1)):
+            rep, rows = report(checks.diode_report, "fast", dict(von_V=0.3, bv_V=14.0, i_leak_nA_um2=value))
+            self.assertEqual((rows["sc_diode fast I_leak"]["kind"], rep.failed), (kind, failed))
+
+    def test_truncated_reverse_sweep_has_no_leakage(self):
+        vs, currents = self.curve(0.32, 17.0, 35.0)
+        kept = [(v, i) for v, i in zip(vs, currents) if v >= -6.5]
+        self.assertTrue(math.isnan(checks.diode_metrics(*zip(*kept))["i_leak_nA_um2"]))
+
+    def test_breakdown_has_no_upper_limit(self):
+        _, rows = report(checks.diode_report, "slow", dict(von_V=0.3, bv_V=10.5, i_leak_nA_um2=30.0))
+        self.assertIsNone(json_numbers(rows["sc_diode slow BV"])["hi"])
 
     def test_limit_failures_and_unreached_breakdown(self):
         rep, rows = report(checks.diode_report, "typical", dict(von_V=0.5, bv_V=float("nan"), i_leak_nA_um2=250.0))

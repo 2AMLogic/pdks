@@ -51,16 +51,17 @@ def results(log):
     return {m.group(1): float(m.group(2)) for m in re.finditer(r"^RESULT (\w+) (\S+)", log, re.M)}
 
 
-def read_xy(path, pol=None):
+def read_xy(path, pol=None, signed_y=False):
     """Two-column wrdata output as (|x|, |y|) lists. With pol (+1 / -1) x is
-    instead signed, pol * x, which gives device-terms voltages for a pFET."""
+    instead signed, pol * x, which gives device-terms voltages for a pFET.
+    With signed_y, y keeps the sign the simulator wrote."""
     xs, ys = [], []
     with open(path) as f:
         for line in f:
             parts = line.split()
             if len(parts) >= 2:
                 xs.append(abs(float(parts[0])) if pol is None else pol * float(parts[0]))
-                ys.append(abs(float(parts[1])))
+                ys.append(float(parts[1]) if signed_y else abs(float(parts[1])))
     return xs, ys
 
 

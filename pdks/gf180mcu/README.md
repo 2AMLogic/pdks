@@ -47,11 +47,15 @@ to read, nothing is committed):
   instance is `area=12.4p pj=41.24u m=4`; the card's sidewall terms are zero.
 - The same area given as `w=0.62u l=20u m=4` draws 16× the `m=1` current in
   ngspice 47, not 4×. Use `area` and `pj`.
-- Targets allow for printed rounding (Idsat 2 %, Vtlin and Von 10 mV, leakage
-  2 %, BV 0.5 V); printed MIN/MAX limits are applied as they stand.
+- GF's tables state no model-to-target tolerance. The LDMOS Idsat 2 % is not
+  printed rounding (±0.5 µA/µm would be); it is the model-centring allowance
+  already used for the 3.3 V and 6 V Idsat targets. Vtlin is within 10 mV. The
+  diode's typical targets allow for printed rounding (Von 10 mV, leakage 2 %,
+  BV 0.5 V); printed MIN/MAX limits are applied as they stand.
 
 The departures from the printed values are recorded in
-`sanity/gf180mcu/reference.py` (`HV_KNOWN`) and summarised in the
+`sanity/gf180mcu/reference.py` (`HV_KNOWN`), each with the window it covers (a
+value outside it is checked against the printed limits), and summarised in the
 [repository README](../../README.md).
 
 ## Interconnect

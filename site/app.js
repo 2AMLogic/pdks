@@ -1449,8 +1449,9 @@
       .map((r) => {
         const pdk = pdks[r[0]];
         const isDev = r[2] === "known-deviation";
-        const hiStr = r[5] == null || r[5] > 1e8 ? "∞" : fmtNum(r[5], 4);
-        const loStr = r[4] == null || r[4] < -90 ? "-∞" : fmtNum(r[4], 4);
+        // null, or a check's "no limit" sentinel: -99 (log current), -1e9, 1e9.
+        const hiStr = r[5] == null || r[5] >= 1e9 ? "∞" : fmtNum(r[5], 4);
+        const loStr = r[4] == null || r[4] === -99 || r[4] <= -1e9 ? "-∞" : fmtNum(r[4], 4);
         return `
           <tr>
             <td>${esc(pdk.short)}</td>
