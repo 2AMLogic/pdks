@@ -5,7 +5,8 @@ Sources:
   [G2]  SG13G2 Process Specification, Rev. 1.2 (2023-12-20),
         ihp-sg13g2/libs.doc/doc/SG13G2_os_process_spec.pdf in IHP-Open-PDK
         v0.3.0: section 2.1 (LV NMOS, p. 7), 2.2 (LV PMOS, pp. 7-8),
-        3.1 (npn13g2, p. 20), Attachment A (measurement conditions, pp. 22-23).
+        3.1-3.3 (npn13g2, npn13g2l, npn13g2v, pp. 20-21), Attachment A
+        (measurement conditions, pp. 22-24).
   [C5L] SG13CMOS5L Process Specification, Rev. 0.2,
         ihp-sg13cmos5l/libs.doc/doc/SG13CMOS5L_os_process_spec.pdf in
         IHP-Open-PDK dev 8e07a1f (first read at ihp-sg13cmos5l 607e18d):
@@ -34,10 +35,24 @@ _pmos, [G2] 2.4-2.5; the [C5L] HV rows have the same values).
                    condition, no LV/HV split and no reference to A.a1/A.a2
                    (the least-squares fit of s(dVT) against A^-0.5 that
                    defines the matching coefficient k).
-  A.n  BETA:  Ic / Ib at VBE = 0.7 V, VCB = 0 (npn13G2, one emitter).
+  A.n  BETA:  Ic / Ib at VBE = 0.7 V, VCB = 0 (one emitter).
   A.ai IC07:  Ic at VBE = 0.7 V, VCB = 0 (one emitter).
+  A.o  VA:    IB held at IB(VBE = 0.7 V, VCB = 0), VCE = 0.9 +- 0.2 V.
+              Information only: the spec gives a target and no MIN-MAX
+              window, and no formula. Printed here as Ic(0.9) / slope - 0.9,
+              slope the secant from VCE = 0.7 to 1.1 V. The model's Ic(VCE)
+              is not a straight line over that span for every type, so the
+              number depends on this choice. A zero slope leaves VA undefined.
   A.s  fT:    |h21| at 40 GHz times 40 GHz (a -20 dB/decade extrapolation),
               VCE = 1.2 V, maximum over VBE (four emitters, Nx = 4).
+  A.s  fmax:  sqrt(U) at 40 GHz times 40 GHz, U Mason's unilateral gain from
+              the two-port y-parameters; same bias, sweep and maximum. No
+              de-embedding: the model has no pad or wiring parasitics.
+  The spec states one A.s bias, VCE = 1.2 V, also for the high-voltage
+  npn13G2v. npn13G2l and npn13G2v are instantiated with le = 1 um, the
+  length of the spec's test structure (the subcircuits default to 2.5 um);
+  npn13G2 keeps its model default. A peak at either end of the VBE sweep
+  stops the run.
 
 Passives and temperature ([G2] 2.7-2.9 and 2.12; [C5L] has the same
 resistor rows and no MIM):
@@ -392,12 +407,34 @@ HV_ROWS = [
 ]
 JSS_SS = {1: (0.5e-9, 5e-9), -1: (0.1e-9, 1e-9)}
 
-# npn13G2 ([G2] section 3.1 only): (name, quantity, min, typ, max)
-HBT_ROWS = [
-    ("NPN13G2_BETA", "beta", 300, 650, 1200),
-    ("NPN13G2_IC07", "ic07", 2.6e-6, 3.8e-6, 5.2e-6),
-    ("NPN13G2_FT",   "ft",   300e9, 350e9, None),
-]
+# HBTs ([G2] sections 3.1-3.3): type -> instance geometry, the VBE values of
+# the A.s sweep, the VA target (no window) and the checked rows
+# (name, quantity, min, typ, max). npn13G2v peaks sharply and at a lower VBE,
+# so its sweep is finer.
+def _vbe(first, last, step):
+    return [round(first + i * step, 3) for i in range(int(round((last - first) / step)) + 1)]
+
+
+HBT_TYPES = {
+    "npn13G2": dict(geom="", sweep=_vbe(0.76, 1.04, 0.02), va=150, rows=[
+        ("NPN13G2_BETA", "beta", 300, 650, 1200),
+        ("NPN13G2_IC07", "ic07", 2.6e-6, 3.8e-6, 5.2e-6),
+        ("NPN13G2_FT",   "ft",   300e9, 350e9, None),
+        ("NPN13G2_FMAX", "fmax", 400e9, 450e9, None),
+    ]),
+    "npn13G2l": dict(geom="le=1e-6", sweep=_vbe(0.76, 1.04, 0.02), va=150, rows=[
+        ("NPN13G2L_BETA", "beta", 300, 650, 1200),
+        ("NPN13G2L_IC07", "ic07", 2.6e-6, 3.8e-6, 5.2e-6),
+        ("NPN13G2L_FT",   "ft",   280e9, 330e9, None),
+        ("NPN13G2L_FMAX", "fmax", 380e9, 430e9, None),
+    ]),
+    "npn13G2v": dict(geom="le=1e-6", sweep=_vbe(0.76, 0.90, 0.005), va=150, rows=[
+        ("NPN13G2V_BETA", "beta", 300, 650, 1200),
+        ("NPN13G2V_IC07", "ic07", 3.4e-6, 4.7e-6, 6.2e-6),
+        ("NPN13G2V_FT",   "ft",   90e9, 120e9, None),
+        ("NPN13G2V_FMAX", "fmax", 280e9, 330e9, None),
+    ]),
+}
 
 # Corners. The specification gives MIN-MAX windows, not corner values; the
 # models' mos_ss / mos_ff corners are built on those limits: ss at the high
@@ -691,19 +728,59 @@ def corner_checks(rep, ng, work, models, spiceinit, cls, rows):
     return data
 
 
+def hbt_peak(dev, sweep, values):
+    """Return the peak gain of a complete VBE sweep with lower gain at both endpoints."""
+    if len(values) != len(sweep) or len(values) < 3:
+        raise SystemExit(f"{dev}: cannot establish a peak from {len(values)} of {len(sweep)} VBE points")
+    if not all(math.isfinite(value) for value in values):
+        raise SystemExit(f"{dev}: non-finite gain in the VBE sweep")
+    peak = max(values)
+    if peak in (values[0], values[-1]):
+        raise SystemExit(f"{dev}: maximum gain at an endpoint of the VBE sweep {sweep[0]:g}..{sweep[-1]:g} V")
+    return peak
+
+
 def hbt_checks(rep, ng, work, models, spiceinit):
-    deck = render(HBT_DECK, work, "hbt", MODELS=models, TEMP=TEMP)
-    log = ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
-    r = results(log)
-    h21 = [float(m.group(2)) for m in re.finditer(r"^RESULT_H21 (\S+) (\S+)", log, re.M)]
-    ft = max(h21) * 40e9
-    vals = dict(beta=abs(r["ic07"] / r["ib07"]), ic07=abs(r["ic07"]), ft=ft)
-    units = dict(beta=("", 1), ic07=("uA", 1e6), ft=("GHz", 1e-9))
-    for name, qty, lo, typ, hi in HBT_ROWS:
-        u, s = units[qty]
-        rep.check(name, "published", vals[qty], lo, float("inf") if hi is None else hi, u, s,
-                  "(typ %g %s)" % (typ * s, u))
-    return vals
+    units = dict(beta=("", 1), ic07=("uA", 1e6), ft=("GHz", 1e-9), fmax=("GHz", 1e-9))
+    data = {}
+    for dev, t in HBT_TYPES.items():
+        deck = render(HBT_DECK, work, "hbt_" + dev, MODELS=models, TEMP=TEMP, DEV=dev, GEOM=t["geom"],
+                      SWEEP=" ".join("%g" % v for v in t["sweep"]))
+        log = ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
+        r = results(log)
+        ac = [(float(vbe), float(h21), float(u))
+              for vbe, h21, u in re.findall(r"^RESULT_AC (\S+) (\S+) (\S+)", log, re.M)]
+        biases = [vbe for vbe, _, _ in ac]
+        if biases != t["sweep"]:
+            raise SystemExit(f"{dev}: expected VBE sweep {t['sweep']}, received {biases}")
+        vals = dict(beta=abs(r["ic07"] / r["ib07"]), ic07=abs(r["ic07"]),
+                    ft=hbt_peak(f"{dev} fT", biases, [h21 for _, h21, _ in ac]) * 40e9,
+                    fmax=math.sqrt(hbt_peak(f"{dev} fmax", biases, [u for _, _, u in ac])) * 40e9)
+        for name, qty, lo, typ, hi in t["rows"]:
+            u, s = units[qty]
+            hi = float("inf") if hi is None else hi
+            value = vals[qty]
+            # The pinned fmax is recorded to the nearest 0.1 GHz.
+            if name == "NPN13G2V_FMAX" and value < lo and abs(value - 267.5e9) <= 0.05e9:
+                rep.known(name, value, lo, hi, u, s,
+                          "model peak fmax is under the spec minimum (267.5 vs 280 GHz at VBE = 0.825 V, "
+                          "VCE = 1.2 V, the same at v0.3.0 and v.0.4.0); fT of the same sweep is inside "
+                          "(105 vs at least 90 GHz)")
+            else:
+                rep.check(name, "published", value, lo, hi, u, s, "(typ %g %s)" % (typ * s, u))
+        slope = (abs(r["ic_va_hi"]) - abs(r["ic_va_lo"])) / 0.4
+        if slope == 0:
+            vals["va"] = None
+            note = "(undefined: zero slope of Ic from VCE = 0.7 to 1.1 V)"
+        else:
+            vals["va"] = abs(r["ic_va"]) / slope - 0.9
+            note = "(target %g V, no window; A.o, not checked)" % t["va"]
+        rep.info("%s_VA" % dev.upper(), vals["va"], "V", 1, note)
+        data[dev] = vals
+        if dev == "npn13G2":
+            # Preserve the original results.hbt fields alongside the per-device results.
+            data.update(beta=vals["beta"], ic07=vals["ic07"], ft=vals["ft"])
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -769,12 +846,14 @@ MM_GAPS = [
     "but no row carries a value, and neither specification has a resistor, capacitor or varactor matching row), so "
     "every passive and HBT check uses the model files' own terms as its expectation",
     "SG13G2 HBT noise: no published value; not exercised (its mismatch is checked)",
+    "HBT Early voltage VA (npn13G2, npn13G2l, npn13G2v): [G2] gives a target only (150 V), no MIN-MAX window "
+    "and no extraction formula; printed as information, not checked",
     "MoM capacitors cap_cmomi / cap_cmomf (SG13CMOS5L; SG13G2 from v.0.4.0): no mismatch model (SG13CMOS5L "
     "cornerCAP.lib 29-37; SG13G2 v.0.4.0 capacitors_mod_mismatch.lib 20-36); zero spread checked",
     "cap_rfcmim (SG13G2): carries cap_cmim's term (capacitors_mod_mismatch.lib 115-116 at v0.3.0, 134-135 at "
     "v.0.4.0); not exercised",
     "npn13G2_5t, npn13G2l, npn13G2l_5t, npn13G2v, npn13G2v_5t (SG13G2): carry npn13G2's statistical terms (its area "
-    "term at v0.3.0, its ten parameter terms at v.0.4.0; checked identical); not exercised",
+    "term at v0.3.0, its ten parameter terms at v.0.4.0; checked identical); their mismatch is not exercised",
     "process spread (*_stat.lib and the *_stat library sections): not exercised",
     "excess thermal noise: fntexcl = 0 in every PSP card, so no length-dependent excess is modelled",
 ]
