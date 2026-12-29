@@ -311,9 +311,13 @@ def bsim46_shift(rep, data, ng, work, models, header, cards):
 
 def mos_metrics(sweeps, w, vdd):
     """Idsat (uA/um), Vth0 (V) and Idlin (uA/um) from mos_sweeps() run with
-    vlin = 0.05 V and vaux = reference.IDLIN_VDS; magnitudes."""
+    vlin = 0.05 V and vaux = reference.IDLIN_VDS and signed=True: the currents
+    are positive in the device's conducting direction, so a reversed one comes
+    out negative and fails its target. Vth0 is NaN unless the linear sweep
+    reaches VDD with a conducting-direction current there."""
+    whole = at_bias(*sweeps["vg_lin"], vdd) > 0  # False for NaN
     return dict(idsat_uA_um=at_bias(*sweeps["vg_sat"], vdd) / w * 1e6,
-                vth0=vt_max_gm(*sweeps["vg_lin"], 0.05),
+                vth0=vt_max_gm(*sweeps["vg_lin"], 0.05) if whole else float("nan"),
                 idlin_uA_um=at_bias(*sweeps["vg_aux"], vdd) / w * 1e6)
 
 
@@ -343,7 +347,7 @@ def mos_5v_checks(rep, data, models, ng, work):
         inst = "X1 d g s 0 %s w=%gu l=%gu" % (dev, p["w"], p["l"])
         for corner in ref.SECTIONS_MOS:
             sw = mos_sweeps(ng, work, "%s_%s" % (dev, corner), corner_header(models, corner), inst, pol, vdd,
-                            0.05, ref.IDLIN_VDS, ref.MOS_5V_VOFF, ref.TEMP, last="vg_off")
+                            0.05, ref.IDLIN_VDS, ref.MOS_5V_VOFF, ref.TEMP, last="vg_off", signed=True)
             m = mos_metrics(sw, p["w"], vdd)
             m["ioff_pA_um"] = at_bias(*sw["vg_off"], 0.0) / p["w"] * 1e12
             data["%s_%s" % (dev, corner)] = m
@@ -363,7 +367,7 @@ def sab_checks(rep, data, models, ng, work):
         for corner in ref.SECTIONS_MOS:
             tag = "%s %gV %s" % (dev, vdd, corner)
             sw = mos_sweeps(ng, work, tag.replace(" ", "_").replace(".", "p"), corner_header(models, corner), inst,
-                            pol, vdd, 0.05, ref.IDLIN_VDS, vdd, ref.TEMP, last="vg_sat")
+                            pol, vdd, 0.05, ref.IDLIN_VDS, vdd, ref.TEMP, last="vg_sat", signed=True)
             m = data[tag] = mos_metrics(sw, p["w"], vdd)
             target_report(rep, tag, m, p["targets"][corner])
         print()
@@ -372,8 +376,11 @@ def sab_checks(rep, data, models, ng, work):
 def nvt_off_metrics(vg_lin, vg_off, w):
     """Vt0 (V, max gm at 0.1 V) and the drain current (uA/um) at Vgs = Vt0 -
     reference.NVT_OFF["below_vt0"]; NaN where the off sweep does not reach
-    that gate voltage."""
-    vt0 = vt_max_gm(*vg_lin, ref.DEVICES["nfet_06v0_nvt"]["vlin"])
+    that gate voltage, or where the linear sweep does not span NVT_OFF
+    "vgstart" to VDD: the gm peak of a partial trace is not the threshold."""
+    p, vg = ref.DEVICES["nfet_06v0_nvt"], vg_lin[0]
+    whole = vg and vg[0] <= ref.NVT_OFF["vgstart"] + 1e-9 and vg[-1] >= p["vdd"] - 1e-9
+    vt0 = vt_max_gm(*vg_lin, p["vlin"]) if whole else float("nan")
     vg = vt0 - ref.NVT_OFF["below_vt0"]
     return dict(vt0=vt0, vg_off_V=vg, ioff_uA_um=at_bias(*vg_off, vg) / w * 1e6)
 
@@ -386,7 +393,8 @@ def nvt_off_checks(rep, data, models, ng, work):
     for corner in ref.SECTIONS_MOS:
         name = "nfet_06v0_nvt %s" % corner
         sw = mos_sweeps(ng, work, "nvt_off_%s" % corner, corner_header(models, corner), inst, 1, p["vdd"],
-                        p["vlin"], None, off["vds"], ref.TEMP, vgstart=off["vgstart"], last="vg_off")
+                        p["vlin"], None, off["vds"], ref.TEMP, vgstart=off["vgstart"], last="vg_off",
+                        signed=True)
         m = data["nfet_06v0_nvt_off_%s" % corner] = nvt_off_metrics(sw["vg_lin"], sw["vg_off"], p["w"])
         hv_check(rep, name + " gated-off Ioff", "bound", m["ioff_uA_um"], 0, off["max"], "uA/um",
                  "(typ %g; Vt0 %.3f V)" % (off["typ"], m["vt0"]), table=ref.MOS_KNOWN)
@@ -405,6 +413,14 @@ def res_3k_report(rep, rsheet):
     rep.info(r["model"] + " TCR1", None, "ppm/K", 1, "([EPS] prints '--')")
 
 
+def res_3k_rsheet(vbody, ivsrc, w, l):
+    """Film sheet resistance (ohm/sq) from the voltage across the body resistor
+    rb, the source current i(v1) (negative when v1 drives the device) and the
+    film's effective w and l. Negative for a reversed current. Rounded to 0.01 ohm/sq,
+    so the simulator's print precision does not move a film off a limit."""
+    return round(vbody / -ivsrc * w / l, 2)
+
+
 def res_3k_checks(rep, data, models, ng, work):
     r = ref.RES_3K
     print("3 kohm/sq poly %s, W = %g um: [EPSR3] window at the res_* sections\n" % (r["model"], r["w"]))
@@ -412,10 +428,13 @@ def res_3k_checks(rep, data, models, ng, work):
     for section in ref.RES_SECTIONS:
         deck = render(PASSIVE_DECK, work, "%s_%s" % (r["model"], section), MODELS=models, RES=section, VDC=0.1,
                       INSTANCE="X1 a 0 0 %s r_width=%gu r_length=%gu" % (r["model"], r["w"], r["l"]),
-                      TEMPS=ref.TEMP, MEASURE='op\n  echo "RESULT_X $t $&@v1[i]"')
+                      TEMPS=ref.TEMP,
+                      MEASURE='set numdgt=10\n  op\n  let vb = v(x1.11) - v(x1.21)\n  let iv = i(v1)\n'
+                              '  print vb iv')
         log = ngspice(ng, deck, cwd=work)
-        (current,) = re.findall(r"^RESULT_X \S+ (\S+)", log, re.M)
-        rsheet[section] = 0.1 / abs(float(current)) * r["w"] / r["l"]
+        (vbody,), (ivsrc,) = (re.findall(r"^%s = (\S+)" % n, log, re.M) for n in ("vb", "iv"))
+        rsheet[section] = res_3k_rsheet(float(vbody), float(ivsrc), r["w"] * 1e-6 - 2 * r["dw"],
+                                        r["l"] * 1e-6 - 2 * r["dl"])
     data[r["model"] + " rsheet"] = rsheet
     res_3k_report(rep, rsheet)
     print()

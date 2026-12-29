@@ -1036,7 +1036,7 @@ def load_ci_audit(ci_dir):
                 "sky130": cell("published", "Poly R, Rsh, MiM area/perimeter and 17 VPP cells; derived varactor tuning (TCR: GAP)", devs=4),
                 "ihp-sg13g2": cell("published", "Poly resistors, MIM, Schottky VF/IR and 15.8 GHz S-varicap C/Q", devs=6),
                 "ihp-sg13cmos5l": cell("published", "Poly resistor TC1/TC2 and 15.8 GHz S-varicap C/Q", devs=6),
-                "gf180mcu": cell("published", "poly/metal TCR, 3 kΩ poly + MIM (#46 1.5fF DEV)", devs=2),
+                "gf180mcu": cell("published", "poly/metal TCR, 3 kΩ poly + MIM (#46 1.5fF DEV)", devs=1),
                 "tr1um": cell("gap", "GAP — R(T)/C(T) plotted only, no printed window"),
             },
         ),

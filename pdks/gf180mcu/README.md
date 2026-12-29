@@ -24,6 +24,9 @@ extraction definitions, are in `sanity/gf180mcu/reference.py`.
 | `nfet_06v0_nvt` gated-off Ioff | `ss`, `typical`, `ff` | `4_Native_Vt_transistor.csv` |
 | `ppolyf_u_3k` Rsheet | `res_ff`, `res_typical`, `res_ss` | `6_Passive_Elements3.csv` |
 
+`ppolyf_u_3k` Rsheet is the film's: the voltage across the subcircuit's body
+resistor over the signed current, times its effective W/L.
+
 Assumed, as GF states neither: Idlin at |Vds| = 0.1 V, and the native
 device's Vt0 is the one extracted from the same model and section. Departures
 are in `reference.py` (`MOS_KNOWN`), each with the window it covers.

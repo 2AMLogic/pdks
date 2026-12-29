@@ -146,8 +146,12 @@ TOL = dict(
 #          Vt0 is the value extracted from the same model and corner (max gm,
 #          |Vds| = 0.1 V), as a measurement would use the die's own threshold,
 #          not the printed target; [EPSN] does not say which.
-#   3k Rsheet: R * W / L of a W = 10 um, L = 200 um resistor at 0.1 V, as
-#          PASSIVES. The library's res_ss / res_typical / res_ff sections (not
+#   3k Rsheet: film sheet resistance of a W = 10 um, L = 200 um resistor at
+#          0.1 V: the voltage across the subcircuit's body resistor rb (nodes
+#          11 to 21, so without the two end resistors) over the signed current,
+#          times the effective (W - 2 r_dw) / (L - 2 r_dl) of the subcircuit
+#          (unlike PASSIVES, which divides the terminal resistance by drawn
+#          L / W). The library's res_ss / res_typical / res_ff sections (not
 #          the MOS ss / typical / ff) are checked. [EPSR3] is a process window,
 #          not a set of corner targets, so every section must lie in MIN..MAX
 #          (published); TYP is shown beside it. The order res_ff < res_typical
@@ -191,7 +195,8 @@ SAB = (
 NVT_OFF = dict(below_vt0=0.5, vds=6.6, typ=1.0, max=50.0, vgstart=-1.0)
 
 # [EPSR3]
-RES_3K = dict(model="ppolyf_u_3k", w=10, l=200, window=(2250, 3000, 3750))
+# w, l drawn (um); dw, dl (m) are the pinned subcircuit's r_dw and r_dl
+RES_3K = dict(model="ppolyf_u_3k", w=10, l=200, dw=0.02256e-6, dl=-0.0932e-6, window=(2250, 3000, 3750))
 # library section, in the order of rising resistance
 RES_SECTIONS = ("res_ff", "res_typical", "res_ss")
 
@@ -212,9 +217,6 @@ MOS_KNOWN = {
     "pfet_05v0 ff Vth0": ((0.710, 0.720), _P5_VT),
     "pfet_05v0 ss Idsat": ((187.1, 190.9), _P5_ID % (189, 200)),
     "pfet_05v0 typical Idsat": ((232.5, 237.1), _P5_ID % (235, 240)),
-    "ppolyf_u_3k res_ss Rsheet": ((3752, 3790),
-                                  "the res_ss section gives 3771 ohm/sq (drawn W and L, 10/200 um), 0.6 % above "
-                                  "the printed maximum of 3750"),
 }
 
 # ---------------------------------------------------------------------------

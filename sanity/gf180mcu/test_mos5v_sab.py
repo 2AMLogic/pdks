@@ -4,6 +4,9 @@ rows (synthetic data; no install or simulator needed)."""
 from contextlib import redirect_stdout
 import io
 import math
+import os
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -11,6 +14,7 @@ from sanity.run import load
 
 checks = load("gf180mcu")
 ref = checks.ref
+common = sys.modules[checks.mos_sweeps.__module__]
 
 
 def report(fn, *args):
@@ -62,6 +66,32 @@ class TargetReportTest(unittest.TestCase):
             self.assertTrue(reason, name)
 
 
+class SignedSweepTest(unittest.TestCase):
+    """Drain current direction, from the wrdata files on."""
+
+    def rows(self, pol, direction):
+        def fake_ngspice(ng, deck, cwd=None, spiceinit=None):
+            # i(vd) of a conducting device flows against its drain supply
+            for name, gm in (("vg_lin", 1e-4), ("vg_aux", 2e-4), ("vg_sat", 1e-3)):
+                with open(os.path.join(cwd, "dev." + name), "w") as f:
+                    for k in range(501):
+                        v = k * 0.01
+                        f.write("%g %g\n" % (pol * v, -pol * direction * max(v - 0.7, 0) * gm))
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(common, "ngspice", fake_ngspice):
+            sw = common.mos_sweeps("ng", work, "dev", "", "", pol, 5.0, 0.05, 0.1, 5.0, 25, last="vg_sat",
+                                   signed=True)
+        return report(checks.target_report, "dev", checks.mos_metrics(sw, 10, 5.0), (430, 0.675, 86))[1]
+
+    def test_reversed_current_fails(self):
+        for pol in (1, -1):
+            good, bad = self.rows(pol, 1), self.rows(pol, -1)
+            self.assertTrue(all(r["ok"] for r in good.values()))
+            self.assertFalse(bad["dev Idsat"]["ok"])
+            self.assertFalse(bad["dev Idlin"]["ok"])
+            self.assertFalse(bad["dev Vth0"]["ok"])
+
+
 class NvtOffTest(unittest.TestCase):
     def sweeps(self, vt0, start):
         lin = [i * 0.01 for i in range(-100, 601)]
@@ -75,12 +105,24 @@ class NvtOffTest(unittest.TestCase):
         self.assertAlmostEqual(m["vg_off_V"], -0.65)
         self.assertAlmostEqual(m["ioff_uA_um"], 10 ** -0.05, places=4)
 
+    def test_truncated_linear_sweep_is_nan(self):
+        (vg, i), off = self.sweeps(-0.1, -1.0)
+        for part in (slice(0, 71), slice(100, None)):  # ends at -0.30 V; starts at 0 V
+            m = checks.nvt_off_metrics((vg[part], i[part]), off, 10)
+            self.assertTrue(math.isnan(m["vt0"]) and math.isnan(m["ioff_uA_um"]))
+
     def test_sweep_starting_above_the_bias_is_nan(self):
         m = checks.nvt_off_metrics(*self.sweeps(-0.1, -0.5), 10)
         self.assertTrue(math.isnan(m["ioff_uA_um"]))
 
 
 class Res3kTest(unittest.TestCase):
+    def test_film_sheet_resistance_is_signed(self):
+        w, l = 9.95488e-6, 200.1864e-6
+        current = -0.09 / (3750 * l / w)
+        self.assertEqual(checks.res_3k_rsheet(0.09, current, w, l), 3750)
+        self.assertEqual(checks.res_3k_rsheet(0.09, -current, w, l), -3750)
+
     def test_window_order_and_gap(self):
         rep, rows = report(checks.res_3k_report, dict(res_ff=2300, res_typical=3000, res_ss=3800))
         self.assertTrue(rows["ppolyf_u_3k res_ff Rsheet"]["ok"])

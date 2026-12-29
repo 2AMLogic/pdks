@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **2,146 cited device, corner, mismatch, noise
-and interconnect checks** (plus 92 documented upstream deviations).
+on demand, and verified across **2,147 cited device, corner, mismatch, noise
+and interconnect checks** (plus 91 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 2,146-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 2,147-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -25,7 +25,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **681/681** (+43 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **294/294** (+18 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+8 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **388/388** (+19 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **389/389** (+18 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -344,9 +344,8 @@ job fails with the measured counts, and the difference is noted here.
     about 1.3·10⁻⁶ µA/µm, so the limit as printed is very loose (the printed
     typical of 1 would match if the unit were pA/µm; that is not assumed).
   - `ppolyf_u_3k` sheet resistance at `res_ff`, `res_typical` and `res_ss`
-    (2263, 3017, 3771 Ω/□) against GF's 2250–3750 window. One **known
-    deviation**: `res_ss` is 0.6 % above the maximum. Its TCR1 and VCR1 are
-    gaps.
+    (2250, 3000, 3750 Ω/□, the film between the two end resistors) against
+    GF's 2250–3750 window. Its TCR1 and VCR1 are gaps.
   - 10 V asymmetric LDMOS (`nfet_10v0_asym`, `pfet_10v0_asym`, 25/0.6 µm)
     at slow, typical and fast: Idsat and Vtlin against GF's HV targets,
     Idlin and Ioff (Vgs = 0 assumed) against the electrical-spec limits.
@@ -715,7 +714,7 @@ IHP's measured silicon.
 ### Related work and explanations
 
 A web search (October 2026) found no earlier report of any of the known
-deviations recorded at that time (the GF180MCU 5 V and 3 kΩ/□ ones are
+deviations recorded at that time (the GF180MCU 5 V ones are
 later and were not searched for), and no other cross-PDK suite like this one. Related work:
 
 - GF180MCU's model repository has its own regression suite. It compares
