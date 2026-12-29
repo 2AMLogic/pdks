@@ -25,8 +25,17 @@ def load(pdk):
         raise SystemExit("no sanity checks for %s (expected %s)" % (pdk, path))
     spec = importlib.util.spec_from_file_location("checks_" + pdk.replace("-", "_"), path)
     mod = importlib.util.module_from_spec(spec)
+    # Every PDK names its module `reference`: give each load its own, and leave
+    # the process as it was for whatever else imports one (the unit tests).
+    saved = sys.modules.pop("reference", None)
     sys.path.insert(0, os.path.dirname(path))
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(os.path.dirname(path))
+        sys.modules.pop("reference", None)
+        if saved is not None:
+            sys.modules["reference"] = saved
     return mod
 
 

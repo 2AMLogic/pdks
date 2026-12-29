@@ -16,9 +16,16 @@ def render(deck_path, out_dir, name, **subs):
     """Fill @KEY@ placeholders in a deck template and write it to out_dir/name.sp."""
     with open(deck_path) as f:
         text = f.read()
-    for k, v in subs.items():
-        text = text.replace("@%s@" % k, str(v))
-    left = re.findall(r"@[A-Z_]+@", text)
+    # One pass over the template: a value, such as model text, is never rescanned.
+    left = []
+
+    def fill(m):
+        if m[1] in subs:
+            return str(subs[m[1]])
+        left.append(m[0])
+        return m[0]
+
+    text = re.sub(r"@([A-Z0-9_]+)@", fill, text)
     if left:
         raise SystemExit("unfilled placeholders in %s: %s" % (deck_path, sorted(set(left))))
     path = os.path.join(out_dir, name + ".sp")
@@ -51,16 +58,17 @@ def results(log):
     return {m.group(1): float(m.group(2)) for m in re.finditer(r"^RESULT (\w+) (\S+)", log, re.M)}
 
 
-def read_xy(path, pol=None):
+def read_xy(path, pol=None, signed_y=False):
     """Two-column wrdata output as (|x|, |y|) lists. With pol (+1 / -1) x is
-    instead signed, pol * x, which gives device-terms voltages for a pFET."""
+    instead signed, pol * x, which gives device-terms voltages for a pFET.
+    With signed_y, y keeps the sign the simulator wrote."""
     xs, ys = [], []
     with open(path) as f:
         for line in f:
             parts = line.split()
             if len(parts) >= 2:
                 xs.append(abs(float(parts[0])) if pol is None else pol * float(parts[0]))
-                ys.append(abs(float(parts[1])))
+                ys.append(float(parts[1]) if signed_y else abs(float(parts[1])))
     return xs, ys
 
 

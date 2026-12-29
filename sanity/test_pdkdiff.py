@@ -235,7 +235,7 @@ class KitTest(unittest.TestCase):
 
     def test_an_unknown_kit_is_refused(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            pdkdiff.main(["--pdk", "asap7", "--baseline", "a", "--candidate", "b", "--ngspice", "n"])
+            pdkdiff.main(["--pdk", "no-such-kit", "--baseline", "a", "--candidate", "b", "--ngspice", "n"])
 
     def test_corners_are_the_typical_one_plus_the_slow_and_fast_pair_on_request(self):
         for name, typical, pair in (("gf180mcu", "typical", ("ss", "ff")), ("sky130", "tt", ("ss", "ff")),

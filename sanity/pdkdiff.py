@@ -24,6 +24,29 @@ every digit of the double, and compared sample by sample with no tolerance.
         under the install's spiceinit, whose OSDI loads are pointed at that
         install's own compiled models (sanity/ihp_spec.py); corners mos_tt,
         mos_ss, mos_ff.
+    --pdk asap7  the 8 FETs of sanity/asap7/reference.py at l = 20 nm, nfin = 1,
+        25 C, 0.7 V, 5 mV steps, current i(vs); 7nm_TT.pm, and with --corners
+        7nm_SS.pm and 7nm_FF.pm.
+    --pdk asap5  the 8 FETs of sanity/asap5/reference.py at nfin = 2 and the
+        cards' length, 25 C, 0.7 V, 5 mV steps; asap5.lib section tt, and with
+        --corners ss and ff (the mixed sf and fs are not compared).
+    --pdk gt2n  all 20 FETs (two widths, five flavours, both polarities) at the
+        cards' l = 14 nm and nfin = 3, 25 C, 0.7 V, 5 mV steps; gt2n.lib
+        section tt only, so --corners is refused.
+    --pdk tr1um  NMOS and PMOS at W/L = 30/1 um, 25 C, 5 V, 10 mV steps; typical
+        only (ip62_models), so --corners is refused.
+
+vg_lin is at |Vds| = 0.05 V except where a kit says otherwise above, vg_sat at
+VDD; biases are negative for a pFET.
+
+The ASAP and GT2N models are read from <prefix>/<kit>/ngspice/models, and each
+side loads its own <prefix>/tools/bsimcmg107 (ASAP) or bsimcmg111 (GT2N) .osdi.
+The installed asap5.lib and gt2n.lib name their cards by absolute path; each
+.include of the compared section is read from the card of that name in the
+side's own models directory, so a copied prefix does not read the original.
+An ASAP, GT2N or TR-1um input that links out of its side's prefix is refused.
+For TR-1um, the comparison resolves includes starting at ip62_models and
+supplies the same model files to the report and the simulation.
 
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
@@ -34,18 +57,20 @@ invalid or different bias grid -- and nothing is then called equal.
 The report records each install's path, its bootstrap stamp (the
 gf180mcu_fd_pr or IHP-Open-PDK commit, the OpenVAF-reloaded version; the
 SKY130 stamp holds the tarball SHA-256s, and the open_pdks and sky130_fd_pr
-commits are read from the prefix's sky130A/.config/nodeinfo.json), the
-SHA-256 of the model files the decks read and, for the IHP kits, of each
-compiled .osdi, since the compiler can change the result. A differing .osdi
-hash is shown and does not by itself give exit 1; the sweeps decide. The
-GF180MCU models were named *.ngspice upstream before the library renamed
-them *.spice, and both layouts are read. The decks and traces go to a
-scratch directory. A result holds for the host it ran on.
+commits are read from the prefix's sky130A/.config/nodeinfo.json), the SHA-256
+of the model files the decks read (selectors and included files too; the ASAP,
+GT2N and TR-1um stamps hold the upstream commit and setup digest) and, for the
+IHP, ASAP and GT2N kits, of each compiled .osdi, since the compiler can change
+the result. A differing .osdi hash is shown and does not by itself give exit
+1; the sweeps decide. The GF180MCU models were named *.ngspice upstream before
+the library renamed them *.spice, and both layouts are read. The decks and
+traces go to a scratch directory. A result holds for the host it ran on.
 
 Python 3.8+, stdlib only.
 """
 
 import argparse
+import codecs
 import hashlib
 import importlib.util
 import json
@@ -171,35 +196,76 @@ def gf180mcu():
                 conditions=lambda devices: simple_conditions(devices, "typical"))
 
 
-# --- Corner library inputs (SKY130 and IHP) -------------------------------------
+# --- SPICE library inputs -------------------------------------------------------
 
-SPICE_DIRECTIVE = re.compile(r"^[ \t]*\.(include|inc|lib|endl)(?=[ \t\r\n]|$)"
-                             r"([^\r\n]*(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*)", re.I | re.M)
+# Model bytes use the filesystem encoding for paths. Selectors are UTF-8 text.
+SPICE_FILE_BOM = re.escape(os.fsdecode(codecs.BOM_UTF8))
+
+# ngspice expands .inc* on the physical line, before joining continuations.
+# A .lib section can put its second operand on a later + line.
+SPICE_DIRECTIVE = re.compile(
+    rf"^[ \t]*(?:\ufeff|{SPICE_FILE_BOM})?\.(?:"
+    r"(?P<include>inc[^ \t\r\n]*)(?P<line>[^\r\n]*)|"
+    r"(?P<section>lib|endl)(?=[ \t\r\n]|$)(?P<body>[^\r\n]*"
+    r"(?:\r?\n(?:[ \t]*(?:[*#][^\r\n]*)?\r?\n)*[ \t]*\+[^\r\n]*)*))",
+    re.I | re.M)
 SPICE_CONTINUATION = re.compile(r"^[ \t]*\+([^\r\n]*)", re.M)
 SPICE_COMMENT = re.compile(r'''("[^"\n]*"|'[^'\n]*')|(?:;|//|(?<=[ \t])\$).*''')
-SPICE_ARGUMENT = re.compile(FILE_ARGUMENT)
+SPICE_ARGUMENT = re.compile(r"[ \t]*" + FILE_ARGUMENT)
 
 
-def spice_directives(text):
-    """Read file and section operands, keeping quoted paths intact."""
-    for command, body in SPICE_DIRECTIVE.findall(text):
-        command = command.lower()
-        if command == "endl":
-            yield command, ()
-            continue
-        lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
-        rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
-        args = []
-        for _ in range(2 if command == "lib" else 1):
-            if not rest:
-                break
-            token = SPICE_ARGUMENT.match(rest)
-            if token is None:
-                args = []
-                break
-            args.append(next(value for value in token.groups() if value is not None))
-            rest = rest[token.end():].lstrip()
-        yield command, args
+def include_parts(match, side, path):
+    """Read an ordinary include's filename and keep the rest of its line verbatim."""
+    command = (match["include"] or match["section"]).lower()
+    if command not in ("include", "inc"):
+        raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
+    line = match["line"]
+    token = SPICE_ARGUMENT.match(SPICE_COMMENT.sub(lambda m: m[1] or "", line))
+    if not token:
+        raise Invalid("%s: missing or invalid filename for .%s in %s" % (side, command, path))
+    return next(value for value in token.groups() if value is not None), line[token.end():]
+
+
+def section_directive(match):
+    """Read .lib file and section operands, keeping quoted paths intact."""
+    command = match["section"].lower()
+    if command == "endl":
+        return command, ()
+    body = match["body"]
+    lines = [body.partition("\n")[0]] + SPICE_CONTINUATION.findall(body)
+    rest = " ".join(SPICE_COMMENT.sub(lambda m: m[1] or "", line) for line in lines).lstrip()
+    args = []
+    for _ in range(2):
+        if not rest:
+            break
+        token = SPICE_ARGUMENT.match(rest)
+        if token is None:
+            return command, []
+        args.append(next(value for value in token.groups() if value is not None))
+        rest = rest[token.end():].lstrip()
+    return command, args
+
+
+def spice_directives(text, side, path):
+    for match in SPICE_DIRECTIVE.finditer(text):
+        if match["include"]:
+            filename, _ = include_parts(match, side, path)
+            yield "include", (filename,)
+        else:
+            yield section_directive(match)
+
+
+def resolve_include(filename, parent, source_dirs):
+    """Look in previously opened directories in first-opened order, then
+    beside the including file."""
+    filename = os.path.expanduser(filename)
+    if os.path.isabs(filename):
+        return filename
+    for root in source_dirs:
+        path = os.path.join(root, filename)
+        if os.path.exists(path):
+            return path
+    return os.path.join(os.path.dirname(parent), filename)
 
 
 def corner_model_hashes(libraries, corners, side, pdk, model_label):
@@ -216,7 +282,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             except OSError as e:
                 raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, key, e)) from None
             # Include operands are filesystem paths. Comments need not be UTF-8.
-            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data)))
+            parsed[key] = hashlib.sha256(data).hexdigest(), list(spice_directives(os.fsdecode(data), side, path))
         return parsed[key]
 
     def record(paths):
@@ -224,17 +290,6 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             name = model_label(path)
             if name is not None:
                 files[name, read(path)[0]] = None
-
-    def resolve(filename, parent, source_dirs):
-        filename = os.path.expanduser(filename)
-        if os.path.isabs(filename):
-            return filename
-        directory = os.path.dirname(parent)
-        for root in source_dirs:
-            path = os.path.join(root, filename)
-            if os.path.exists(path):
-                return path
-        return os.path.join(directory, filename)
 
     def expand_includes(path, source_dirs, parents=()):
         normalized = os.path.normpath(path)
@@ -247,10 +302,8 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             # inlines .include before selecting and expanding .lib sections.
             source_dirs[os.path.dirname(path)] = None
             for command, args in read(path)[1]:
-                if command in ("include", "inc"):
-                    if not args:
-                        raise Invalid("%s: cannot parse .%s directive in %s" % (side, command, path))
-                    included = resolve(args[0], path, source_dirs)
+                if command == "include":
+                    included = resolve_include(args[0], path, source_dirs)
                     yield from expand_includes(included, source_dirs, parents)
                 else:
                     yield command, args, parents
@@ -274,7 +327,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
                     if len(args) < 2:
                         raise Invalid("%s: cannot resolve .lib directive inside %s section of %s" % (side, section, path))
                     filename, subsection = args[:2]
-                    visit(resolve(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
+                    visit(resolve_include(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
             elif command == "lib" and len(args) == 1 and args[0].lower() == section:
                 record(inputs)
                 active = True
@@ -451,8 +504,213 @@ def ihp(pdk):
                 library=library, conditions=conditions)
 
 
+# --- ASAP7, ASAP5, GT2N and TR-1um ----------------------------------------------
+
+
+def require_own(path, prefix, side, via=""):
+    """A model input of one side must resolve to a file under that side's own
+    prefix: a link out of it, such as into the other install, is refused."""
+    root, real = os.path.realpath(prefix), os.path.realpath(path)
+    if os.path.commonpath((root, real)) != root:
+        raise Invalid("%s: %s%s resolves to %s, which is not under this install's prefix %s"
+                      % (side, via, path, real, prefix))
+
+
+def commit_stamp(prefix, side, pdk):
+    """The upstream commit and setup digest of a <pdk>/setup.sh stamp."""
+    require_own(os.path.join(prefix, pdk, ".bootstrap-stamp"), prefix, side)
+    fields = stamp(prefix, side, pdk, 3, "the upstream commit and setup digest")
+    if len(fields) != 3 or not re.fullmatch("[0-9a-f]{40}", fields[1]) or not re.fullmatch("[0-9a-f]{64}", fields[2]):
+        raise Invalid("%s: %s does not record the upstream commit and setup digest (bootstrap.sh writes it when the "
+                      "install completes)" % (side, os.path.join(prefix, pdk, ".bootstrap-stamp")))
+    return fields[1], fields[2]
+
+
+def local_section(path, section, models, side, pdk):
+    """The body of one section of an installed corner selector, to be placed in
+    a deck, with every .include pointed at the card of that name in this
+    install's own `models` directory (a copied prefix keeps the original's
+    absolute paths in its text). Returns (body, card paths)."""
+    text = read_text(path, side, pdk + " corner selector")
+    start = None
+    for m in SPICE_DIRECTIVE.finditer(text):
+        if not m["section"]:
+            continue
+        command, args = section_directive(m)
+        if start is None:
+            if command == "lib" and len(args) == 1 and args[0].lower() == section:
+                start = m.end()
+        elif command == "endl":
+            body = text[start:m.start()]
+            break
+    else:
+        raise Invalid("%s: %s has no complete %s section" % (side, path, section))
+    cards = []
+
+    def redirect(m):
+        filename, tail = include_parts(m, side, path)
+        directory, name = os.path.split(filename)
+        # bootstrap.sh writes <prefix>/<pdk>/ngspice/models/<card>.
+        installed = os.path.join(os.sep + pdk, "ngspice", "models")
+        if not name or directory and not (
+                os.path.isabs(directory) and os.path.normpath(directory).endswith(installed)):
+            raise Invalid("%s: cannot point directive %s of %s at this install's own models"
+                          % (side, m[0].strip(), path))
+        cards.append(os.path.join(models, name))
+        return ".include " + include_path(cards[-1]) + tail
+
+    body = SPICE_DIRECTIVE.sub(redirect, body).strip()
+    return body, cards
+
+
+def require_leaf_cards(cards, side, pdk):
+    """The ASAP and GT2N cards include nothing. A card that does could read a
+    file outside this install that the report would not list, so it is refused."""
+    for path in cards:
+        try:
+            with open(path, "rb") as f:
+                text = os.fsdecode(f.read())
+        except OSError as e:
+            raise Invalid("%s: cannot read %s model file %s (%s)" % (side, pdk, path, e)) from None
+        match = SPICE_DIRECTIVE.search(text)
+        if match:
+            raise Invalid("%s: %s holds a .%s directive, which this comparison does not follow"
+                          % (side, path, match["include"] or match["section"]))
+
+
+def compiled_kit(pdk, title, devices, osdi_name, selector, corners, conditions):
+    """A kit whose cards are OSDI models under <prefix>/<pdk>/ngspice/models,
+    read through the corner selector `selector`, or for None (ASAP7, as its
+    sanity checks do) as the one file 7nm_<CORNER>.pm per corner."""
+    def library(prefix, side, compared):
+        commit, digest = commit_stamp(prefix, side, pdk)
+        models = os.path.join(prefix, pdk, "ngspice", "models")
+        osdi = os.path.join(prefix, "tools", osdi_name, osdi_name + ".osdi")
+        if not os.path.isfile(osdi):
+            raise Invalid("%s: no compiled OSDI model %s (install with bootstrap.sh --pdk %s --prefix ...)"
+                          % (side, osdi, pdk))
+        if any(char in osdi for char in "'\r\n"):
+            raise Invalid("%s: cannot quote OSDI path %s" % (side, osdi))
+        require_own(osdi, prefix, side)
+        headers, cards = {}, []
+        for corner in compared:
+            if selector is None:
+                found = [os.path.join(models, "7nm_%s.pm" % corner.upper())]
+                headers[corner] = ".include %s" % include_path(found[0])
+            else:
+                require_own(os.path.join(models, selector), prefix, side)
+                headers[corner], found = local_section(os.path.join(models, selector), corner, models, side, pdk)
+            cards += found
+        cards = list(dict.fromkeys(cards))
+        for card in cards:
+            require_own(card, prefix, side)
+        require_leaf_cards(cards, side, pdk)
+        files = ([os.path.join(models, selector)] if selector else []) + cards
+        return dict(prefix=prefix, files=hashed([(os.path.basename(f), f) for f in files], side, pdk),
+                    osdi=hashed([(osdi_name + ".osdi", osdi)], side, pdk), spiceinit=None,
+                    pre="pre_osdi '%s'\n" % osdi,
+                    revision=["%s %s, setup %s, ngspice/models" % (pdk, commit, digest)],
+                    header=lambda dev, corner: headers[corner])
+
+    return dict(title=title, typical="tt", corners=corners, devices=devices, library=library,
+                conditions=lambda devices: conditions)
+
+
+def asap(pdk, ref, temp, imeas, size, selector, sized):
+    devices = [Device(name, -1 if name.startswith("p") else 1, None, None, ref.VDD, 0.05, ref.VDD, temp, VSTEP, imeas,
+                      "N1 d g s 0 %s %s" % (name, size), 0.0, None) for name in ref.DEVICES]
+    conditions = ["Conditions: tt corner, %d C; source and bulk at 0 V; Vgs swept from 0 to %g V in %g mV steps"
+                  % (temp, ref.VDD, VSTEP * 1e3),
+                  "  vg_lin at Vds = 0.05 V, vg_sat at Vds = %g V; %s, biases negative for the pFETs; current read as %s"
+                  % (ref.VDD, sized, imeas)]
+    return compiled_kit(pdk, pdk.upper(), devices, "bsimcmg107", selector, ("ss", "ff"), conditions)
+
+
+def asap7():
+    ref = load("asap7_reference", "asap7", "reference.py")
+    return asap("asap7", ref, 25, "i(vs)", "l=20n nfin=1", None, "l = 20 nm, nfin = 1")
+
+
+def asap5():
+    ref = load("asap5_reference", "asap5", "reference.py")
+    return asap("asap5", ref, ref.TEMP, "i(vd)", "nfin=2", "asap5.lib", "nfin = 2 at the cards' l")
+
+
+def gt2n():
+    ref = load("gt2n_reference", "gt2n", "reference.py")
+    devices = [Device(name, ref.POLARITY[name.rsplit("_", 1)[1]], None, ref.CARD_L, ref.VDD, 0.05, ref.VDD, ref.TEMP,
+                      VSTEP, "i(vd)", "N1 d g s 0 0 %s" % name, 0.0, None) for name in ref.DEVICES]
+    conditions = ["Conditions: tt corner, %d C; source, substrate and thermal node at 0 V; Vgs swept from 0 to %g V "
+                  "in %g mV steps" % (ref.TEMP, ref.VDD, VSTEP * 1e3),
+                  "  vg_lin at Vds = 0.05 V, vg_sat at Vds = %g V; %d devices at the cards' l = %g nm and nfin = %d, "
+                  "biases negative for the pFETs" % (ref.VDD, len(devices), ref.CARD_L * 1e9, ref.CARD_NFIN)]
+    return compiled_kit("gt2n", "GT2N", devices, "bsimcmg111", "gt2n.lib", (), conditions)
+
+
+def included_models(entry, models, prefix, side):
+    """Snapshot the TR-1um include tree for the report and the simulator.
+
+    Hash the original bytes and rewrite each include to its selected copy in
+    the run directory. Unique filenames keep ngspice's own path search from
+    changing the selection when the prefix contains spaces.
+    """
+    root = os.path.realpath(models)
+    files = {}
+    staged = {}
+    source_dirs = {}
+
+    def visit(path, parents):
+        via = "%s includes " % parents[-1][0] if parents else ""
+        require_own(path, prefix, side, via)
+        real = os.path.realpath(path)
+        if os.path.commonpath((root, real)) != root:
+            raise Invalid("%s: %s%s is not under %s" % (side, via, path, models))
+        if real in (r for _, r in parents):
+            raise Invalid("%s: circular .include of %s" % (side, path))
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            raise Invalid("%s: cannot read tr1um model file %s (%s)" % (side, path, e)) from None
+        files[os.path.relpath(path, models)] = hashlib.sha256(data).hexdigest()
+        source_dirs[os.path.dirname(path)] = None
+
+        def redirect(match):
+            filename, tail = include_parts(match, side, path)
+            child = resolve_include(filename, path, source_dirs)
+            return visit(child, parents + ((path, real),)) + tail
+
+        # Round-trip paths and comments even when their bytes aren't UTF-8.
+        text = SPICE_DIRECTIVE.sub(redirect, os.fsdecode(data))
+        name = "tr1um-%s-%d.lib" % (side, len(staged))
+        staged[name] = os.fsencode(text)
+        return ".include " + name
+
+    header = visit(entry, ())
+    return header, list(files.items()), staged
+
+
+def tr1um():
+    ref = load("tr1um_reference", "tr1um", "reference.py")
+    devices = [Device(name, pol, 30, 1, 5.0, 0.05, 5.0, ref.TEMP, 0.01, "i(vd)",
+                      "X1 d g s 0 %s w=30u l=1u" % name, 0.0, None) for name, pol in (("NMOS", 1), ("PMOS", -1))]
+
+    def library(prefix, side, corners):
+        commit, digest = commit_stamp(prefix, side, "tr1um")
+        models = os.path.join(prefix, "tr1um", "TR-1um", "libs.tech", "spice", "models")
+        entry = os.path.join(models, "ip62_models")
+        header, files, staged = included_models(entry, models, prefix, side)
+        return dict(prefix=prefix, files=files, staged=staged, osdi=[], spiceinit=None,
+                    revision=["tr1um %s, setup %s, TR-1um/libs.tech/spice/models" % (commit, digest)],
+                    header=lambda dev, corner: header)
+
+    return dict(title="TR-1um", typical="typical", corners=(), devices=devices, library=library,
+                conditions=lambda devices: simple_conditions(devices, "typical"))
+
+
 KITS = {"gf180mcu": gf180mcu, "sky130": sky130, "ihp-sg13g2": lambda: ihp("ihp-sg13g2"),
-        "ihp-sg13cmos5l": lambda: ihp("ihp-sg13cmos5l")}
+        "ihp-sg13cmos5l": lambda: ihp("ihp-sg13cmos5l"), "asap7": asap7, "asap5": asap5, "gt2n": gt2n,
+        "tr1um": tr1um}
 
 
 def simulator(path):
@@ -543,7 +801,7 @@ def conditions(dev, corner, lib):
     device's own geometry, supplies, temperature and step, through vg_sat
     and without vg_aux, under the install's library corner."""
     return dict(instance=dev.instance, pol=dev.pol, vdd=dev.vdd, vlin=dev.vlin, vaux=None, voff=dev.voff, temp=dev.temp,
-                vstep=dev.vstep, vgstart=dev.vgstart, imeas=dev.imeas, pre="set numdgt=%d" % NUMDGT, last=SWEEPS[-1],
+                vstep=dev.vstep, vgstart=dev.vgstart, imeas=dev.imeas, pre=lib.get("pre", "") + "set numdgt=%d" % NUMDGT, last=SWEEPS[-1],
                 header=lib["header"](dev, corner))
 
 
@@ -590,6 +848,10 @@ def run(kit, baseline, candidate, ng, corners):
     sim = simulator(ng)
     results = []
     with tempfile.TemporaryDirectory(prefix="pdkdiff-") as work:
+        for _, lib in sides:
+            for name, data in lib.get("staged", {}).items():
+                with open(os.path.join(work, name), "wb") as f:
+                    f.write(data)
         for dev in kit["devices"]:
             for corner in corners:
                 base, cand = [sweep(ng, work, side, dev, corner, lib, kit["typical"]) for side, lib in sides]
@@ -599,7 +861,7 @@ def run(kit, baseline, candidate, ng, corners):
 
 def report(kit, sides, sim, results, corners):
     """The report as text: each install's path, stamp and model-file (and, for
-    the IHP kits, .osdi) SHA-256s; the simulator's path, version and SHA-256;
+    the IHP, ASAP and GT2N kits, .osdi) SHA-256s; the simulator's path, version and SHA-256;
     the conditions; one result per device, corner and sweep; the totals. A
     differing .osdi hash is noted and changes no exit status."""
     lines = ["%s re-pin comparison (sanity/pdkdiff.py), %s, %s"
@@ -638,17 +900,47 @@ def report(kit, sides, sim, results, corners):
     return "\n".join(lines) + "\n"
 
 
+HELP = """\
+kits and sweep conditions (vg_lin and vg_sat; vg_sat is at |Vds| = VDD):
+  kit             FETs      temp  VDD        step   vg_lin |Vds|  corners (--corners adds the last two)
+  gf180mcu        2         25 C  3.3 V      5 mV   0.05 V        typical, ss, ff
+  sky130          2         27 C  1.8 V      5 mV   0.05 V        tt, ss, ff
+  ihp-sg13g2      4         27 C  1.2/3.3 V  2 mV   0.05/0.1 V    mos_tt, mos_ss, mos_ff
+  ihp-sg13cmos5l  4         27 C  1.2/3.3 V  2 mV   0.05/0.1 V    mos_tt, mos_ss, mos_ff
+  asap7           8         25 C  0.7 V      5 mV   0.05 V        tt, ss, ff
+  asap5           8         25 C  0.7 V      5 mV   0.05 V        tt, ss, ff
+  gt2n            20        25 C  0.7 V      5 mV   0.05 V        tt only (--corners refused)
+  tr1um           2         25 C  5 V        10 mV  0.05 V        typical only (--corners refused)
+
+prefixes:
+  Each side reads its own install, also when it is a copy of the other. The ASAP
+  and GT2N cards come from <prefix>/<kit>/ngspice/models (the selectors' absolute
+  paths are redirected there) and the compiled library from
+  <prefix>/tools/bsimcmg107 (ASAP) or bsimcmg111 (GT2N); TR-1um reads
+  <prefix>/tr1um/TR-1um/libs.tech/spice/models. For these four kits a selected
+  file that links out of its prefix is refused.
+
+exit status: 0 all sweeps identical, 1 a sweep changed, 2 no comparison made
+"""
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=HELP,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pdk", choices=tuple(KITS), default="gf180mcu", help="the PDK of both installs (default: gf180mcu)")
     ap.add_argument("--corners", action="store_true",
-                    help="also compare the slow and fast corners (ss and ff; mos_ss and mos_ff for the IHP kits)")
+                    help="also compare the slow and fast corners (ss and ff; mos_ss and mos_ff for the IHP kits; "
+                         "gt2n and tr1um have none and refuse it)")
     ap.add_argument("--baseline", required=True, help="bootstrap.sh --prefix holding the pin compared against")
     ap.add_argument("--candidate", required=True, help="bootstrap.sh --prefix holding the new pin")
     ap.add_argument("--ngspice", required=True,
                     help="the ngspice binary for every run, e.g. <prefix>/tools/ngspice/bin/ngspice")
     a = ap.parse_args(argv)
     kit = KITS[a.pdk]()
+    if a.corners and not kit["corners"]:
+        sys.stderr.write("pdkdiff: %s has no slow and fast corners (its pin holds %s only); run without --corners\n"
+                         % (a.pdk, kit["typical"]))
+        return 2
     corners = corners_of(kit, a.corners)
     paths = [os.path.abspath(os.path.expanduser(p)) for p in (a.baseline, a.candidate, a.ngspice)]
     try:

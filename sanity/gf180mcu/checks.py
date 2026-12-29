@@ -1,5 +1,6 @@
 """GF180MCU sanity checks: Idsat and Vth0 against GF's EP targets, Ioff and
-subthreshold slope against the electrical spec limits. Sources, extraction
+subthreshold slope against the electrical spec limits; the 10 V asymmetric
+LDMOS and the Schottky diode against theirs. Sources, extraction
 definitions and tolerances: reference.py. Run via sanity/run.py --pdk gf180mcu.
 """
 
@@ -18,7 +19,168 @@ DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ng
 LOCAL_DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 PASSIVE_DECK = os.path.join(LOCAL_DECKS, "passive_t.sp")
 BSIM46_DECK = os.path.join(LOCAL_DECKS, "bsim46.sp")
+LDMOS_DECK = os.path.join(LOCAL_DECKS, "ldmos.sp")
+SC_DECK = os.path.join(LOCAL_DECKS, "sc_diode.sp")
 NOISE_DECK = os.path.join(DECKS, "noise.sp.in")
+
+
+def hv_check(rep, name, kind, value, lo, hi, unit, note=""):
+    """A row of the LDMOS / Schottky checks. It is a known deviation only while
+    the value is outside the published limits and inside the window recorded
+    for it (reference.HV_KNOWN); anything else, a value on a limit or NaN
+    included, is checked against the published limits."""
+    window, reason = ref.HV_KNOWN.get(name, (None, None))
+    if window is not None and window[0] <= value <= window[1] and not lo <= value <= hi:
+        rep.known(name, value, lo, hi, unit, 1, reason)
+    else:
+        rep.check(name, kind, value, lo, hi, unit, 1, note)
+
+
+def at_bias(xs, ys, x):
+    """common.at() for a point the sweep covers, NaN otherwise: at() returns
+    the end sample for a bias past the sweep."""
+    if not xs or not xs[0] - 1e-9 <= x <= xs[-1] + 1e-9:
+        return float("nan")
+    return at(xs, ys, x)
+
+
+def ordering(values, rising):
+    """1 if values are strictly in the expected order, 0 if strictly in the
+    opposite one, NaN if neither or if one is unavailable."""
+    a, b, c = values if rising else values[::-1]
+    if a < b < c:
+        return 1.0
+    return 0.0 if a > b > c else float("nan")
+
+
+def ldmos_sweeps(prefix, pol):
+    """The sweeps decks/ldmos.sp wrote: gate voltage in device terms, drain
+    supply current i(vd) with its sign."""
+    return {s: read_xy("%s.%s" % (prefix, s), pol, signed_y=True)
+            for s in ("vg_lin", "vg_idlin", "vg_sat", "vg_off")}
+
+
+def ldmos_metrics(sweeps, pol):
+    """Signed Idsat (uA/um), Vtlin (V), Idlin (uA/um) and Ioff magnitude
+    (pA/um) from ldmos_sweeps(). The drain current is -i(vd). Vtlin and Ioff
+    are defined on |Id|. NaN where a sweep does not cover the bias or never
+    reaches the threshold current."""
+    p = ref.LDMOS
+    vg_lin, i_lin = sweeps["vg_lin"]
+    return dict(idsat_uA_um=-at_bias(*sweeps["vg_sat"], p["vg"]) / p["w"] * 1e6,
+                vtlin_V=pol * vt_cc(vg_lin, [abs(i) for i in i_lin], ref.LDMOS_ICC),
+                idlin_uA_um=-at_bias(*sweeps["vg_idlin"], p["vg"]) / p["w"] * 1e6,
+                ioff_pA_um=abs(at_bias(*sweeps["vg_off"], 0.0)) / p["w"] * 1e12)
+
+
+def ldmos_report(rep, dev, corners):
+    """Check one device's metrics, {GF corner: ldmos_metrics}."""
+    pol = -1 if dev.startswith("p") else 1
+    for corner, m in corners.items():
+        idsat, vt = ref.LDMOS_TARGETS[dev][corner]
+        t = ref.TOL
+        name = "%s %s " % (dev, corner)
+        lo, hi = sorted((idsat * (1 - t["idsat"]), idsat * (1 + t["idsat"])))
+        hv_check(rep, name + "Idsat", "published", m["idsat_uA_um"], lo, hi, "uA/um")
+        hv_check(rep, name + "Vtlin", "published", m["vtlin_V"], vt - t["vth0"], vt + t["vth0"], "V")
+        hv_check(rep, name + "Idlin", "bound", m["idlin_uA_um"], *ref.LDMOS_IDLIN[dev], "uA/um")
+        hv_check(rep, name + "Ioff", "bound", m["ioff_pA_um"], 0, ref.LDMOS_IOFF_MAX, "pA/um")
+    order = [corners[c] for c in ("slow", "typical", "fast")]
+    idsat = [abs(m["idsat_uA_um"]) for m in order]
+    vt = [abs(m["vtlin_V"]) for m in order]
+    hv_check(rep, dev + " |Idsat| rises slow to fast", "derived", ordering(idsat, True), 1, 1, "")
+    # The order GF's table prints: |Vtlin| falls (nFET) or rises (pFET).
+    hv_check(rep, "%s |Vtlin| %s slow to fast" % (dev, "falls" if pol > 0 else "rises"), "derived",
+             ordering(vt, pol < 0), 1, 1, "")
+
+
+def ldmos_checks(rep, data, models, ng, work):
+    print("10 V asymmetric LDMOS, 25/0.6 um, nf=1: [HVMRG] targets and [HVEPS] limits\n")
+    p = ref.LDMOS
+    for dev in ref.LDMOS_TARGETS:
+        pol = -1 if dev.startswith("p") else 1
+        corners = {}
+        for corner, section in ref.LDMOS_SECTIONS.items():
+            name = "%s_%s" % (dev, section)
+            deck = render(LDMOS_DECK, work, name, MODELS=models, CORNER=section, TEMP=ref.TEMP, DEV=dev,
+                          W=p["w"], L=p["l"], VLIN=pol * p["vlin"], VIDLIN=pol * p["vidlin"], VSAT=pol * p["vsat"],
+                          VOFF=pol * p["voff"], VG=pol * p["vg"], VSTEP=pol * p["vstep"], OUT=name)
+            ngspice(ng, deck, cwd=work)
+            sweeps = ldmos_sweeps(os.path.join(work, name), pol)
+            corners[corner] = data["%s_%s" % (dev, section)] = ldmos_metrics(sweeps, pol)
+        ldmos_report(rep, dev, corners)
+        print()
+
+
+def diode_metrics(vs, currents):
+    """Von (V), BV (V, magnitude) and leakage (nA/um^2) of the Schottky diode
+    from an ascending anode-voltage sweep and the signed anode current at each
+    point, normalised to reference.SC_AREA. Current must flow into the anode
+    under forward bias and out of it under reverse bias. NaN where the sweep
+    does not cover the bias or a current is never reached; a leakage of the
+    wrong direction is negative."""
+    b = ref.SC_BIAS
+    area = ref.SC_AREA
+    fwd_v = [v for v in vs if v >= 0]
+    fwd_i = [i for v, i in zip(vs, currents) if v >= 0]
+    rev_v = [-v for v in vs[::-1] if v <= 0]
+    rev_i = [-i for v, i in zip(vs[::-1], currents[::-1]) if v <= 0]
+    # vt_cc interpolates in log(I): floor the zero-bias and wrong-way samples.
+    reach = lambda v, i, j: vt_cc(v, [max(x, 1e-30) for x in i], j * area * 1e-6)  # noqa: E731
+    return dict(von_V=reach(fwd_v, fwd_i, b["von_uA_um2"]),
+                bv_V=reach(rev_v, rev_i, b["bv_uA_um2"]),
+                i_leak_nA_um2=at_bias(rev_v, rev_i, b["vleak"]) / area * 1e9)
+
+
+def diode_sweep(path):
+    """Anode voltage and anode current, -i(va), from decks/sc_diode.sp."""
+    vs, supply = read_xy(path, 1, signed_y=True)
+    return vs, [-i for i in supply]
+
+
+def wl_ratio(one, many):
+    """Ratio of two reverse currents; NaN unless both flow out of the anode."""
+    return many / one if one < 0 and many < 0 else float("nan")
+
+
+def diode_report(rep, corner, m):
+    name = "sc_diode %s " % corner
+    hv_check(rep, name + "Von", "bound", m["von_V"], *ref.SC_VON, "V")
+    hv_check(rep, name + "BV", "bound", m["bv_V"], ref.SC_BV_MIN, math.inf, "V")
+    hv_check(rep, name + "I_leak", "bound", m["i_leak_nA_um2"], 0, ref.SC_LEAK_MAX, "nA/um2")
+    if corner == "typical":
+        for key, field, label, unit in (("von", "von_V", "Von", "V"), ("bv", "bv_V", "BV", "V"),
+                                        ("leak", "i_leak_nA_um2", "I_leak", "nA/um2")):
+            target, tol = ref.SC_TYP[key]
+            hv_check(rep, name + label + " vs typ", "published", m[field], target - tol, target + tol, unit)
+
+
+def diode_checks(rep, data, models, ng, work):
+    print("Schottky diode sc_diode, 0.62/20 um, m=4: [SCEP]\n")
+    d, sw = ref.SC_DIODE, ref.SC_SWEEP
+    geometry = "area=%.6gp pj=%.6gu" % (d["w"] * d["l"], 2 * (d["w"] + d["l"]))
+    for corner, section in ref.SC_SECTIONS.items():
+        deck = render(SC_DECK, work, section, MODELS=models, CORNER=section, TEMP=ref.TEMP,
+                      INSTANCE="D1 a 0 sc_diode %s m=%d" % (geometry, d["m"]),
+                      SWEEP="%g %g %g" % (sw["start"], sw["stop"], sw["step"]), OUT=section)
+        ngspice(ng, deck, cwd=work)
+        m = diode_metrics(*diode_sweep(os.path.join(work, section + ".iv")))
+        data["sc_diode_" + section] = m
+        diode_report(rep, corner, m)
+    # The w/l form of the instance: m parallel devices must draw m times one.
+    currents = []
+    for mult in (1, d["m"]):
+        name = "sc_wl_m%d" % mult
+        deck = render(SC_DECK, work, name, MODELS=models, CORNER=ref.SC_SECTIONS["typical"], TEMP=ref.TEMP,
+                      INSTANCE="D1 a 0 sc_diode w=%gu l=%gu m=%d" % (d["w"], d["l"], mult),
+                      SWEEP="%g %g 1" % (-ref.SC_BIAS["vleak"], -ref.SC_BIAS["vleak"]), OUT=name)
+        ngspice(ng, deck, cwd=work)
+        vs, i = diode_sweep(os.path.join(work, name + ".iv"))
+        currents.append(at_bias(vs, i, -ref.SC_BIAS["vleak"]))
+    ratio = wl_ratio(*currents)
+    data["sc_diode_wl_m_ratio"] = ratio
+    hv_check(rep, "sc_diode w/l instance: current ratio m=4 / m=1", "derived", ratio, 0.99 * d["m"], 1.01 * d["m"], "")
+    print()
 
 
 def model_declarations(rep, data, models, library, versions):
@@ -514,6 +676,8 @@ def run(prefix, ng):
                           vth_t - t["vth0"], vth_t + t["vth0"], "V", 1)
             print()
 
+        ldmos_checks(rep, data, models, ng, work)
+        diode_checks(rep, data, models, ng, work)
         passives(rep, ng, work, models, data)
         interconnect(rep, os.path.join(prefix, "gf180mcu", "ngspice"), ng, work, data)
         mismatch_and_noise(rep, data, models, ng, work)

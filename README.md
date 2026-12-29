@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **1,826 cited device, corner, mismatch, noise
-and interconnect checks** (plus 39 documented upstream deviations).
+on demand, and verified across **1,860 cited device, corner, mismatch, noise
+and interconnect checks** (plus 46 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 1,826-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 1,860-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -25,7 +25,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **476/476** (+18 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
 | `ihp-sg13g2` | 130 nm IHP SiGe BiCMOS (353 GHz HBT + wafer Si) | PSP 103 (OSDI), VBIC | 3 MB | **284/284** (+11 dev) | `mos_tt_mismatch`, `res/cap/hbt_typ_mismatch` (`mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
 | `ihp-sg13cmos5l` | 130 nm IHP 5-metal CMOS | PSP 103 (OSDI) | 5 MB | **240/240** (+2 dev) | `mos_tt_mismatch`, `res_typ_mismatch` (default `mm_ok=0`), `moscap_tt_mismatch` (default `mm_ok=1`) | PSP 103 `4×` MOS (level: GAP) |
-| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **283/283** (+4 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
+| `gf180mcu` | 180 nm GlobalFoundries MCU (3.3 V / 5 V / 6 V / 10 V) | BSIM4 (native) | 1.4 MB | **317/317** (+11 dev) | `fets_mm` (6 FETs), `bjt_mc` (4 PNPs) | `ef=0.95` nFET, `1.12` pFET (level: GAP) |
 | `tr1um` | 1 µm Tokai Rika 5 V CMOS (OpenSUSI) | BSIM3v3 (native) | 35 KB | **34/34** (+2 dev) | GAP (not provided) | `kf=0`, flicker=0 (level: GAP) |
 
 ## Setup notes
@@ -307,6 +307,22 @@ job fails with the measured counts, and the difference is noted here.
     RC ladder is checked against the closed-form Elmore delay with the
     published M1 sheet resistance. Capacitance per length exists only as
     plots, so it is an explicit gap, as is the via height.
+  - 10 V asymmetric LDMOS (`nfet_10v0_asym`, `pfet_10v0_asym`, 25/0.6 µm)
+    at slow, typical and fast: Idsat and Vtlin against GF's HV targets,
+    Idlin and Ioff (Vgs = 0 assumed) against the electrical-spec limits.
+    Idsat matches within 1 % and the nFET's Vtlin within 2 mV. Four
+    **known deviations**: GF's table prints the pFET's slow and fast Vtlin
+    the other way round from the model (−1.163 V slow against −0.88 V
+    printed; −0.887 V fast against −1.16 V), so both rows and the slow-to-fast
+    order deviate; and the nFET's fast Idlin is 33.51 against a 33.5 µA/µm
+    maximum.
+  - Schottky diode `sc_diode` (0.62/20 µm, m = 4) at the three diode
+    corners: Von, breakdown and leakage against the EP nominal table, at the
+    biases of the Model Reference Guide 3.2. Typical gives 0.321 V, 17.3 V
+    and 35.4 nA/µm² (published 0.32, 17, 35). Three **known deviations**:
+    slow Von is 0.4207 V (max 0.42), fast leakage 206 nA/µm² (max 200), and
+    ngspice 47 applies `m` twice to an instance given by `w` and `l` (16×
+    the current at `m=4`): give `area` and `pj` instead.
 - **IHP SG13G2 / SG13CMOS5L.** Every MOS row of IHP's process
   specification, for both the 1.2 V and the 3.3 V devices: Vt at three
   geometries, Idsat, Ioff, DIBL and SS. Each uses the spec's own
@@ -343,7 +359,8 @@ Where a PDK publishes corner values, the corners are checked too. How strong
 each check is depends on what was published:
 
 - **GF180MCU (published).** The ss and ff models land on GF's slow and fast
-  EP targets for Idsat and Vth0, for all five FETs, within 2 % / 10 mV.
+  EP targets for Idsat and Vth0, for all five FETs, within 2 % / 10 mV. The
+  10 V LDMOS do too, apart from the pFET Vtlin columns (above).
 - **SKY130 (published, relative to TT).** Each corner's shift from TT
   matches the table's own shift: Idsat within 3 %, Vt within 15 mV.
   - FF and SS check out fully.
@@ -720,7 +737,35 @@ window or not.
 |---|---|---|---|
 | `gf180mcu` (default) | `nfet_03v3`, `pfet_03v3` at W/L = 10/0.28 µm | 25 °C, Vds 0.05 / 3.3 V, Vgs 0 to 3.3 V in 5 mV steps | `typical`, `ss`, `ff` |
 | `sky130` | `nfet_01v8`, `pfet_01v8` at 7/0.15 µm | 27 °C, Vds 0.05 / 1.8 V, 5 mV steps, current `i(vs)`, under the install's `spiceinit` | `tt`, `ss`, `ff` |
+| `asap7` | the 8 FETs, `{n,p}mos_{sram,rvt,lvt,slvt}`, at l = 20 nm, nfin = 1 | 25 °C, Vds 0.05 / 0.7 V, 5 mV steps, current `i(vs)`; cards `7nm_TT.pm`, `7nm_SS.pm`, `7nm_FF.pm` | `tt`, `ss`, `ff` |
+| `asap5` | the 8 FETs of the same names, at nfin = 2 and the cards' length | 25 °C, Vds 0.05 / 0.7 V, 5 mV steps; `asap5.lib` sections (the mixed `sf` and `fs` are not compared) | `tt`, `ss`, `ff` |
+| `gt2n` | all 20 FETs (widths `w13`, `w31`; `elvt` to `hvt`; both polarities) at the cards' l = 14 nm, nfin = 3 | 25 °C, Vds 0.05 / 0.7 V, 5 mV steps; `gt2n.lib` section `tt` | `tt` only |
+| `tr1um` | `NMOS`, `PMOS` at W/L = 30/1 µm | 25 °C, Vds 0.05 / 5 V, Vgs 0 to 5 V in 10 mV steps; `ip62_models` | typical only |
 | `ihp-sg13g2`, `ihp-sg13cmos5l` | `sg13_lv_nmos`, `sg13_lv_pmos` at 10/0.13 µm; `sg13_hv_nmos` at 10/0.45 µm and `sg13_hv_pmos` at 10/0.40 µm | 27 °C, Vds 0.05 V (LV) or 0.1 V (HV) and VDD 1.2 / 3.3 V, 2 mV steps, under the install's `spiceinit` | `mos_tt`, `mos_ss`, `mos_ff` |
+
+A default comparison of `asap7` or `asap5` is 16 sweeps (48 with
+`--corners`), of `gt2n` 40 and of `tr1um` 4, each of 141 points at 0.7 V or
+501 at 5 V. `gt2n` and `tr1um` have no slow or fast models at their pins, so
+`--corners` exits 2 for them.
+
+Each side of an ASAP or GT2N comparison reads the cards under its own
+`<prefix>/<kit>/ngspice/models` and loads its own
+`<prefix>/tools/bsimcmg107/bsimcmg107.osdi` (ASAP) or
+`<prefix>/tools/bsimcmg111/bsimcmg111.osdi` (GT2N). The installed `asap5.lib`
+and `gt2n.lib` name their cards by absolute path; the comparison reads each
+`.include` of a compared section from the card of that name in the side's own
+`models` directory, so a copied prefix does not fall back to the original. An
+`.include` pointing anywhere else is refused. A copy used for comparison needs
+`<kit>/` and the kit's `tools/bsimcmg*/` directory.
+
+A selected ASAP, GT2N or TR-1um file (stamp, selector, card or `.osdi`) that
+links out of its side's prefix exits 2. Starting at `ip62_models`, the TR-1um
+comparison resolves each relative include by searching the model directories
+in the order first opened, then beside the including file. It hashes the
+original files and points each include at its selected copy in the simulation
+directory. A space in either prefix therefore preserves the model selection.
+The comparison follows `.include` and `.inc` with a filename on the same
+line. Other include variants, such as `.incpslt`, exit 2 before simulation.
 
 Prepare two prefixes, one per pin, and compare them with one binary:
 
@@ -742,7 +787,8 @@ each prefix's path, what its bootstrap stamp holds (the `gf180mcu_fd_pr`
 commit; the IHP-Open-PDK commit and the OpenVAF-reloaded version; the
 SKY130 tarball SHA-256s, with the open_pdks and `sky130_fd_pr` commits read
 from the prefix's own `sky130A/.config/nodeinfo.json`, since its stamp holds
-no commit) and the SHA-256 of the model files the decks read, then the
+no commit; the upstream commit and setup digest for ASAP7, ASAP5, GT2N and
+TR-1um) and the SHA-256 of the model files the decks read, then the
 simulator's path, version and SHA-256, so a reviewer can check the inputs
 against `pdks/<pdk>/*.{sha256,lock}` at each pin. For SKY130 this includes each
 compared corner's selector, shared settings such as `all.spice`, and the model
@@ -786,16 +832,21 @@ pair on 2026-12-21):
 | SG13CMOS5L | IHP-Open-PDK dev `8e07a1f1` (2026-10-05) | `719b8fd6` (2026-09-18, the merge before the guard-ring work) | 8 identical: the six MOS model files and all six `.osdi` byte-identical |
 | SG13CMOS5L | the same | `a8ab5d4e` (2026-08-31, the commit that moved it into IHP-Open-PDK and fixed its osdi symlinks) | 8 identical, and the report notes that `psp103.osdi` and `psp103_nqs.osdi` differ: the model files are byte-identical, but `PSP103_module.include` changed in between, so the compiled models did. No commit since the move changes the six MOS model files |
 
-An install compared with itself reports every sweep identical for all four
-kits, with and without `--corners` (12 sweeps for GF180MCU and SKY130, 24
-for the IHP kits). CI runs that self-comparison for every kit, with
-`--corners` for GF180MCU and the IHP kits; SKY130's `ss`/`ff` libraries take
+An install compared with itself reports every sweep identical for all eight
+kits, with and without `--corners` where the kit has them (12 sweeps for
+GF180MCU and SKY130, 24 for the IHP kits, 48 for the ASAP kits). CI runs that
+self-comparison for every kit, with `--corners` for GF180MCU, the IHP and the
+ASAP kits; SKY130's `ss`/`ff` libraries take
 minutes a sweep, so CI compares its corners only through the stand-in
 prefixes of `sanity/test_pdkdiff.py`. That suite also edits one parameter of
 a copied install per kit and checks that the copy's sweeps are the ones named
 and the copy's files the ones hashed; for the IHP kits CI does the same on
 the real install, and removes the copy's `psp103.osdi` to check that the
 comparison refuses rather than simulate the original's models.
+`sanity/test_pdkdiff_kits.py` covers ASAP7, ASAP5, GT2N and TR-1um: stand-in
+prefixes without a simulator (TR-1um also simulated), and, in each of those
+kits' CI jobs, copies of the real install with one model parameter edited or
+another compiled library.
 
 ## Licences
 
