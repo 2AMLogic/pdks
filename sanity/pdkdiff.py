@@ -44,6 +44,9 @@ side loads its own <prefix>/tools/bsimcmg107 (ASAP) or bsimcmg111 (GT2N) .osdi.
 The installed asap5.lib and gt2n.lib name their cards by absolute path; each
 .include of the compared section is read from the card of that name in the
 side's own models directory, so a copied prefix does not read the original.
+An ASAP, GT2N or TR-1um input that links out of its side's prefix is refused.
+TR-1um's includes are placed in the deck as text, so the files listed are the
+files simulated.
 
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
@@ -475,8 +478,18 @@ def ihp(pdk):
 # --- ASAP7, ASAP5, GT2N and TR-1um ----------------------------------------------
 
 
+def require_own(path, prefix, side, via=""):
+    """A model input of one side must resolve to a file under that side's own
+    prefix: a link out of it, such as into the other install, is refused."""
+    root, real = os.path.realpath(prefix), os.path.realpath(path)
+    if os.path.commonpath((root, real)) != root:
+        raise Invalid("%s: %s%s resolves to %s, which is not under this install's prefix %s"
+                      % (side, via, path, real, prefix))
+
+
 def commit_stamp(prefix, side, pdk):
     """The upstream commit and setup digest of a <pdk>/setup.sh stamp."""
+    require_own(os.path.join(prefix, pdk, ".bootstrap-stamp"), prefix, side)
     fields = stamp(prefix, side, pdk, 3, "the upstream commit and setup digest")
     if len(fields) != 3 or not re.fullmatch("[0-9a-f]{40}", fields[1]) or not re.fullmatch("[0-9a-f]{64}", fields[2]):
         raise Invalid("%s: %s does not record the upstream commit and setup digest (bootstrap.sh writes it when the "
@@ -546,15 +559,19 @@ def compiled_kit(pdk, title, devices, osdi_name, selector, corners, conditions):
                           % (side, osdi, pdk))
         if any(char in osdi for char in "'\r\n"):
             raise Invalid("%s: cannot quote OSDI path %s" % (side, osdi))
+        require_own(osdi, prefix, side)
         headers, cards = {}, []
         for corner in compared:
             if selector is None:
                 found = [os.path.join(models, "7nm_%s.pm" % corner.upper())]
                 headers[corner] = ".include %s" % include_path(found[0])
             else:
+                require_own(os.path.join(models, selector), prefix, side)
                 headers[corner], found = local_section(os.path.join(models, selector), corner, models, side, pdk)
             cards += found
         cards = list(dict.fromkeys(cards))
+        for card in cards:
+            require_own(card, prefix, side)
         require_leaf_cards(cards, side, pdk)
         files = ([os.path.join(models, selector)] if selector else []) + cards
         return dict(prefix=prefix, files=hashed([(os.path.basename(f), f) for f in files], side, pdk),
@@ -598,18 +615,28 @@ def gt2n():
     return compiled_kit("gt2n", "GT2N", devices, "bsimcmg111", "gt2n.lib", (), conditions)
 
 
-def included_models(entry, models, side):
-    """[(path under `models`, SHA-256)] of a model file and everything it
-    includes. A file outside `models`, such as an absolute path into another
-    install, is refused."""
+def included_models(entry, models, prefix, side):
+    """A model file with every .include replaced by the file's text, and
+    [(path under `models`, SHA-256)] of the files that text came from. The deck
+    holds the text, so ngspice reads exactly what is listed. A relative include
+    is looked up as ngspice 47 does: in the entry file's directory first, then
+    in the including file's. A file outside `models`, such as an absolute path
+    into another install, or linked from outside `prefix`, is refused."""
     root = os.path.realpath(models)
     files = {}
 
-    def visit(path, parents):
+    def resolve(name, parent):
+        name = os.path.expanduser(name)
+        found = [os.path.normpath(os.path.join(os.path.dirname(f), name)) for f in (entry, parent)]
+        return next((path for path in found if os.path.isfile(path)), found[-1])
+
+    def expand(path, parents):
+        via = "%s includes " % parents[-1][0] if parents else ""
+        require_own(path, prefix, side, via)
         real = os.path.realpath(path)
         if os.path.commonpath((root, real)) != root:
-            raise Invalid("%s: %s includes %s, which is not under %s" % (side, parents[-1], path, models))
-        if real in parents:
+            raise Invalid("%s: %s%s is not under %s" % (side, via, path, models))
+        if real in (r for _, r in parents):
             raise Invalid("%s: circular .include of %s" % (side, path))
         try:
             with open(path, "rb") as f:
@@ -617,13 +644,19 @@ def included_models(entry, models, side):
         except OSError as e:
             raise Invalid("%s: cannot read tr1um model file %s (%s)" % (side, path, e)) from None
         files[os.path.relpath(path, models)] = hashlib.sha256(data).hexdigest()
-        for command, args in spice_directives(os.fsdecode(data)):
+
+        def inline(m):
+            command, args = next(spice_directives(m[0]))
             if command not in ("include", "inc") or not args:
                 raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
-            visit(os.path.normpath(os.path.join(os.path.dirname(path), args[0])), parents + (real,))
+            return expand(resolve(args[0], path), parents + ((path, real),))
 
-    visit(entry, ())
-    return list(files.items())
+        # fsdecode keeps the bytes of an include operand; other non-UTF-8 bytes are comment text.
+        text = SPICE_DIRECTIVE.sub(inline, os.fsdecode(data))
+        return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+    text = expand(entry, ())
+    return text.strip(), list(files.items())
 
 
 def tr1um():
@@ -635,9 +668,10 @@ def tr1um():
         commit, digest = commit_stamp(prefix, side, "tr1um")
         models = os.path.join(prefix, "tr1um", "TR-1um", "libs.tech", "spice", "models")
         entry = os.path.join(models, "ip62_models")
-        return dict(prefix=prefix, files=included_models(entry, models, side), osdi=[], spiceinit=None,
+        text, files = included_models(entry, models, prefix, side)
+        return dict(prefix=prefix, files=files, osdi=[], spiceinit=None,
                     revision=["tr1um %s, setup %s, TR-1um/libs.tech/spice/models" % (commit, digest)],
-                    header=lambda dev, corner: ".include %s" % include_path(entry))
+                    header=lambda dev, corner: text)
 
     return dict(title="TR-1um", typical="typical", corners=(), devices=devices, library=library,
                 conditions=lambda devices: simple_conditions(devices, "typical"))
@@ -831,8 +865,33 @@ def report(kit, sides, sim, results, corners):
     return "\n".join(lines) + "\n"
 
 
+HELP = """\
+kits and sweep conditions (vg_lin and vg_sat; vg_sat is at |Vds| = VDD):
+  kit             FETs      temp  VDD        step   vg_lin |Vds|  corners (--corners adds the last two)
+  gf180mcu        2         25 C  3.3 V      5 mV   0.05 V        typical, ss, ff
+  sky130          2         27 C  1.8 V      5 mV   0.05 V        tt, ss, ff
+  ihp-sg13g2      4         27 C  1.2/3.3 V  2 mV   0.05/0.1 V    mos_tt, mos_ss, mos_ff
+  ihp-sg13cmos5l  4         27 C  1.2/3.3 V  2 mV   0.05/0.1 V    mos_tt, mos_ss, mos_ff
+  asap7           8         25 C  0.7 V      5 mV   0.05 V        tt, ss, ff
+  asap5           8         25 C  0.7 V      5 mV   0.05 V        tt, ss, ff
+  gt2n            20        25 C  0.7 V      5 mV   0.05 V        tt only (--corners refused)
+  tr1um           2         25 C  5 V        10 mV  0.05 V        typical only (--corners refused)
+
+prefixes:
+  Each side reads its own install, also when it is a copy of the other. The ASAP
+  and GT2N cards come from <prefix>/<kit>/ngspice/models (the selectors' absolute
+  paths are redirected there) and the compiled library from
+  <prefix>/tools/bsimcmg107 (ASAP) or bsimcmg111 (GT2N); TR-1um reads
+  <prefix>/tr1um/TR-1um/libs.tech/spice/models. For these four kits a selected
+  file that links out of its prefix is refused.
+
+exit status: 0 all sweeps identical, 1 a sweep changed, 2 no comparison made
+"""
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=HELP,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pdk", choices=tuple(KITS), default="gf180mcu", help="the PDK of both installs (default: gf180mcu)")
     ap.add_argument("--corners", action="store_true",
                     help="also compare the slow and fast corners (ss and ff; mos_ss and mos_ff for the IHP kits; "
