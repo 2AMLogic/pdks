@@ -28,6 +28,19 @@ RSH, L, W, CPL, RS, CL = 1.0, 20e-6, 1e-6, 1e-10, 1e3, 10e-15
 
 
 @unittest.skipUnless(NGSPICE, "ngspice not found: set NGSPICE or put it on PATH")
+class RenderTest(unittest.TestCase):
+    def test_values_are_not_rescanned_for_placeholders(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        template = os.path.join(tmp, "t.sp")
+        with open(template, "w") as f:
+            f.write("@HEADER@\n.temp @TEMP@\n")
+        with open(common.render(template, tmp, "d", HEADER="* @TEMP@ @OTHER@", TEMP=25)) as f:
+            self.assertEqual(f.read(), "* @TEMP@ @OTHER@\n.temp 25\n")
+        with self.assertRaisesRegex(SystemExit, "TEMP"):
+            common.render(template, tmp, "d", HEADER="")
+
+
 class WireLadderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.mkdtemp()

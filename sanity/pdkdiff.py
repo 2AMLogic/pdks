@@ -45,8 +45,8 @@ The installed asap5.lib and gt2n.lib name their cards by absolute path; each
 .include of the compared section is read from the card of that name in the
 side's own models directory, so a copied prefix does not read the original.
 An ASAP, GT2N or TR-1um input that links out of its side's prefix is refused.
-TR-1um's includes are placed in the deck as text, so the files listed are the
-files simulated.
+The TR-1um decks include ip62_models; the files listed are found in ngspice's
+include search order.
 
 Exit status, as diff's: 0 when every sweep is identical, 1 when one moved
 (the report is still complete and gives the size of the move), 2 when a
@@ -226,6 +226,20 @@ def spice_directives(text):
         yield command, args
 
 
+def resolve_include(filename, parent, source_dirs):
+    """The file ngspice 47 reads for an include operand. It searches the
+    directories of the files opened so far, in the order first opened
+    (`source_dirs`), then the including file's."""
+    filename = os.path.expanduser(filename)
+    if os.path.isabs(filename):
+        return filename
+    for root in source_dirs:
+        path = os.path.join(root, filename)
+        if os.path.exists(path):
+            return path
+    return os.path.join(os.path.dirname(parent), filename)
+
+
 def corner_model_hashes(libraries, corners, side, pdk, model_label):
     """Hash the inputs to each selected library section, including nested .lib calls."""
     files = {}
@@ -249,17 +263,6 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
             if name is not None:
                 files[name, read(path)[0]] = None
 
-    def resolve(filename, parent, source_dirs):
-        filename = os.path.expanduser(filename)
-        if os.path.isabs(filename):
-            return filename
-        directory = os.path.dirname(parent)
-        for root in source_dirs:
-            path = os.path.join(root, filename)
-            if os.path.exists(path):
-                return path
-        return os.path.join(directory, filename)
-
     def expand_includes(path, source_dirs, parents=()):
         normalized = os.path.normpath(path)
         if any(normalized == os.path.normpath(parent) for parent in parents):
@@ -274,7 +277,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
                 if command in ("include", "inc"):
                     if not args:
                         raise Invalid("%s: cannot parse .%s directive in %s" % (side, command, path))
-                    included = resolve(args[0], path, source_dirs)
+                    included = resolve_include(args[0], path, source_dirs)
                     yield from expand_includes(included, source_dirs, parents)
                 else:
                     yield command, args, parents
@@ -298,7 +301,7 @@ def corner_model_hashes(libraries, corners, side, pdk, model_label):
                     if len(args) < 2:
                         raise Invalid("%s: cannot resolve .lib directive inside %s section of %s" % (side, section, path))
                     filename, subsection = args[:2]
-                    visit(resolve(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
+                    visit(resolve_include(filename, path, source_dirs), subsection.lower(), source_dirs, loaded, selecting + (key,))
             elif command == "lib" and len(args) == 1 and args[0].lower() == section:
                 record(inputs)
                 active = True
@@ -616,21 +619,15 @@ def gt2n():
 
 
 def included_models(entry, models, prefix, side):
-    """A model file with every .include replaced by the file's text, and
-    [(path under `models`, SHA-256)] of the files that text came from. The deck
-    holds the text, so ngspice reads exactly what is listed. A relative include
-    is looked up as ngspice 47 does: in the entry file's directory first, then
-    in the including file's. A file outside `models`, such as an absolute path
-    into another install, or linked from outside `prefix`, is refused."""
+    """[(path under `models`, SHA-256)] of a model file and every file it
+    includes, in the order ngspice reads them (resolve_include). A file outside
+    `models`, such as an absolute path into another install, or linked from
+    outside `prefix`, is refused."""
     root = os.path.realpath(models)
     files = {}
+    source_dirs = {}
 
-    def resolve(name, parent):
-        name = os.path.expanduser(name)
-        found = [os.path.normpath(os.path.join(os.path.dirname(f), name)) for f in (entry, parent)]
-        return next((path for path in found if os.path.isfile(path)), found[-1])
-
-    def expand(path, parents):
+    def visit(path, parents):
         via = "%s includes " % parents[-1][0] if parents else ""
         require_own(path, prefix, side, via)
         real = os.path.realpath(path)
@@ -644,19 +641,15 @@ def included_models(entry, models, prefix, side):
         except OSError as e:
             raise Invalid("%s: cannot read tr1um model file %s (%s)" % (side, path, e)) from None
         files[os.path.relpath(path, models)] = hashlib.sha256(data).hexdigest()
-
-        def inline(m):
-            command, args = next(spice_directives(m[0]))
+        source_dirs[os.path.dirname(path)] = None
+        # fsdecode keeps the bytes of an include operand; other non-UTF-8 bytes are comment text.
+        for command, args in spice_directives(os.fsdecode(data)):
             if command not in ("include", "inc") or not args:
                 raise Invalid("%s: cannot follow .%s directive in %s" % (side, command, path))
-            return expand(resolve(args[0], path), parents + ((path, real),))
+            visit(resolve_include(args[0], path, source_dirs), parents + ((path, real),))
 
-        # fsdecode keeps the bytes of an include operand; other non-UTF-8 bytes are comment text.
-        text = SPICE_DIRECTIVE.sub(inline, os.fsdecode(data))
-        return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
-
-    text = expand(entry, ())
-    return text.strip(), list(files.items())
+    visit(entry, ())
+    return list(files.items())
 
 
 def tr1um():
@@ -668,10 +661,10 @@ def tr1um():
         commit, digest = commit_stamp(prefix, side, "tr1um")
         models = os.path.join(prefix, "tr1um", "TR-1um", "libs.tech", "spice", "models")
         entry = os.path.join(models, "ip62_models")
-        text, files = included_models(entry, models, prefix, side)
+        files = included_models(entry, models, prefix, side)
         return dict(prefix=prefix, files=files, osdi=[], spiceinit=None,
                     revision=["tr1um %s, setup %s, TR-1um/libs.tech/spice/models" % (commit, digest)],
-                    header=lambda dev, corner: text)
+                    header=lambda dev, corner: ".include %s" % include_path(entry))
 
     return dict(title="TR-1um", typical="typical", corners=(), devices=devices, library=library,
                 conditions=lambda devices: simple_conditions(devices, "typical"))
