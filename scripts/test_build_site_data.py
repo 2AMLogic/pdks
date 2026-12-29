@@ -9,14 +9,16 @@ not to write.
 
     python3 -m unittest scripts.test_build_site_data
 
-No ngspice installation or CI download is needed. The data tests change a
-temporary copy of the committed site and the hash tests use stand-in assets.
+The default tests run offline using a temporary site copy and stand-in assets.
+Set SITE_AUDIT_PDK=gf180mcu to also check its per-PDK citation against the
+original CI artifact using an authenticated gh CLI.
 """
 
 import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,6 +61,34 @@ class SiteDataTest(unittest.TestCase):
     def test_ledger_cannot_lose_a_check(self):
         row = self.data["audit"]["checks"].pop()
         self.check_rejected(self.data["pdks"][row[0]]["id"])
+
+    @unittest.skipUnless(os.environ.get("SITE_AUDIT_PDK"), "opt-in CI artifact comparison")
+    def test_cited_audit_matches_ci_artifact(self):
+        pid = os.environ["SITE_AUDIT_PDK"]
+        index, pdk = next((i, p) for i, p in enumerate(self.data["pdks"]) if p["id"] == pid)
+        stamp = self.data["meta"][f"{pid}_audit"]
+        run = str(stamp["ci_run_id"])
+        repo = build_site_data.REPO_ROOT
+        sha = subprocess.check_output(
+            ["gh", "run", "view", run, "--json", "headSha", "--jq", ".headSha"], cwd=repo, text=True
+        ).strip()
+        self.assertEqual(stamp["commit"], sha)
+        name = stamp["source"].removeprefix("CI ")
+        artifacts = self.root / "ci"
+        subprocess.run(["gh", "run", "download", run, "--name", name, "--dir", artifacts / pid],
+                       cwd=repo, check=True)
+        with mock.patch.object(build_site_data, "PDK_META", [pdk]):
+            counts, _, deviations, rows, _ = build_site_data.load_ci_audit(artifacts)
+
+        audit = self.data["audit"]
+        ledger = [r for r in audit["checks"] if r[0] == index]
+        self.assertEqual(len(ledger), len(rows))
+        # The single-PDK import numbers this PDK zero. Compare the data columns.
+        for published, expected in zip(ledger, rows):
+            with self.subTest(check=expected[1]):
+                self.assertEqual(published[1:], expected[1:])
+        self.assertEqual([d for d in audit["deviations"] if d["pdk"] == pid], deviations)
+        self.assertEqual(pdk["checks"], counts[pid])
 
     def test_tr1um_deviation_uses_milliamps_in_both_site_tables(self):
         name = "PMOS Id-Vd |Vgs|=3 |Vds|=7"
