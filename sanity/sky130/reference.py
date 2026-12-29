@@ -450,6 +450,11 @@ MISMATCH_AREAS = {   # (W, L um, mult, seed) per device; seeds differ so the
 # constant across bins (seen: 4/2 um gives AVT(Vt) 6.6 against 4.7 mV um at
 # 1/0.5).
 MISMATCH_N = 100        # pairs per area; 2N single devices
+# The checks draw the pairs and the single devices in two decks
+# (mismatch_pairs.sp.in, mismatch_devices.sp.in); this is added to a row's seed
+# for the second, so the two do not repeat each other's draws. The pairs of all
+# devices share a deck per run and are seeded by the first device's rows.
+MISMATCH_SEED_DEVICES = 1000
 # Deck bias and sweep (ngspice/sky130/mismatch.sp.in), in device terms
 # (positive = on for either polarity), signed by the deck's POL as
 # sanity/decks/mos_iv.sp does: gate sweep 0 .. the device's MISMATCH_VDD in

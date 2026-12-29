@@ -1,0 +1,57 @@
+* SKY130 @CLASS@ mismatch, batched single devices: the single-device half of
+* ngspice/sky130/mismatch.sp.in as sanity/sky130/checks.py runs it, with all
+* @N@ devices in one circuit (mismatch_pairs.sp.in says why that is a valid
+* sample, why the pairs are a separate deck and what the run list is). Each
+* device has its own drain source; the gate sweep is shared. RESULT names are
+* <name>_run<k>.
+.lib "@PDK_DIR@/libs.tech/ngspice/sky130.lib.spice" @CORNER@
+.temp 27
+.options reltol=1e-6 vntol=1e-9 abstol=1e-13
+.param wdev=@W@ ldev=@L@ mdev=1
+.param pol=@POL@
+.param vdsn='pol*@VDS@'
+vg gs 0 0
+@INSTANCES@
+.control
+set mults = ( @MULTS@ )
+set seeds = ( @SEEDS@ )
+foreach r @RUNS@
+  alterparam mdev=$mults[$r]
+  setseed $seeds[$r]
+  reset
+  dc vg 0 @VSTOP@ @VSTEP@
+  let n2=@N@
+  let area=@W@*@L@*$mults[$r]
+  let pol=@POL@
+  let ts1=0
+  let ts2=0
+  let gs1=0
+  let gs2=0
+  foreach k @INDICES@
+    let id=-pol*i(vd$k)
+    let gm=pol*deriv(id)
+    let gp=vecmax(gm)
+    let sel=(gm >= gp)
+    let vt=pol*mean(sel*v(gs))/mean(sel)-mean(sel*id)/mean(sel)/gp-@VDS@/2
+    let bt=gp/@VDS@
+    let ts1=ts1+vt
+    let ts2=ts2+vt*vt
+    let gs1=gs1+bt
+    let gs2=gs2+bt*bt
+  end
+  let mean_t=ts1/n2
+  let sig_t=sqrt(abs(ts2-ts1*ts1/n2)/(n2-1))
+  let mean_b=gs1/n2
+  let sig_b=sqrt(abs(gs2-gs1*gs1/n2)/(n2-1))/mean_b
+  let avt_t=1e3*sig_t*sqrt(area)
+  let abeta=1e2*sig_b*sqrt(area)
+  echo RESULT n_devices_run$r $&n2
+  echo RESULT mean_vt_V_run$r $&mean_t
+  echo RESULT sigma_vt_V_run$r $&sig_t
+  echo RESULT sigma_beta_rel_run$r $&sig_b
+  echo RESULT avt_mVum_run$r $&avt_t
+  echo RESULT abeta_pcum_run$r $&abeta
+  destroy all
+end
+.endc
+.end

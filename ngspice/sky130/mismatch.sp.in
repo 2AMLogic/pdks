@@ -21,7 +21,12 @@
 * gives the spread of a larger device while the nominal device, its model bin
 * and its bias stay the same (a real parallel connection would be m= on the X
 * line, which does not shrink the spread in this model).
-* Each sample takes about a second (the library is re-read every time).
+* `reset` re-expands the circuit already in memory; the library file is read
+* once per ngspice process. The sanity checks draw their samples in batched
+* decks, many instances per `reset` (sanity/sky130/mismatch_*.sp.in).
+* Keep W and L as parameters here: 1/0.5 um is a corner of four model bins, and
+* a literal w=1 l=0.5 on the X lines selects another bin than w={wdev}
+* l={ldev}, with other mismatch slopes.
 *
 * Bias and sweep voltages are given in device terms (positive = on for either
 * polarity) and multiplied by POL = @POL@ (-1 for a pFET), the same
