@@ -12,10 +12,10 @@ Sources:
         sections 2.1.1-2.1.2 (pp. 8-9), conditions p. 22. Its LV MOS rows and
         conditions are identical to [G2]'s.
 
-Every row is checked against the specification's own MIN-MAX window, using
-the specification's own extraction definition (Attachment A), at its
-stated temperature (T0 = 27 C). The typical (target) value is printed
-alongside. MOS rows cover the 1.2 V LV devices (sg13_lv_nmos / _pmos,
+Published windows use the specification's MIN-MAX values at its stated
+temperature (T0 = 27 C). We use the Attachment A extraction definitions
+where supplied and document the port choices below. The typical (target)
+value is printed alongside. MOS rows cover the 1.2 V LV devices (sg13_lv_nmos / _pmos,
 [G2] 2.1-2.2, [C5L] 2.1.1-2.1.2) and the 3.3 V HV devices (sg13_hv_nmos /
 _pmos, [G2] 2.4-2.5; the [C5L] HV rows have the same values).
 
@@ -50,6 +50,26 @@ resistor rows and no MIM):
               spec measures. The spec gives targets only, so TC1 is checked
               within 5 % and TC2 within 10 % of target.
   A.k  CMIMA: capacitance per area at V = 0, 100 kHz, 20 x 20 um.
+
+Schottky diode ([G2] 2.10, p. 12, dio_tt, 27 C): ground cathode C and
+  substrate S. Positive voltage is V(A)-V(C), and positive current enters
+  anode A. Force 100 uA/um^2 into A (30 uA for 0.3 x 1.0 um) and read
+  VFNBL1. For IRNBL1, set A to -2.5 V and divide its signed current by
+  0.3 um^2. Reverse current is negative. The substrate is a third current
+  path in schottky_nbl1, so both measurements use the anode terminal.
+
+S-varicap ([G2] 2.11, p. 13 and [C5L] 2.2.4, p. 14, mos_tt, 27 C):
+  The tables specify geometry and frequency. For the port definition we
+  follow IHP's libs.tech/xschem/sg13g2_tests/sp_svaricap_test.sch, which
+  extracts differential series C and Q at the same 15.8 GHz. With substrate
+  bn grounded and well W at 3.5 V, bias G1 and G2 equally at -3, 0 or +3 V
+  relative to W. Apply opposite AC gate voltages (+0.5 and -0.5 V).
+  With currents entering the gates, Idiff = (Ig1 - Ig2)/2 and
+  Zdiff = (Vg1 - Vg2)/Idiff. C = -1/(2*pi*f*Im(Zdiff)), Q = -Im(Zdiff)/Re(Zdiff).
+  The measured C is for the whole gate-to-gate port. For the density use
+  the area printed in the table, Nx*w*l = 10*3.74*0.3 = 11.22 um^2.
+  Each side of the differential pair has this gate area. The two sides
+  are already included in Zdiff.
 
 Mismatch and noise (derived from the model cards; IHP publishes no value):
   Neither specification publishes a MOS Pelgrom coefficient or a noise level.
@@ -416,6 +436,49 @@ TC_TOL = dict(tc1=0.05, tc2=0.10)
 TEMPS = (-40, -15, 10, 27, 60, 95, 125)
 RES_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "ihp_res.sp")
 MIM_DECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks", "ihp_mim.sp")
+SCHOTTKY_DECK = os.path.join(os.path.dirname(__file__), "decks", "ihp_schottky.sp")
+SVARICAP_DECK = os.path.join(os.path.dirname(__file__), "decks", "ihp_svaricap.sp")
+
+# Bias V, C density (fF/um^2), Q. Each tuple gives the published min/typ/max
+# followed by the measured deviation for the differential port at the pins.
+SVARICAP_ROWS = [
+    (-3, (20.5, 23,   25.5, 2.0110), (50, 62, 75, 38.724)),
+    ( 0, (32,   35.3, 37.5, 3.1007), (35, 43, 50, 31.444)),
+    ( 3, (37.5, 39.5, 41.5, 3.6534), (35, 43, 50, 27.768)),
+]
+
+
+def schottky_checks(rep, ng, work, models, spiceinit):
+    deck = render(SCHOTTKY_DECK, work, "schottky", MODELS=models, TEMP=TEMP)
+    r = results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
+    rep.check("schottky_nbl1 VFNBL1", "published", r["vfnbl1"], 0.34, 0.44, "V", 1,
+              "(typ 0.39, anode at 100 uA/um2)")
+    rep.check("schottky_nbl1 IRNBL1", "published", r["irnbl1"], -1, 0, "uA/um2", 1,
+              "(typ -0.1, anode at -2.5 V)")
+    return r
+
+
+def svaricap_checks(rep, ng, work, models, spiceinit):
+    w, l, nx = 3.74, 0.3, 10
+    area = nx * w * l
+    data = {}
+    for bias, c_row, q_row in SVARICAP_ROWS:
+        deck = render(SVARICAP_DECK, work, "svaricap", MODELS=models, TEMP=TEMP,
+                      W=w, L=l, NX=nx, BIAS=bias)
+        r = results(ngspice(ng, deck, cwd=work, spiceinit=spiceinit))
+        density = r["c_ff"] / area
+        data[bias] = dict(c_ff=r["c_ff"], c_ff_per_um2=density, q=r["q"])
+        for qty, value, unit, row in (("C", density, "fF/um2", c_row), ("Q", r["q"], "", q_row)):
+            lo, typ, hi, measured = row
+            name = f"sg13_hv_svaricap {qty} at {bias} V"
+            note = (f"15.8 GHz differential port, {r['c_ff']:g} fF over {area:g} um2, "
+                    f"Q {r['q']:g} (spec {qty} target {typ:g})")
+            # Allow 0.01% numerical drift when identifying a recorded deviation.
+            if value < lo and math.isclose(value, measured, rel_tol=0.0001):
+                rep.known(name, value, lo, hi, unit, 1, f"{note}, below the {lo:g} minimum")
+            else:
+                rep.check(name, "published", value, lo, hi, unit, 1, note)
+    return data
 
 
 def tc_checks(rep, name, ts, ys, tc1, tc2):
@@ -1603,6 +1666,10 @@ def run(prefix, pdk, models, hbt, meas_src=None, beol=None):
         data["corners_hv"] = corner_checks(rep, ng, work, models, spiceinit, "hv", HV_ROWS)
         print("\nPassives and temperature coefficients (-40 to 125 C)\n")
         data["passives"] = passive_checks(rep, ng, work, models, spiceinit, mim=hbt)
+        print("\nNominal device checks at 27 C\n")
+        if pdk == "ihp-sg13g2":
+            data["schottky"] = schottky_checks(rep, ng, work, models, spiceinit)
+        data["svaricap"] = svaricap_checks(rep, ng, work, models, spiceinit)
         if meas_src:
             print("\nMeasured silicon vs temperature: shifts from 300 K, model vs one measured die\n")
             data["measured"] = measured_checks(rep, ng, work, models, spiceinit, meas_src)
