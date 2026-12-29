@@ -435,11 +435,6 @@ HBT_TYPES = {
         ("NPN13G2V_FMAX", "fmax", 280e9, 330e9, None),
     ]),
 }
-HBT_KNOWN = {
-    "NPN13G2V_FMAX": "model peak fmax is under the spec minimum (267.5 vs 280 GHz at VBE = 0.825 V, "
-                     "VCE = 1.2 V, the same at v0.3.0 and v.0.4.0); fT of the same sweep is inside "
-                     "(105 vs at least 90 GHz)",
-}
 
 # Corners. The specification gives MIN-MAX windows, not corner values; the
 # models' mos_ss / mos_ff corners are built on those limits: ss at the high
@@ -734,13 +729,15 @@ def corner_checks(rep, ng, work, models, spiceinit, cls, rows):
 
 
 def hbt_peak(dev, sweep, values):
-    """The largest of `values`, sampled at the VBE of `sweep`. It is a peak
-    only inside the sweep: at either end the run stops."""
-    i = max(range(len(values)), key=values.__getitem__)
-    if len(values) != len(sweep) or i in (0, len(sweep) - 1):
-        raise SystemExit("%s: no peak inside the VBE sweep %g..%g V (%d of %d points, maximum at index %d)"
-                         % (dev, sweep[0], sweep[-1], len(values), len(sweep), i))
-    return values[i]
+    """Return the peak gain of a complete VBE sweep with lower gain at both endpoints."""
+    if len(values) != len(sweep) or len(values) < 3:
+        raise SystemExit(f"{dev}: cannot establish a peak from {len(values)} of {len(sweep)} VBE points")
+    if not all(math.isfinite(value) for value in values):
+        raise SystemExit(f"{dev}: non-finite gain in the VBE sweep")
+    peak = max(values)
+    if peak in (values[0], values[-1]):
+        raise SystemExit(f"{dev}: maximum gain at an endpoint of the VBE sweep {sweep[0]:g}..{sweep[-1]:g} V")
+    return peak
 
 
 def hbt_checks(rep, ng, work, models, spiceinit):
@@ -751,18 +748,26 @@ def hbt_checks(rep, ng, work, models, spiceinit):
                       SWEEP=" ".join("%g" % v for v in t["sweep"]))
         log = ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
         r = results(log)
-        ac = [(float(m.group(1)), float(m.group(2)))
-              for m in re.finditer(r"^RESULT_AC \S+ (\S+) (\S+)", log, re.M)]
+        ac = [(float(vbe), float(h21), float(u))
+              for vbe, h21, u in re.findall(r"^RESULT_AC (\S+) (\S+) (\S+)", log, re.M)]
+        biases = [vbe for vbe, _, _ in ac]
+        if biases != t["sweep"]:
+            raise SystemExit(f"{dev}: expected VBE sweep {t['sweep']}, received {biases}")
         vals = dict(beta=abs(r["ic07"] / r["ib07"]), ic07=abs(r["ic07"]),
-                    ft=hbt_peak(dev, t["sweep"], [h21 for h21, _ in ac]) * 40e9,
-                    fmax=math.sqrt(hbt_peak(dev, t["sweep"], [u for _, u in ac])) * 40e9)
+                    ft=hbt_peak(f"{dev} fT", biases, [h21 for _, h21, _ in ac]) * 40e9,
+                    fmax=math.sqrt(hbt_peak(f"{dev} fmax", biases, [u for _, _, u in ac])) * 40e9)
         for name, qty, lo, typ, hi in t["rows"]:
             u, s = units[qty]
             hi = float("inf") if hi is None else hi
-            if name in HBT_KNOWN:
-                rep.known(name, vals[qty], lo, hi, u, s, HBT_KNOWN[name])
+            value = vals[qty]
+            # The pinned fmax is recorded to the nearest 0.1 GHz.
+            if name == "NPN13G2V_FMAX" and value < lo and abs(value - 267.5e9) <= 0.05e9:
+                rep.known(name, value, lo, hi, u, s,
+                          "model peak fmax is under the spec minimum (267.5 vs 280 GHz at VBE = 0.825 V, "
+                          "VCE = 1.2 V, the same at v0.3.0 and v.0.4.0); fT of the same sweep is inside "
+                          "(105 vs at least 90 GHz)")
             else:
-                rep.check(name, "published", vals[qty], lo, hi, u, s, "(typ %g %s)" % (typ * s, u))
+                rep.check(name, "published", value, lo, hi, u, s, "(typ %g %s)" % (typ * s, u))
         slope = (abs(r["ic_va_hi"]) - abs(r["ic_va_lo"])) / 0.4
         vals["va"] = abs(r["ic_va"]) / slope - 0.9
         rep.info("%s_VA" % dev.upper(), vals["va"], "V", 1,
