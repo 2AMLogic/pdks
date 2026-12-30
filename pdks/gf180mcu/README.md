@@ -12,6 +12,25 @@ The full open_pdks build of gf180mcu is a 334 MB tarball, most of it
 standard cells and layout; ngspice device simulation needs only these
 four files.
 
+## 5 V, SAB, native-off and 3 kΩ/sq rows
+
+Checked by the same suite at 25 °C. Each source file's SHA-256, and the
+extraction definitions, are in `sanity/gf180mcu/reference.py`.
+
+| Check | Sections | Source (`docs/analog/`, same commit as below) |
+|---|---|---|
+| `nfet_05v0` / `pfet_05v0` Idsat, Vth0, Ioff | `ss`, `typical`, `ff` | `3_Medium_Voltage_Devices5v.csv`, `22_mos_6p0_1.csv` |
+| `*_dss` at 3.3, 5 and 6 V: Idsat, Vth0, Idlin | `ss`, `typical`, `ff` | `20_MOS_3p3_SAB.csv`, `22_mos_6p0_2.csv`, `21_mos_6p0_2.csv`, `7_SAB1.csv` to `7_SAB6.csv` |
+| `nfet_06v0_nvt` gated-off Ioff | `ss`, `typical`, `ff` | `4_Native_Vt_transistor.csv` |
+| `ppolyf_u_3k` Rsheet | `res_ff`, `res_typical`, `res_ss` | `6_Passive_Elements3.csv` |
+
+`ppolyf_u_3k` Rsheet is the film's: the voltage across the subcircuit's body
+resistor over the signed current, times its effective W/L.
+
+Assumed, as GF states neither: Idlin at |Vds| = 0.1 V, and the native
+device's Vt0 is the one extracted from the same model and section. Departures
+are in `reference.py` (`MOS_KNOWN`), each with the window it covers.
+
 ## 10 V LDMOS and Schottky diode
 
 `sanity/gf180mcu/checks.py` checks both 10 V asymmetric LDMOS

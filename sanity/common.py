@@ -312,15 +312,20 @@ def mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
 
 def mos_sweeps(ng, work, name, header, instance, pol, vdd, vlin, vaux, voff,
                temp, vstep=0.005, vgstart=0.0, imeas="i(vd)", pre="", spiceinit=None,
-               last=MOS_SWEEPS[-1]):
+               last=MOS_SWEEPS[-1], signed=False):
     """Run decks/mos_iv.sp for one device through its sweep `last` (all five
     by default) and without vg_aux when vaux is None. Voltages are given in
     device terms (positive = on for either polarity); pol = -1 for a pFET.
-    Returns {sweep: (V list in device terms, |I| list)} for the sweeps run."""
+    Returns {sweep: (V list in device terms, |I| list)} for the sweeps run.
+    With signed=True the current keeps its direction instead: it is -pol * the
+    default imeas i(vd), positive for a conducting device of either polarity."""
     deck, out, run = mos_deck(work, name, header, instance, pol, vdd, vlin, vaux, voff,
                               temp, vstep, vgstart, imeas, pre, last)
     ngspice(ng, deck, cwd=work, spiceinit=spiceinit)
-    return {s: read_xy("%s.%s" % (out, s), pol) for s in run}
+    if not signed:
+        return {s: read_xy("%s.%s" % (out, s), pol) for s in run}
+    sweeps = {s: read_xy("%s.%s" % (out, s), pol, signed_y=True) for s in run}
+    return {s: (v, [-pol * y for y in i]) for s, (v, i) in sweeps.items()}
 
 
 def noise_deck(ng, work, models, name, bias, deck):

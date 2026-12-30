@@ -90,6 +90,136 @@ TOL = dict(
 )
 
 # ---------------------------------------------------------------------------
+# 5 V MOSFETs, SAB (salicide block, *_dss) MOSFETs, native nFET gated-off
+# leakage and 3 kohm/sq poly (issue #252).
+#
+# Same repository and commit as [MRG] / [EPS] above. Each file read, with its
+# SHA-256, under docs/analog/; spice/... is spice/elec_specs/tables_clear/,
+# LV/... is model_parameters/LV/tables_clear/.
+#
+# [EPS5]  spice/.../3_Medium_Voltage_Devices5v.csv  (section 3.0)
+#         778515e2603aeafffa5d350d7167fbf4223551aac5af531572c493d1f52aaf65
+#         5 V Vt0, Idsat (MIN / TYP / MAX), Ioff at |Vds| = 5.5 V, 25 C.
+# [MRG5]  LV/22_mos_6p0_1.csv
+#         1c562ac0866d4c6e8b1a9feca78b60841b3d4d4f3729d4657fa1a6afb6cd85bc
+#         5 V slow / typical / fast EP targets.
+# [SAB33] LV/20_MOS_3p3_SAB.csv
+#         513819f509328b86974dfae968939cd5ef6f04532194998376b27d68226d55b9
+# [SAB5]  LV/22_mos_6p0_2.csv
+#         709cc2ed457467c5b9e2dd5664a04ef1a33fefc512ae6f797314745a79d5cdda
+# [SAB6]  LV/21_mos_6p0_2.csv
+#         e5ee8cfe8f35c2b193041d014b9ad7db6305695fe3d7c501182cbf3f841d7123
+#         3.3 V, 5 V and 6 V *_dss slow / typical / fast Idsat, Vth0, Idlin.
+#         The same values appear as MIN / TYP / MAX in spice/.../7_SAB1..6.csv
+#         (sections 7.1 3.3 V, 7.2 5 V, 7.3 6 V; N then P), which also give
+#         W/L and the SAB lengths (DOP drain side, SOP source side):
+#         7_SAB1 dd0a6df60dcc9275fc1f5e5270e850f41be50b49eb81cee983fa7ff81b86d2cb
+#         7_SAB2 a4141c18645bf0a352265cb36bb7f25ea9e1da1c48ecab2d67ea75e1c71c84ec
+#         7_SAB3 d84f088df2469b56ed147847bc71cbb0967dca08b941f2694d9db0dda9c2541c
+#         7_SAB4 810ee067118ce8ff278ec268cb45db72e453849866d298c24fb691ab00a01b58
+#         7_SAB5 f53021f0c0632dfc30187e560d284c7501824598c5dbdec9428d5ef41c527cc0
+#         7_SAB6 744dfb8cefe1b80c04736ddf7bf2e2bbe53085c835ead483bc5d4975ad6a1025
+# [EPSN]  spice/.../4_Native_Vt_transistor.csv  (section 4.0)
+#         39b2e0357f8e6ea9d2cc548455a80d04b6da7e0052b885dd4fd6686042a8801a
+#         Ioff at |Vds| = 6.6 V, Vgs = Vt0 - 0.5 V, 25 C: typ 1, max 50 uA/um,
+#         no minimum. The unit is uA/um as printed. The model gives about
+#         1.3e-6 uA/um (1.3 pA/um) typical: that matches the printed "1" only
+#         if the unit were meant as pA/um. Not assumed: the bound is applied as
+#         printed, so it is a very loose one.
+# [EPSR3] spice/.../6_Passive_Elements3.csv
+#         cf126655817402457026da93917ce236e5527663012bda5ba65a3c2f3b0ce1dc
+#         ppolyf_u_3k Rsheet 2250 / 3000 / 3750 ohm/sq at W = 10 um; TCR1 and
+#         VCR1 are "--" (gaps).
+# [LV25]  model_parameters/LV/LV_2_5.rst
+#         4c6580655db93edcbda59bec3285b14960d82a1ef8d380119361b79bf89e824b
+#         which table is 5 V, the SAB lengths, Vth0 by max gm at Vd = 0.05 V.
+#
+# Extraction definitions and assumptions (25 C, source and bulk at 0 V, pFET
+# magnitudes; currents divided by W = 10 um):
+#   Idsat  |Id| at |Vds| = |Vgs| = VDD.
+#   Vth0   max gm at |Vds| = 0.05 V, as for the rows above.
+#   Idlin  |Id| at |Vgs| = VDD, |Vds| = 0.1 V. ASSUMED: none of the files above
+#          states a bias; 0.1 V is the |Vds| GF states for its LDMOS Idlin
+#          ([HVEPS] below).
+#   Ioff   5 V: |Id| at Vgs = 0, |Vds| = 5.5 V.
+#   native gated-off Ioff: |Id| at |Vds| = 6.6 V, Vgs = Vt0 - 0.5 V. ASSUMED:
+#          Vt0 is the value extracted from the same model and corner (max gm,
+#          |Vds| = 0.1 V), as a measurement would use the die's own threshold,
+#          not the printed target; [EPSN] does not say which.
+#   3k Rsheet: film sheet resistance of a W = 10 um, L = 200 um resistor at
+#          0.1 V: the voltage across the subcircuit's body resistor rb (nodes
+#          11 to 21, so without the two end resistors) over the signed current,
+#          times the effective (W - 2 r_dw) / (L - 2 r_dl) of the subcircuit
+#          (unlike PASSIVES, which divides the terminal resistance by drawn
+#          L / W). The library's res_ss / res_typical / res_ff sections (not
+#          the MOS ss / typical / ff) are checked. [EPSR3] is a process window,
+#          not a set of corner targets, so every section must lie in MIN..MAX
+#          (published); TYP is shown beside it. The order res_ff < res_typical
+#          < res_ss is a derived check.
+# Tolerances: Idsat and Vth0 as TOL. Idlin is printed to two figures, so it is
+# given the larger of TOL["idsat"] and half a unit of the last printed figure
+# (0.5 uA/um). Limits (bounds, windows) are applied as printed.
+#
+# nfet_05v0 / pfet_05v0 are subcircuits over the nfet_06v0 / pfet_06v0 cards.
+# The 3.3 V and 5 V *_dss rows use the subcircuits' default l, d_sab and s_sab
+# (given explicitly anyway); the 6 V rows are longer. There is no 05v0_dss
+# subcircuit.
+SECTIONS_MOS = ("ss", "typical", "ff")
+IDLIN_VDS = 0.1
+IDLIN_ABS_TOL = 0.5  # uA/um
+
+# [EPS5] / [MRG5]: device -> W, L (um), corner -> (Idsat uA/um, Vth0 V), magnitudes
+MOS_5V_VDD, MOS_5V_VOFF, MOS_5V_IOFF_MAX = 5.0, 5.5, 10.0  # V, V, pA/um
+MOS_5V = {
+    "nfet_05v0": dict(w=10, l=0.6, targets={"ss": (400, 0.82), "typical": (500, 0.70), "ff": (600, 0.58)}),
+    "pfet_05v0": dict(w=10, l=0.5, targets={"ss": (200, 0.96), "typical": (240, 0.83), "ff": (280, 0.70)}),
+}
+
+
+def _sab(dev, vdd, l, d_sab, s_sab, ss, typical, ff):
+    return dict(dev=dev, vdd=vdd, w=10, l=l, d_sab=d_sab, s_sab=s_sab,
+                targets={"ss": ss, "typical": typical, "ff": ff})
+
+
+# [SAB33] / [SAB5] / [SAB6]: corner -> (Idsat uA/um, Vth0 V, Idlin uA/um), magnitudes
+SAB = (
+    _sab("nfet_03v3_dss", 3.3, 0.28, 1.78, 0.48, (426, 0.73, 52), (505, 0.63, 57), (586, 0.53, 63)),
+    _sab("pfet_03v3_dss", 3.3, 0.28, 1.78, 0.48, (206, 0.84, 18), (245, 0.72, 20), (286, 0.60, 23)),
+    _sab("nfet_06v0_dss", 5.0, 0.60, 3.78, 0.28, (398, 0.84, 39), (498, 0.72, 46), (598, 0.58, 53)),
+    _sab("pfet_06v0_dss", 5.0, 0.50, 2.78, 0.28, (187, 0.97, 12), (233, 0.84, 14), (280, 0.71, 17)),
+    _sab("nfet_06v0_dss", 6.0, 0.70, 3.78, 0.28, (477, 0.85, 38), (568, 0.73, 44), (657, 0.60, 49)),
+    _sab("pfet_06v0_dss", 6.0, 0.55, 2.78, 0.28, (238, 0.98, 12), (288, 0.85, 15), (338, 0.72, 17)),
+)
+
+# [EPSN]: nfet_06v0_nvt 10/1.8 (DEVICES); offset below Vt0 (V), |Vds| (V), uA/um
+NVT_OFF = dict(below_vt0=0.5, vds=6.6, typ=1.0, max=50.0, vgstart=-1.0)
+
+# [EPSR3]
+# w, l drawn (um); dw, dl (m) are the pinned subcircuit's r_dw and r_dl
+RES_3K = dict(model="ppolyf_u_3k", w=10, l=200, dw=0.02256e-6, dl=-0.0932e-6, window=(2250, 3000, 3750))
+# library section, in the order of rising resistance
+RES_SECTIONS = ("res_ff", "res_typical", "res_ss")
+
+# Report row name -> (window, reason), as HV_KNOWN below, for the rows of this
+# section.
+_N5_VT = ("nfet_05v0 and nfet_06v0_dss (5 V) are the same nfet_06v0 card at 10/0.6 and give 0.716 / 0.714 V "
+          "typical; [MRG5] prints 0.70 V here and [SAB5] 0.72 V, and the model sits between, high of [MRG5]")
+_P5_VT = ("pfet_05v0 and pfet_06v0_dss (5 V) are the same pfet_06v0 card at 10/0.5 and give 0.846 / 0.844 V "
+          "typical; [MRG5] prints 0.83 V here and [SAB5] 0.84 V, and the model follows the latter")
+_P5_ID = ("the model gives %s uA/um against %s in [MRG5] / [EPS5]; its values agree with the 5 V SAB table "
+          "[SAB5] for the same card and size (187 / 233 / 280), not with the non-SAB one")
+# Windows are the observed values: +-5 mV for Vth0, +-1 % for Idsat, +-0.5 % for Rsheet.
+MOS_KNOWN = {
+    "nfet_05v0 ss Vth0": ((0.837, 0.847), _N5_VT),
+    "nfet_05v0 typical Vth0": ((0.711, 0.721), _N5_VT),
+    "pfet_05v0 ss Vth0": ((0.971, 0.981), _P5_VT),
+    "pfet_05v0 typical Vth0": ((0.841, 0.851), _P5_VT),
+    "pfet_05v0 ff Vth0": ((0.710, 0.720), _P5_VT),
+    "pfet_05v0 ss Idsat": ((187.1, 190.9), _P5_ID % (189, 200)),
+    "pfet_05v0 typical Idsat": ((232.5, 237.1), _P5_ID % (235, 240)),
+}
+
+# ---------------------------------------------------------------------------
 # 10 V asymmetric LDMOS and Schottky diode (issue #242).
 #
 # Same repository and commit as [MRG] / [EPS] above. SHA-256 of each file
@@ -582,6 +712,7 @@ NOISE_SCAN_MODELS = 198
 NOISE_ABSENT_MODELS = 2
 
 GAPS = [
+    "ppolyf_u_3k TCR1 and VCR1: [EPS] 6_Passive_Elements3.csv prints '--'; neither is checked",
     "noise level (flicker and thermal): GF publishes only the measurement conditions, no numbers; the model's level is printed as information only",
     "published Pelgrom coefficients exist only as plotted fit lines (digitised above for 3.3 V nfet_03v3 and pfet_03v3); 5 V and 6 V have no published/digitised line (derived checks only)",
     "four unsalicided resistors expose caller-supplied mis_r=0 without a random draw (default zero spread checked)",
