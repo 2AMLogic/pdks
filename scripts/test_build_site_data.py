@@ -213,6 +213,32 @@ class CacheBustHashesTest(unittest.TestCase):
         self.assertEqual(changed, [("styles.css", STALE["css"], CURRENT["css"])])
         self.assertTrue(self.read_index().startswith(decoy))
 
+    def check_rejected_then_repaired(self, html, old):
+        self.write("site/index.html", html)
+        with self.assertRaisesRegex(SystemExit, rf"styles\.css\?v={CURRENT['css']}"):
+            build_site_data.check_cache_bust_hashes(self.root)
+        self.assertEqual(self.read_index(), html)
+        self.assertEqual(build_site_data.stamp_cache_bust_hashes(self.root),
+                         [("styles.css", old, CURRENT["css"])])
+        build_site_data.check_cache_bust_hashes(self.root)
+        self.assertEqual(build_site_data.stamp_cache_bust_hashes(self.root), [])
+
+    def test_gate_rejects_a_digest_followed_by_extra_characters(self):
+        long = CURRENT["css"] + "0"
+        self.check_rejected_then_repaired(HTML.format(**{**CURRENT, "css": long}), long)
+
+    def test_gate_rejects_a_stale_duplicate_beside_a_current_reference(self):
+        duplicate = f'<link rel="preload" href="styles.css?v={STALE["css"]}"/>\n'
+        self.check_rejected_then_repaired(HTML.format(**CURRENT) + duplicate, STALE["css"])
+
+    def test_gate_ignores_a_longer_name_carrying_the_digest(self):
+        html = HTML.format(**CURRENT).replace('href="styles.css', 'href="mystyles.css')
+        self.write("site/index.html", html)
+        with self.assertRaisesRegex(SystemExit, rf"styles\.css\?v={CURRENT['css']}"):
+            build_site_data.check_cache_bust_hashes(self.root)
+        self.assertEqual(build_site_data.stamp_cache_bust_hashes(self.root), [])
+        self.assertEqual(self.read_index(), html)
+
     def test_fix_hashes_refuses_a_mode_that_promises_not_to_write(self):
         for other in ("--validate-only", "--rerender-svg"):
             with self.subTest(other=other), mock.patch("sys.argv", ["build_site_data.py", "--fix-hashes", other]):

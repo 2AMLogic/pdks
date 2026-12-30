@@ -1300,8 +1300,20 @@ def cache_bust_hashes(repo_root):
     return out
 
 
+def cache_bust_token_re(name):
+    """Match each ``<name>?v=<token>`` reference; the gate and --fix-hashes share it.
+
+    Group 1 is ``<name>?v=`` and group 2 the whole token, up to the closing
+    quote. A longer name sharing the suffix ("mystyles.css") does not match.
+    """
+    return re.compile(rf"(?<![\w.-])({re.escape(name)}\?v=)([^\"'\s<>]*)")
+
+
 def check_cache_bust_hashes(repo_root):
     """Fail unless site/index.html references each cache-busted asset as <name>?v=<digest>.
+
+    At least one reference is required, and every reference must carry exactly
+    the current digest.
 
     Every stale reference is named in the one error, so the log shows the whole
     set rather than only the first mismatch.
@@ -1314,7 +1326,7 @@ def check_cache_bust_hashes(repo_root):
     stale = [
         f"{name}?v={digest}"
         for name, _path, digest in cache_bust_hashes(repo_root)
-        if f"{name}?v={digest}" not in html
+        if {m.group(2) for m in cache_bust_token_re(name).finditer(html)} != {digest}
     ]
     if stale:
         raise SystemExit(
@@ -1330,25 +1342,24 @@ def stamp_cache_bust_hashes(repo_root):
     Returns [(name, old, new)], one entry per reference that moved; nothing is
     written when every reference is already current. A reference the HTML does
     not carry at all is left for check_cache_bust_hashes() to report, never
-    invented here. Only the exact ``<name>?v=`` token is rewritten: a longer
-    name sharing the suffix ("mystyles.css") is left alone, and the old value
-    runs to the closing quote.
+    invented here. Only what cache_bust_token_re() matches is rewritten.
     """
     html_path = os.path.join(repo_root, "site", "index.html")
     if not os.path.exists(html_path):
         return []
     with open(html_path) as f:
         html = f.read()
-    stamped, changed = html, []
+    changed = []
     for name, _path, digest in cache_bust_hashes(repo_root):
-        pattern = rf"(?<![\w.-])({re.escape(name)}\?v=)([^\"'\s<>]*)"
-        for m in re.finditer(pattern, stamped):
+        def stamp(m):
             if m.group(2) != digest:
                 changed.append((name, m.group(2), digest))
-        stamped = re.sub(pattern, rf"\g<1>{digest}", stamped)
-    if stamped != html:
+            return m.group(1) + digest
+
+        html = cache_bust_token_re(name).sub(stamp, html)
+    if changed:
         with open(html_path, "w") as f:
-            f.write(stamped)
+            f.write(html)
     return changed
 
 
