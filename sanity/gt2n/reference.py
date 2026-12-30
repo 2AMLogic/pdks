@@ -69,6 +69,12 @@ Extraction definitions (all derived):
          drain of an n-FET, negative out of the drain of a p-FET whose gate
          and drain are at -VDD.
   off:  the same bias with the gate at 0 V.
+  instance geometry: compare two copies of the w13 ELVT n-FET to its default
+         instance at the on bias. Read back the single override on each copy.
+         With nfin=6, the on-current doubles (relative tolerance 1e-5 for
+         ngspice's six printed digits). With l=28n, it falls. In the pinned
+         BSIM-CMG 111.2.1 bsimcmg_body.include, drive scales with NFINtotal
+         (line 2285) and beta is inversely proportional to Leff (line 2097).
   vth:  the model's own threshold at the on bias (the vth operating point of
          the BSIM-CMG 111 OSDI model, ngspice's @dev[vth]), read as a
          magnitude, pol * vth with pol = +1 for an n-FET and -1 for a p-FET.

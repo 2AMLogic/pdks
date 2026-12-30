@@ -85,7 +85,8 @@ def deck(work, header, pre):
                             "echo RESULT l_%s $&l%d\necho RESULT nfin_%s $&nfin%d\n"
                             % (k, k, k, k, dev, k, dev, k))
     return render(os.path.join(DECKS, "cards.sp"), work, "gt2n_cards", HEADER=header, PRE=pre,
-                  TEMP=ref.TEMP, DEVICES="".join(devs), MEASURE_ON="".join(on + geometry + quoted),
+                  TEMP=ref.TEMP, DEVICES="".join(devs), GEOMETRY_MODEL=ref.DEVICES[0],
+                  MEASURE_ON="".join(on + geometry + quoted),
                   GATE_OFF="\n".join(gates_off), MEASURE_OFF="".join(off))
 
 
@@ -95,6 +96,7 @@ def measurements(log):
     want = ["%s_%s" % (s, d) for d in ref.DEVICES for s in ("on", "off", "vth")]
     want += ["%s_%s" % (name, d) for d in ref.DEVICES for name in ref.QUOTED[d.rsplit("_", 1)[1]]]
     want += ["%s_%s" % (s, d) for d in ref.DEVICES[:2] for s in ("l", "nfin")]
+    want += ["stack_nfin", "stack_ids", "long_l", "long_ids"]
     r = results(log)
     bad = [k for k in want if k not in r or not math.isfinite(r[k])]
     if bad:
@@ -398,6 +400,15 @@ def run(prefix, ng):
     rep.check("default nfin is the card's 3 sheets (both polarities)", "derived",
               max(abs(r["nfin_" + d] - ref.CARD_NFIN) for d in (n, pmos)), 0, 0, "", 1,
               "(%g and %g)" % (r["nfin_" + n], r["nfin_" + pmos]))
+
+    # Each copy overrides just one parameter at the same on-bias as the default n-FET.
+    ref_on = r["on_" + n]
+    rep.check("instance nfin is 6 sheets", "derived", r["stack_nfin"], 6, 6, "", 1)
+    rep.check("doubling nfin doubles on-current", "derived",
+              r["stack_ids"] / ref_on, 2 * (1 - 1e-5), 2 * (1 + 1e-5), "", 1)
+    rep.check("instance gate length is 28 nm", "derived", r["long_l"], 28e-9, 28e-9, "nm", 1e9)
+    rep.check("longer gate lowers on-current", "derived", float(0 < r["long_ids"] < ref_on), 1, 1, "", 1,
+              f"({1e6 * r['long_ids']:.4g} vs {1e6 * ref_on:.4g} uA)")
 
     # The pinned cards as upstream wrote them: no variability, no noise parameter.
     print("\nMismatch and noise: the ten pinned cards (reference.py)\n")

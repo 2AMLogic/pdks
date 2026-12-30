@@ -3,11 +3,11 @@
 One command to set up eight open process design kits (2 nm – 1 µm) for analog
 and mixed-signal simulation in [ngspice](https://ngspice.sourceforge.io) on
 macOS or Linux. Every upstream source is pinned by commit or SHA-256, fetched
-on demand, and verified across **2,147 cited device, corner, mismatch, noise
+on demand, and verified across **2,151 cited device, corner, mismatch, noise
 and interconnect checks** (plus 91 documented upstream deviations).
 
 **Interactive Web Instrument → [pdks.2amlogic.com](https://pdks.2amlogic.com)**
-*(Curve Tracer & `gm/Id` Workbench · 2,147-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
+*(Curve Tracer & `gm/Id` Workbench · 2,151-Check Audit Matrix · BEOL Stackups & `.sp` Rosetta Stone)*
 
 ```sh
 git clone https://github.com/2AMLogic/pdks && cd pdks
@@ -19,7 +19,7 @@ git clone https://github.com/2AMLogic/pdks && cd pdks
 
 | `--pdk` | Node & Process | Models | Fetch | Checks | Mismatch | Noise |
 |---|---|---|---|---|---|---|
-| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **259/259** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
+| `gt2n` | 2 nm predictive nanosheet GAAFET (Georgia Tech) | BSIM-CMG 111 (OSDI) | 53 KB | **263/263** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP; Nyquist DEV) |
 | `asap5` | 5 nm predictive GAA nanowire (`r0p4`, ASU) | BSIM-CMG 107 (OSDI) | 0.3 MB | **116/116** (+1 dev) | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `asap7` | 7 nm predictive FinFET (`r1p7`, ASU / Arm) | BSIM-CMG 107 (OSDI) | 9 MB | **134/134** | GAP (0 stat params) | BSIM-CMG defaults (level: GAP) |
 | `sky130` | 130 nm SkyWater CMOS (`sky130A`; `B` identical) | BSIM4 (native) | 21 MB | **681/681** (+43 dev) | `*_mm` (`9×` FETs, 1.8 V to 5 V) | nFET `ef=0.84`, pFET `ef=1.0` (level: GAP; γ nFET, Nyquist DEV) |
@@ -100,8 +100,8 @@ job fails with the measured counts, and the difference is noted here.
 
 - **GT2N.** The ISCAS 2026 paper is linked to IEEE Xplore only, which
   returned an empty page to every fetch made for these checks, so none of
-  its tables is transcribed. All 259 checks pass: 180 published values and
-  79 derived ones. The Nyquist comparison records one **known deviation**.
+  its tables is transcribed. The 263 passing checks cover 180 published values
+  and 83 derived ones. The Nyquist comparison records one **known deviation**.
   - The installed set is the 20 models of the ten cards, each defined once
     under its contract name, `gt2_w{13,31}_{elvt,ulvt,lvt,svt,hvt}_{nmos,pmos}`,
     and a deck that loads all of them runs without a warning.
@@ -116,6 +116,9 @@ job fails with the measured counts, and the difference is noted here.
     131 µA on, 54.8 nA down to 0.042 nA off); the 31 nm sheet conducts 2.05×
     to 2.10× what the 13 nm one does, the on-current sign follows the
     polarity and the off-current stays below it.
+  - Two instances of the `w13` ELVT n-FET exercise geometry overrides at the
+    same bias. Going from 3 to 6 sheets doubles on-current. Going from a 14 nm
+    to a 28 nm gate lowers on-current from 108.9 to 73.48 µA.
   - The inverter of every card (upstream's `gt2_6t_inv_x1`: the card's own
     n-FET and p-FET) reaches both rails within 0.1 mV and has a peak gain of
     19 to 43. The `w31` LVT one switches at 0.343 V, 7 mV under VDD/2.
@@ -979,13 +982,12 @@ pdks/<pdk>/               pins, checksums, upstream LICENSE/NOTICE files, README
 ngspice/                  model-loading glue and ADAPTATIONS.md
 sanity/                   run.py, pdkdiff.py, shared helpers and decks; sanity/<pdk>/ per PDK
 scripts/build_site_data.py  deterministic ngspice sweep + CI audit extractor for site/; --validate-only is the CI gate, --fix-hashes refreshes its ?v= cache-bust hashes
-scripts/check-bsimcmg111.sh  builds the BSIM-CMG 111 .osdi on its own and loads it in ngspice
-scripts/check-platform.sh  checks the Linux arm64 and unknown-platform refusals of bootstrap.sh and check-bsimcmg111.sh
+scripts/check-platform.sh  checks the Linux arm64 and unknown-platform refusals of bootstrap.sh
 scripts/check-prereqs.sh  checks the Linux libLLVM lookup in bootstrap.sh against a stubbed loader cache
 scripts/check-readme-counts.py  holds the README's check counts to its table and to the sanity results
 scripts/test_build_site_data.py  unittest cases for the site data, cache-bust hash gate and --fix-hashes
 site/                     static web instrument (https://pdks.2amlogic.com)
-.github/workflows/ci.yml  Linux + macOS: bootstrap, sanity, the BSIM-CMG 111 build check, a mixed 107/111 selection and site validation; the prerequisite check and the README count check on Linux; on Linux arm64, sky130, gf180mcu and tr1um and the refusal check
+.github/workflows/ci.yml  bootstrap, sanity and mixed 107/111 installs on Linux and macOS. Linux also checks the site, prerequisites and README counts. Linux arm64 covers sky130, gf180mcu, tr1um and platform refusals.
 .github/dependabot.yml    Dependabot: update PRs for the pinned GitHub Actions only
 README.md                 this document: quickstart, PDK table, sanity results
 ROADMAP.md                hand-written plan: Next / Later

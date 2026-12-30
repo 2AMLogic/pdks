@@ -134,8 +134,8 @@ The printed input capacitance
 delays are 1.4× to 1.5× the schematic cell's, so the characterized netlist
 carries parasitics that are not published.
 
-The sanity suite runs 259 checks of the installation and circuits: 180
-published values and 79 derived ones. The Nyquist ratio is the one known
+The sanity suite runs 263 checks of the installation and circuits, covering
+180 published values and 83 derived ones. The Nyquist ratio is the one known
 deviation. Definitions, sources and gaps: `sanity/gt2n/reference.py`.
 
 Please cite the PDK when you publish results that use it. The upstream

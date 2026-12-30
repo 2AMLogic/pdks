@@ -95,10 +95,9 @@ and in `delvtrand`, the threshold shift that makes the five flavours.
 Input: the 8 Verilog-A and include files of the BSIM Group's standard release
 `BSIM-CMG_111.2.1_06062022.tar.gz` (`tools/versions.lock`; per-file SHA-256
 in `tools/bsimcmg111.sha256`). `build_bsimcmg111` (`pdks/bsimcmg.sh`)
-compiles them as released: there is no `prepare.sh` and no adapted copy, so
-there is no output hash to record, and `scripts/check-bsimcmg111.sh` verifies
-the compiled sources against the pins. OpenVAF-reloaded v24.0.2mob compiles
-the release without a warning.
+verifies the archive and each extracted source against those pins before
+compiling the release as supplied. OpenVAF-reloaded v24.0.2mob compiles it
+without a warning.
 
 | # | Edit the 107 sources need | Why 111.2.1 needs none |
 |---|---|---|
