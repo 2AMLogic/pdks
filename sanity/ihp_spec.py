@@ -635,8 +635,8 @@ def measured_checks(rep, ng, work, models, spiceinit, src):
             pick = lambda vd: next(v for k, v in db.items() if k[0] == 0 and abs(abs(k[1]) - vd) < 1e-6)  # noqa: E731
             meas[tk] = _quantities(_device_terms(*pick(0.05), pol), _device_terms(*pick(1.2), pol), w, icc)
             sw = mos_sweeps(ng, work, "meas_%s_%d" % (dev, tk), header,
-                            "X1 d g s 0 %s w=%gu l=%gu ng=1" % (dev, w, l), pol, VDD, 0.05, 0.6, VDD,
-                            tk - 273.15, vstep=0.002, spiceinit=spiceinit)
+                            "X1 d g s 0 %s w=%gu l=%gu ng=1" % (dev, w, l), pol, VDD, 0.05, None, VDD,
+                            tk - 273.15, vstep=0.002, spiceinit=spiceinit, last="vg_sat")
             sim[tk] = _quantities(sw["vg_lin"], sw["vg_sat"], w, icc)
         data[dev] = dict(measured=meas, model=sim)
         m0, s0 = meas[300], sim[300]
@@ -675,7 +675,7 @@ def mos_checks(rep, ng, work, models, spiceinit, cls, rows):
             # vg_lin at the Vt bias (A.a1/a2), vg_aux at 0.1 V (A.d, A.e),
             # vg_sat at VDD (A.b, A.c, A.d)
             sweeps[key] = mos_sweeps(ng, work, tag, header, inst, pol, vdd, vt_vds, 0.1, vdd,
-                                     TEMP, vstep=0.002, spiceinit=spiceinit)
+                                     TEMP, vstep=0.002, spiceinit=spiceinit, last="vg_sat")
         sw, wl = sweeps[key], w / l
         if qty == "vt":
             v, unit = vt_max_gm(*sw["vg_lin"], vt_vds), "V"
@@ -707,8 +707,8 @@ def corner_checks(rep, ng, work, models, spiceinit, cls, rows):
         vals = {}
         for corner in ("mos_ss", "mos_sf", "mos_tt", "mos_fs", "mos_ff"):
             sw = mos_sweeps(ng, work, "%s_%s_%s" % (cls, dev, corner), '.lib "%s/%s" %s' % (models, c["lib"], corner),
-                            "X1 d g s 0 %s w=%gu l=%gu ng=1" % (dev, w, l), pol, vdd, vt_vds, 0.1, vdd,
-                            TEMP, vstep=0.002, spiceinit=spiceinit)
+                            "X1 d g s 0 %s w=%gu l=%gu ng=1" % (dev, w, l), pol, vdd, vt_vds, None, vdd,
+                            TEMP, vstep=0.002, spiceinit=spiceinit, last="vg_sat")
             vals[corner] = (vt_max_gm(*sw["vg_lin"], vt_vds), at(*sw["vg_sat"], vdd) / w * 1e6)
         data[dev] = vals
         t = CORNER_TOL
