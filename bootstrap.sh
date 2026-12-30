@@ -49,11 +49,8 @@ usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 
-# Sourced rather than run (scripts/check-bsimcmg111.sh takes the helpers to
-# build one tool): the arguments and the main block at the end are the
-# one-command setup, so they are skipped and only what comes between them,
-# the pins and the helpers, takes effect. Such a caller then selects its own
-# prefix with prefix_paths.
+# CI sources this file to inspect ALL_PDKS. Only a direct invocation parses
+# setup arguments and runs the installer.
 sourced() { [ "${BASH_SOURCE[0]}" != "$0" ]; }
 
 if ! sourced; then

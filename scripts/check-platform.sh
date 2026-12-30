@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Check the platform refusals of bootstrap.sh and check-bsimcmg111.sh.
+# Check the platform refusals of bootstrap.sh.
 #
 #   scripts/check-platform.sh
 #
 # On Linux arm64 the host's own uname is used; elsewhere a stub reports
 # Linux/aarch64. There, a selection that needs OpenVAF-reloaded (one PDK, a
-# mix, or all) and check-bsimcmg111.sh must exit nonzero, say why, and create
-# nothing under the prefix. A stubbed unknown platform must be refused too.
+# mix, or all) must exit nonzero, say why, and create nothing under the
+# prefix. A stubbed unknown platform must be refused too.
 # Every expected refusal happens before any fetch or build, so this is quick.
 # Exit status 0 when every check passes, 1 otherwise.
 
@@ -50,7 +50,6 @@ native="PDKs that run on Linux arm64: sky130, gf180mcu, tr1um."
 refused "--pdk asap7" "Cannot run here: asap7. $native" "$REPO/bootstrap.sh" --pdk asap7
 refused "--pdk sky130,ihp-sg13g2" "Cannot run here: ihp-sg13g2. $native" "$REPO/bootstrap.sh" --pdk sky130,ihp-sg13g2
 refused "--pdk all" "Cannot run here: gt2n, asap7, asap5, ihp-sg13g2, ihp-sg13cmos5l. $native" "$REPO/bootstrap.sh" --pdk all
-refused "check-bsimcmg111.sh" "OpenVAF-reloaded has no Linux arm64 build" "$REPO/scripts/check-bsimcmg111.sh"
 
 stub_uname Linux riscv64
 refused "unknown platform" "unsupported platform Linux/riscv64" "$REPO/bootstrap.sh" --pdk sky130
