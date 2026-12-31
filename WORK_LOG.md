@@ -11,6 +11,17 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2026-12-30
+
+- **PR #259**: ci: fold BSIM-CMG 111 geometry checks into GT2N sanity
+- **PR #257**: perf(sanity): skip unread DC sweeps in the two IHP sanity suites
+- **PR #256**: fix(site): share cache-bust token matching between validation and stamping
+- **PR #253**: feat(sanity): check GF180MCU 5 V and SAB MOSFETs, native off-current and 3k poly
+- **Issue #217** (closed): Retire the standalone BSIM-CMG 111 check, now largely covered by the GT2N CI job
+- **Issue #236** (closed): Skip unread DC sweeps in the two IHP sanity suites
+- **Issue #255** (closed): Share cache-bust token matching between site validation and stamping
+- **Issue #252** (closed): gf180mcu: check 5 V MOSFET operating rows, SAB MOSFETs and 3k poly resistor against GF's tables
+
 ### 2026-12-29
 
 - **PR #251**: Check SKY130 16 V, 20 V and ESD transistors against the published e-test limits
