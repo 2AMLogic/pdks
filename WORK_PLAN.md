@@ -13,7 +13,7 @@ Every stage takes higher levels first. Priority sets order only: it never
 approves work and never exempts an issue from a gate.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T03:44:44Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T11:52:41Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -48,13 +48,13 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#258**: Skip redundant DC sweeps in the ASAP5 and ASAP7 sanity suites
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#263**: perf(sanity): skip unread DC sweeps in the ASAP5 and ASAP7 sanity suites
 
 ## Approved (Awaiting Merge)
 
@@ -70,8 +70,7 @@ _None._
 
 ## Proposed (Architect / Hermit)
 
-- **#258**: Skip redundant DC sweeps in the ASAP5 and ASAP7 sanity suites *(hermit)*
-- **#260**: Simplify site data rounding by using qfloat’s default precision for all 27 qlist calls *(hermit)*
+_None._
 
 ## Epics
 
@@ -85,11 +84,11 @@ _None._
 | Very important | 0 |
 | Important | 0 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 1 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 0 |
-| Architect / Hermit proposals | 2 |
+| Architect / Hermit proposals | 0 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
