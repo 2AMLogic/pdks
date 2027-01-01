@@ -10,13 +10,14 @@ import tempfile
 
 import predictive
 import reference as ref
-from common import Report, at, mos_sweeps, ngspice, read_xy, render, results, ss_decade, vt_cc
+from common import MOS_SWEEPS, Report, at, mos_sweeps, ngspice, read_xy, render, results, ss_decade, vt_cc
 
 CITATION = "[MEJ16] Table 1 and section 4.4"
 DECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decks")
 
 
-def characterise(ng, models, osdi, work, device, tag=None):
+def sweeps(ng, models, osdi, work, device, tag=None, last=MOS_SWEEPS[-1]):
+    """One device's sweeps under one model file, through `last`."""
     pol = -1 if device.startswith("pmos") else 1
     # Current is measured at the SOURCE (i(vs)), not the drain: [MEJ16]'s Ioff
     # values equal the model's channel current IDS exactly, i.e. they exclude
@@ -24,17 +25,26 @@ def characterise(ng, models, osdi, work, device, tag=None):
     # One fin, l = 20n drawn (the cell libraries' value; the cards add xl = 1n,
     # giving the paper's 21 nm actual gate length). No aux sweep is needed,
     # and Ioff is read at Vgs = 0, Vds = VDD.
-    sw = mos_sweeps(ng, work, tag or device, '.include "%s"' % models,
-                    "N1 d g s 0 %s l=20n nfin=1" % device, pol, ref.VDD,
-                    0.05, 0.05, ref.VDD, 25, imeas="i(vs)", pre="pre_osdi '%s'" % osdi)
+    return mos_sweeps(ng, work, tag or device, '.include "%s"' % models,
+                      "N1 d g s 0 %s l=20n nfin=1" % device, pol, ref.VDD,
+                      0.05, None, ref.VDD, 25, imeas="i(vs)", pre="pre_osdi '%s'" % osdi, last=last)
+
+
+def idsat_ioff(sat):
+    """Idsat (Vgs = VDD) and Ioff (Vgs = 0) from the vg_sat sweep, Vds = VDD."""
+    return at(*sat, ref.VDD), at(*sat, 0.0)
+
+
+def characterise(ng, models, osdi, work, device):
+    sw = sweeps(ng, models, osdi, work, device)
     lin, sat, vd_full = sw["vg_lin"], sw["vg_sat"], sw["vd_full"]
     vdd, h = ref.VDD, ref.VDD / 2
-    idsat = at(*sat, vdd)
+    idsat, ioff = idsat_ioff(sat)
     vtlin, vtsat = vt_cc(*lin, ref.ICC), vt_cc(*sat, ref.ICC)
     return dict(
         idsat=idsat,
         ieff=(at(*vd_full, h) + at(*sat, h)) / 2,
-        ioff=at(*sat, 0.0),
+        ioff=ioff,
         vtlin=vtlin,
         vtsat=vtsat,
         ss=ss_decade(*sat, ref.ICC),
@@ -126,9 +136,16 @@ def run(prefix, ng):
         print("Corners: SS < TT < FF ordering (derived; the paper plots corners, no table)\n")
         mdir = os.path.dirname(models)
         for dev in ref.DEVICES:
-            cs = {c: characterise(ng, os.path.join(mdir, "7nm_%s.pm" % c), osdi, work, dev, dev + "_" + c)
-                  if c != "TT" else data[dev] for c in ("SS", "TT", "FF")}
-            data[dev + "_corners"] = {c: dict(idsat=v["idsat"], ioff=v["ioff"]) for c, v in cs.items()}
+            cs = {}
+            for c in ("SS", "TT", "FF"):
+                if c == "TT":
+                    idsat, ioff = data[dev]["idsat"], data[dev]["ioff"]
+                else:
+                    # Both values come from vg_sat, so a corner's deck stops there.
+                    sw = sweeps(ng, os.path.join(mdir, "7nm_%s.pm" % c), osdi, work, dev, dev + "_" + c, last="vg_sat")
+                    idsat, ioff = idsat_ioff(sw["vg_sat"])
+                cs[c] = dict(idsat=idsat, ioff=ioff)
+            data[dev + "_corners"] = cs
             ok = all(cs["SS"][q] < cs["TT"][q] < cs["FF"][q] for q in ("idsat", "ioff"))
             rep.check("%s SS<TT<FF (Idsat, Ioff)" % dev, "derived", float(ok), 1, 1, "", 1,
                       "(Idsat %.1f / %.1f / %.1f uA)" % tuple(cs[c]["idsat"] * 1e6 for c in ("SS", "TT", "FF")))
