@@ -11,6 +11,11 @@ anything still open — see WORK_PLAN.md for current state.
 
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 
+### 2027-01-01
+
+- **PR #262**: refactor(site): use qfloat’s default precision for sweep data
+- **Issue #260** (closed): Simplify site data rounding by using qfloat’s default precision for all 27 qlist calls
+
 ### 2026-12-30
 
 - **PR #259**: ci: fold BSIM-CMG 111 geometry checks into GT2N sanity
