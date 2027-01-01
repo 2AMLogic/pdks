@@ -29,8 +29,9 @@ def run(prefix, ng):
     with tempfile.TemporaryDirectory(prefix="asap5-sanity-") as work:
         for dev, p in ref.DEVICES.items():
             pol = -1 if dev.startswith("p") else 1
+            # No check reads vg_aux. vd_full gives the Idsat/Idlin ratio.
             sw = mos_sweeps(ng, work, dev, header, "N1 d g s 0 %s nfin=2" % dev, pol, ref.VDD,
-                            0.05, 0.05, ref.VDD, ref.TEMP, pre="pre_osdi '%s'" % osdi)
+                            0.05, None, ref.VDD, ref.TEMP, pre="pre_osdi '%s'" % osdi)
             vtl, vts = vt_cc(*sw["vg_lin"], ref.ICC), vt_cc(*sw["vg_sat"], ref.ICC)
             m = dict(
                 idsat=at(*sw["vg_sat"], ref.VDD) * 1e6,
@@ -66,9 +67,10 @@ def run(prefix, ng):
                 if c == "tt":
                     ids[c] = data[dev]["idsat"]
                     continue
+                # Only Idsat is read here, so the deck stops at vg_sat.
                 sw = mos_sweeps(ng, work, "%s_%s" % (dev, c), '.lib "%s" %s' % (models, c),
-                                "N1 d g s 0 %s nfin=2" % dev, pol, ref.VDD, 0.05, 0.05, ref.VDD, ref.TEMP,
-                                pre="pre_osdi '%s'" % osdi)
+                                "N1 d g s 0 %s nfin=2" % dev, pol, ref.VDD, 0.05, None, ref.VDD, ref.TEMP,
+                                pre="pre_osdi '%s'" % osdi, last="vg_sat")
                 ids[c] = at(*sw["vg_sat"], ref.VDD) * 1e6
             data[dev + "_corners_idsat_uA"] = ids
             fast, slow = ("fs", "sf") if pol > 0 else ("sf", "fs")
