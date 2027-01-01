@@ -63,8 +63,8 @@ def qfloat(val, sig=4):
     return float(f"{val:.{sig}g}")
 
 
-def qlist(vals, sig=4):
-    return [qfloat(v, sig) for v in vals]
+def qlist(vals):
+    return [qfloat(v) for v in vals]
 
 
 # Ordered by nominal process node, smallest first.
@@ -703,37 +703,37 @@ end
                 deck_inst=spec["deck_inst"],
             ),
             metrics=dict(
-                idsat_norm=qfloat(idsat_a / norm * 1e6, 4),
-                ioff_pA_norm=qfloat(ioff_a / norm * 1e12, 4),
-                vt_lin_v=qfloat(vt_lin, 4),
-                vt_sat_v=qfloat(vt_sat, 4),
-                ss_mv_dec=qfloat(ss_mv, 4),
-                dibl_mv_v=qfloat(dibl, 4),
-                peak_ft_ghz=qfloat(max(ft_ghz_val) if ft_ghz_val else None, 4),
-                peak_gm_gds=qfloat(max(gmgds_val) if gmgds_val else None, 4),
-                peak_gm_id=qfloat(max(gmid_val) if gmid_val else None, 4),
+                idsat_norm=qfloat(idsat_a / norm * 1e6),
+                ioff_pA_norm=qfloat(ioff_a / norm * 1e12),
+                vt_lin_v=qfloat(vt_lin),
+                vt_sat_v=qfloat(vt_sat),
+                ss_mv_dec=qfloat(ss_mv),
+                dibl_mv_v=qfloat(dibl),
+                peak_ft_ghz=qfloat(max(ft_ghz_val) if ft_ghz_val else None),
+                peak_gm_gds=qfloat(max(gmgds_val) if gmgds_val else None),
+                peak_gm_id=qfloat(max(gmid_val) if gmid_val else None),
             ),
             id_vg=dict(
-                vg=qlist(vg_sat_x, 4),
-                id_sat_a=qlist(id_sat_y, 4),
-                id_lin_a=qlist(id_lin_y, 4),
+                vg=qlist(vg_sat_x),
+                id_sat_a=qlist(id_sat_y),
+                id_lin_a=qlist(id_lin_y),
             ),
             id_vd=dict(
-                vd=qlist(vd_x, 4),
-                id_a=[qlist(c, 4) for c in vd_curves],
+                vd=qlist(vd_x),
+                id_a=[qlist(c) for c in vd_curves],
             ),
             gmid=dict(
                 vds_bias=vds_ac,
-                vg=qlist(gmid_vg, 4),
-                id_a=qlist(gmid_id, 4),
-                id_norm_ua=qlist(id_norm_val, 4),
-                gm_s=qlist(gmid_gm, 4),
-                gds_s=qlist(gmid_gds, 4),
-                cgg_f=qlist(gmid_cgg, 4),
-                cgd_f=qlist(gmid_cgd, 4),
-                gm_id=qlist(gmid_val, 4),
-                gm_gds=qlist(gmgds_val, 4),
-                ft_ghz=qlist(ft_ghz_val, 4),
+                vg=qlist(gmid_vg),
+                id_a=qlist(gmid_id),
+                id_norm_ua=qlist(id_norm_val),
+                gm_s=qlist(gmid_gm),
+                gds_s=qlist(gmid_gds),
+                cgg_f=qlist(gmid_cgg),
+                cgd_f=qlist(gmid_cgd),
+                gm_id=qlist(gmid_val),
+                gm_gds=qlist(gmgds_val),
+                ft_ghz=qlist(ft_ghz_val),
             ),
         )
 
@@ -841,9 +841,9 @@ end
         iccap_300k[dev_name] = dict(
             temp_k=300,
             geom="W=10 µm, L=0.13 µm (1 measured die, Vb=0)",
-            vg=qlist(vg_s[::step], 4),
-            id_sat_a=qlist(id_s[::step], 4),
-            id_lin_a=qlist(id_l[::step], 4),
+            vg=qlist(vg_s[::step]),
+            id_sat_a=qlist(id_s[::step]),
+            id_lin_a=qlist(id_l[::step]),
         )
 
     # Find exact Vbe=0.70V Gummel point
@@ -854,11 +854,11 @@ end
         arch="130 nm SiGe:C Heterojunction Bipolar Transistor (VBIC)",
         emitter_geom="0.07 µm × 0.90 µm per emitter finger",
         spec_checks=dict(
-            beta_0v7=qfloat(g_beta[idx07], 4),
+            beta_0v7=qfloat(g_beta[idx07]),
             beta_window=[300, 650, 1200],
-            ic07_ua=qfloat(g_ic[idx07] * 1e6, 4),
+            ic07_ua=qfloat(g_ic[idx07] * 1e6),
             ic07_window_ua=[2.6, 3.8, 5.2],
-            peak_ft_ghz=qfloat(max(f_ft), 4),
+            peak_ft_ghz=qfloat(max(f_ft)),
             ft_min_ghz=300,
             ft_typ_ghz=350,
             citation="[G2] SG13G2 Process Spec Rev. 1.2 §3.1 & Attachment A.n / A.ai / A.s (40 GHz |h21|)",
@@ -866,24 +866,24 @@ end
         gummel=dict(
             nx=1,
             vcb_v=0.0,
-            vbe=qlist(g_vbe, 4),
-            ic_a=qlist(g_ic, 4),
-            ib_a=qlist(g_ib, 4),
-            beta=qlist(g_beta, 4),
+            vbe=qlist(g_vbe),
+            ic_a=qlist(g_ic),
+            ib_a=qlist(g_ib),
+            beta=qlist(g_beta),
         ),
         ft_curve=dict(
             nx=4,
             vce_v=1.2,
             f_meas_ghz=40.0,
-            vbe=qlist(f_vbe, 4),
-            ic_ma=qlist(f_ic_ma, 4),
-            ft_ghz=qlist(f_ft, 4),
+            vbe=qlist(f_vbe),
+            ic_ma=qlist(f_ic_ma),
+            ft_ghz=qlist(f_ft),
         ),
         ic_vce=dict(
             nx=1,
-            vce=qlist(vce_x, 4),
+            vce=qlist(vce_x),
             ib_steps_ua=ib_steps_ua,
-            ic_ma=[qlist(c, 4) for c in ic_curves_ma],
+            ic_ma=[qlist(c) for c in ic_curves_ma],
         ),
     ), iccap_300k
 
